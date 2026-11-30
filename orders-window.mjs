@@ -71,8 +71,8 @@ export function patchOrderRows(body,html){
 
 // Filter before sorting and compute each date key only once per visible order.
 const statusPriority={'Создан':0,'Собран':1,'На согласовании':2,'Под вопросом':3,'Дефект':4,'Ожидает оплаты':5,'Одобрен на отгрузку клиенту':6,'Ожидает самовывоза':7,'Самовывоз':7,'Перенесен':8,'Отгружен кладовщиком':9,'Клиент забрал самовывозом':10,'Отменён':11};
-export function sortOrderRows(orders,{activeFilter,search,dateFrom,dateTo,orderDisplayDate,localDateKey,orderSearchText,isDateInRange,asDate}){
- return orders.filter(o=>(activeFilter==='Камянское'||o.status!=='Камянское')&&
+export function sortOrderRows(orders,{activeFilter,search,includeKamyanske=false,dateFrom,dateTo,orderDisplayDate,localDateKey,orderSearchText,isDateInRange,asDate}){
+ return orders.filter(o=>(includeKamyanske||activeFilter==='Камянское'||o.status!=='Камянское')&&
   (activeFilter==='all'||o.status===activeFilter)&&(!search||orderSearchText(o).includes(search))&&
   (!(dateFrom||dateTo)||isDateInRange(o,dateFrom,dateTo))).map(order=>{
    const transferred=order.status==='Перенесен';

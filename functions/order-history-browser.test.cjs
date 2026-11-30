@@ -18,13 +18,15 @@ const application=[
  between('function statusClass(', 'const statOrderConfig='),
  between('function orderDeliveryFields(', '/* ===== Справочники клиентов'),
  between('function focusPendingOrderEntry(', 'async function openPendingNotificationOrder('),
- between('function renderOrderHistoryItem(', 'function openOrderActionCategory('),
+ between('function wireHistoryFilters(', 'function openOrderActionCategory('),
  between('function editOrderInfo(', 'const orderEditsInFlight=')
 ].join('\n');
 const photo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK9sAAAAASUVORK5CYII=';
 const fixture=`
 ${historyImport.replace("'./order-history", "'/order-history").replace('"./order-history', '"/order-history')}
 import {orderPaymentLabel,orderPaymentLabels,isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails} from '/order-delivery.mjs';
+import {eventSearchText,matchesSearch} from '/order-search.mjs';
+const historySearchIndex=new Map(), searchDate=value=>fmtDateTime(value);
 import {decorateDefectPhotoActions} from '/photo-sharing.mjs';
 const $=id=>document.getElementById(id),modal=$('modalBackdrop');
 const signedInUser={uid:'current-viewer'},profileName='Текущий сотрудник';
@@ -128,6 +130,12 @@ async function run(){
   assert.doesNotMatch(await page.locator('#modalBody').textContent(),/Коротко по заказу|Следующее действие/);
   assert.match(await page.locator('.order-detail-head').textContent(),/Анна Создатель/);
   assert.match(await page.locator('.order-detail-head').textContent(),/17.*2026/);
+  await page.locator('#timelineQuery').fill('галИна ДЛИННЫЙАРТИКУЛ');
+  assert.equal(await page.locator('[data-order-history-id]:visible').count(),1);
+  await page.locator('#timelineKind').selectOption('created');
+  assert.equal(await page.locator('[data-order-history-id]:visible').count(),0);
+  await page.locator('#timelineKind').selectOption('');
+  await page.locator('#timelineQuery').fill('');
   assert.equal(await page.locator('.order-history-loading').count(),2);
   await page.evaluate(()=>window.qa.loaded());
   assert.equal(await page.locator('.order-history-loading').count(),0);

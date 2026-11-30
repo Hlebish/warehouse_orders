@@ -8650,6 +8650,22 @@ html body:not(.dark-theme) .inspection-defect.resolved{background:#d8e7d6;color:
 /* Context forwarded from shared conversations; keep it distinct from private messages. */
 #directChatMessages .chat-message.direct-chat-forwarded{background:#dce0e3!important;border:1px solid #a0a9b1!important;color:#29343d!important;box-shadow:none!important}
 body.dark-theme #directChatMessages .chat-message.direct-chat-forwarded{background:#30363d!important;border-color:#69747e!important;color:#e0e4e8!important}
+/* The dialog uses separate bubble colors for incoming and outgoing messages. */
+#directChatMessages .direct-chat-forwarded:has(> [data-forwarded-kind="chat"]) {
+  --chat-bubble: #dce0e3;
+  --chat-mine: var(--chat-bubble);
+  --chat-line: #a0a9b1;
+  --chat-text: #29343d;
+  --chat-muted: #505c66;
+  --chat-accent: #2e6d48;
+}
+body.dark-theme #directChatMessages .direct-chat-forwarded:has(> [data-forwarded-kind="chat"]) {
+  --chat-bubble: #393d41;
+  --chat-line: #69747e;
+  --chat-text: #e0e4e8;
+  --chat-muted: #b1bac3;
+  --chat-accent: #5ace9d;
+}
 #directChatMessages .direct-forwarded-label{font-size:11px;font-weight:750;color:#54616c;margin-bottom:6px;overflow-wrap:anywhere}
 body.dark-theme #directChatMessages .direct-forwarded-label{color:#b1bac3}
 #directChatMessages .direct-forwarded-link{display:block;margin:7px 0 2px;padding:4px 0;background:none!important;border:0!important;color:inherit;font-size:11px;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}

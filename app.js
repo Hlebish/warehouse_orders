@@ -1,6 +1,6 @@
 import { createFormDraftStore, mapLimited, pushDiagnosticText } from './client-reliability.mjs?v=2026.11.27.01';
 import { createPhotoTransfer } from './photo-transfer.mjs?v=2026.11.27.01';
-import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.11.26.02';
+import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.11.30.02';
 import { createGeneratorScreen } from './generator-screen.mjs?v=2026.11.27.05';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCredential, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword, updatePassword, EmailAuthProvider, reauthenticateWithCredential, GoogleAuthProvider, signInWithPopup, linkWithCredential, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
@@ -11,7 +11,8 @@ import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/
 import { firebaseConfig, vapidKey } from './firebase-config.js';
 import { orderEditSnapshot, assertOrderUnchanged } from './editing-state.mjs?v=2026.11.20.03';
 import { prepareArticleEdit, remapDefectIndex, availableReturnItems, appendOrderReturn, cancelOrderReturn } from './order-integrity.mjs?v=2026.11.27.01';
-import { orderPaymentLabels, orderPaymentLabel, isOrderPaymentType, deliveryAddressLimit, mainCommentLimit, storedOrderDeliveryDetails, driverOrdersForDate, driverSheetHtml } from './order-delivery.mjs?v=2026.11.20.03';
+import { eventSearchText, matchesSearch, normalizeSearch, orderDataText, matchesOrderFields } from "./order-search.mjs?v=2026.11.30.02";
+import { orderDeliveryLabels, orderPaymentLabels, orderPaymentLabel, isOrderPaymentType, deliveryAddressLimit, mainCommentLimit, storedOrderDeliveryDetails, driverOrdersForDate, driverSheetHtml } from './order-delivery.mjs?v=2026.11.20.03';
 import { drafts, draftKey } from './draft-store.mjs?v=2026.11.16.04';
 import { createWarehouseMapPanel, warehouseMapUrl, warehouseMapPageUrl, mapArticleQuery, validMapCells } from './warehouse-map-panel.mjs?v=2026.11.27.07';
 import { composerHtml, bindChatComposer, chatTime, chatDay } from './chat-ui.mjs?v=2026.11.16.04';
@@ -42,19 +43,45 @@ const canEditOrder=o=>!!o&&!isShipmentLocked(o);
 
  // Cache derived search text per order object so typing in the search field does not
  // repeatedly rebuild article strings for every row. The signature detects local edits.
-const orderSearchCache = new WeakMap();
+const historySearchIndex = new Map();
+let historySearchRun = 0;
+const searchDate = value => value ? [localDateKey(value),fmtDateTime(value)].join(' ') : '';
+function searchableEvents(order, entries) {
+  return buildOrderHistory({...order,entries},{staffDirectory}).map(event=>eventSearchText(event,searchDate)).join(' ');
+}
 function orderSearchText(order) {
-  const articles = Array.isArray(order.articles) ? order.articles : [];
-  const signature = [order.number || '', order.client || '',
-    articles.map(item => String(item?.article || item || '').toLocaleLowerCase('ru')).join(' ')
-  ].join('\u0000');
-  const cached = orderSearchCache.get(order);
-  if (cached?.signature === signature) return cached.text;
-  const text = (String(order.number || '') + ' ' + String(order.client || '') + ' ' +
-    articles.map(item => String(item?.article || item || '').toLocaleLowerCase('ru')).join(' ')
-  ).toLocaleLowerCase('ru');
-  orderSearchCache.set(order, { signature, text });
-  return text;
+  const articles = (order.articles || []).map(item=>[item.article,item.collected?'собрано':'не собрано',
+    item.shipmentChecked?'проверено к отгрузке':''].join(' '));
+  return normalizeSearch([orderDataText(order,searchDate), orderDeliveryLabels[order.deliveryType || 'city'],
+    orderPaymentLabel(order.paymentType), order.assemblyInProgress?'сборка начата':'', ...articles,
+    historySearchIndex.get(order.id) || searchableEvents(order,order.entries || [])].join(' '));
+}
+async function indexEntryHistory() {
+  const run=++historySearchRun, button=$('indexEntryHistory'), progress=$('entrySearchProgress');
+  button.disabled=true;
+  progress.textContent='Загружаем список заказов…';
+  try {
+    const ready=await ensureFullOrderHistory();
+    if(run!==historySearchRun)return;
+    if(!ready)throw new Error('orders unavailable');
+    const orders=[...state.orders];
+    let next=0,done=0,failed=0;
+    async function worker() {
+      while(run===historySearchRun && next<orders.length){
+        const order=orders[next++];
+        try {
+          const snapshot=await getDocsFromServer(collection(db,'orders',order.id,'entries'));
+          if(run!==historySearchRun)return;
+          historySearchIndex.set(order.id,searchableEvents(order,snapshot.docs.map(d=>entryFromCloud(d.id,d.data()))));
+        } catch {if(run!==historySearchRun)return; failed++;historySearchIndex.delete(order.id);}
+        done++;
+        progress.textContent='Проверено заказов: '+done+' из '+orders.length+(failed?' · не удалось загрузить: '+failed:'');
+      }
+    }
+    await Promise.all(Array.from({length:4},worker));
+    if(run===historySearchRun){button.textContent='Обновить поиск по истории';render();}
+  } catch {if(run===historySearchRun)progress.textContent='Не удалось загрузить заказы. Проверьте соединение и повторите.';}
+  finally {if(run===historySearchRun)button.disabled=false;}
 }
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -180,7 +207,7 @@ function saveUiState(){
     const orderId=modalOpen&&modalTitle.includes('№')&&modal.dataset.orderDetail?String(modal.dataset.orderDetail):'';
     (isAndroidWarehouse()?localStorage:sessionStorage).setItem(isAndroidWarehouse()?'warehouseUiStateAndroid':'warehouseUiState',JSON.stringify({
       scrollX:window.scrollX||0,scrollY:window.scrollY||0,
-      activeFilter,search:$('searchInput')?.value||'',
+      orderFilters:Object.fromEntries(['deliveryFilter','paymentFilter','orderDateField'].map(id=>[id,$(id).value])),activeFilter,search:$('searchInput')?.value||'',
       dateFrom:$('dateFromFilter')?.value||'',dateTo:$('dateToFilter')?.value||'',
       currentOrdersPage,modalType:isChat?'chat':orderId?'order':'',
       orderId,chatScrollTop:chatBox?.scrollTop||0
@@ -194,6 +221,7 @@ function restoreUiState(){
     const raw=(isAndroidWarehouse()?localStorage:sessionStorage).getItem(isAndroidWarehouse()?'warehouseUiStateAndroid':'warehouseUiState');
     if(!raw)return;
     const saved=JSON.parse(raw);
+    for(const id of ['deliveryFilter','paymentFilter','orderDateField'])if(saved.orderFilters?.[id]){$(id).value=saved.orderFilters[id];$('deliveryFilter').closest('details').open=true;}
     if(saved.activeFilter)activeFilter=saved.activeFilter;
     if($('searchInput')&&typeof saved.search==='string')$('searchInput').value=saved.search;
     if($('dateFromFilter')&&typeof saved.dateFrom==='string')$('dateFromFilter').value=saved.dateFrom;
@@ -1005,7 +1033,7 @@ onMessage(messaging,payload=>{
     notify(message,orderId,target,target==='chat'?'chat':'orders');
   }
 });
-function stopCloud(){clearStaffTemporaryPassword(true);lastBackendVersionCheck=0;clearArchiveLookup();persistOrderFormDraft();activeOrderFormDraft=null;fullOrderHistoryRequested=false;fullOrderHistoryReady=false;settleFullOrderHistory(false);if(generatorScreen.isOpen())closeModal();inspectionItems.stop();foregroundDataSync.reset();serverEntriesLoaded.clear();directPhotoCache.clear();directPhotoRequests.clear();flushOrdersCache();if(ordersRetryTimer!==null){clearTimeout(ordersRetryTimer);ordersRetryTimer=null}ordersRetryDelay=3000;ordersConnectionNoticeShown=false;ordersListenerBlocked=false;profileUnsubscribe?.();ordersUnsubscribe?.();chatUnsubscribe?.();chatBadgeUnsubscribe?.();chatUnreadReceiptUnsubscribe?.();notificationsUnsubscribe?.();profileUnsubscribe=ordersUnsubscribe=chatUnsubscribe=chatBadgeUnsubscribe=chatUnreadReceiptUnsubscribe=notificationsUnsubscribe=null;chatUnreadReceiptCount=0;chatLegacyUnread=false;chatUnread=false;for(const stop of entryUnsubscribes.values())stop();entryUnsubscribes.clear();for(const stop of defectEntryUnsubscribes.values())stop();defectEntryUnsubscribes.clear();serverCache.clear();state.orders=[];state.notices=[]}
+function stopCloud(){historySearchRun++;historySearchIndex.clear();$('indexEntryHistory').disabled=false;$('indexEntryHistory').textContent='Искать также по истории всех заказов';$('entrySearchProgress').textContent='Для поиска по комментариям, дефектам и решениям загрузите историю записей.';clearStaffTemporaryPassword(true);lastBackendVersionCheck=0;clearArchiveLookup();persistOrderFormDraft();activeOrderFormDraft=null;fullOrderHistoryRequested=false;fullOrderHistoryReady=false;settleFullOrderHistory(false);if(generatorScreen.isOpen())closeModal();inspectionItems.stop();foregroundDataSync.reset();serverEntriesLoaded.clear();directPhotoCache.clear();directPhotoRequests.clear();flushOrdersCache();if(ordersRetryTimer!==null){clearTimeout(ordersRetryTimer);ordersRetryTimer=null}ordersRetryDelay=3000;ordersConnectionNoticeShown=false;ordersListenerBlocked=false;profileUnsubscribe?.();ordersUnsubscribe?.();chatUnsubscribe?.();chatBadgeUnsubscribe?.();chatUnreadReceiptUnsubscribe?.();notificationsUnsubscribe?.();profileUnsubscribe=ordersUnsubscribe=chatUnsubscribe=chatBadgeUnsubscribe=chatUnreadReceiptUnsubscribe=notificationsUnsubscribe=null;chatUnreadReceiptCount=0;chatLegacyUnread=false;chatUnread=false;for(const stop of entryUnsubscribes.values())stop();entryUnsubscribes.clear();for(const stop of defectEntryUnsubscribes.values())stop();defectEntryUnsubscribes.clear();serverCache.clear();state.orders=[];state.notices=[]}
 let pendingOrderEntryFocus=(()=>{const params=new URLSearchParams(location.search);return params.get('order')&&params.get('entry')?{orderId:params.get('order'),entryId:params.get('entry')}:null;})();
 const serverEntriesLoaded=new Set();
 function openOrderAtEntry(orderId,entryId='',fromForm=false){
@@ -1031,6 +1059,7 @@ function watchOrderEntries(id){
   if(!es.metadata.fromCache)serverEntriesLoaded.add(id);
   const entries=es.docs.map(x=>entryFromCloud(x.id,x.data())).sort((a,b)=>(asDate(a.createdAt)?.getTime()||0)-(asDate(b.createdAt)?.getTime()||0)||String(a.id).localeCompare(String(b.id)));
   const item=state.orders.find(o=>o.id===id);if(!item)return;
+  if(historySearchIndex.has(id)&&!es.metadata.fromCache)historySearchIndex.set(id,searchableEvents(item,entries));
   const before=JSON.stringify(item.entries||[]);item.entries=entries;
   serverCache.set(id,{...serverCache.get(id),entries:entries.map(x=>({...x}))});
   saveOrdersCache();
@@ -1070,7 +1099,8 @@ function watchPendingDefectOrders(){
   defectEntryUnsubscribes.set(id,onSnapshot(collection(db,'orders',id,'entries'),es=>{
    const item=state.orders.find(o=>o.id===id);if(!item)return;
    const entries=es.docs.map(x=>entryFromCloud(x.id,x.data())).sort((a,b)=>(asDate(a.createdAt)?.getTime()||0)-(asDate(b.createdAt)?.getTime()||0)||String(a.id).localeCompare(String(b.id)));
-   const before=JSON.stringify(item.entries||[]);item.entries=entries;
+   if(historySearchIndex.has(id)&&!es.metadata.fromCache)historySearchIndex.set(id,searchableEvents(item,entries));
+  const before=JSON.stringify(item.entries||[]);item.entries=entries;
    serverCache.set(id,{...serverCache.get(id),entries:entries.map(x=>({...x}))});
    saveOrdersCache();
    if(before!==JSON.stringify(entries))scheduleRender();
@@ -1555,7 +1585,6 @@ function openStatOrders(key){
 }
 function localDateKey(value){const d=asDate(value);if(!d)return '';return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function orderDisplayDate(o){if(o?.status==='Отгружен кладовщиком')return o.shippedAt||o.updatedAt||o.resumedAt||o.createdAt;if(o?.status==='Собран')return o.assembledAt||o.createdAt;return o?.status==='Перенесен'?(o.transferredAt||o.updatedAt||o.createdAt):(o?.resumedAt||o?.createdAt)}
-function isDateInRange(o,dateFrom,dateTo){if(o?.status==='Перенесен')return true;const day=localDateKey(orderDisplayDate(o));if(dateFrom&&day<dateFrom)return false;if(dateTo&&day>dateTo)return false;return true}
 function formatDuration(ms){
   if(!Number.isFinite(ms)||ms<0)return '—';
   const mins=Math.round(ms/60000);
@@ -1708,7 +1737,16 @@ function scheduleArchiveSearch(raw){
   }catch(error){if(current()){archiveLookupPending=false;requestFullOrderHistory();}}
  },500);
 }
-function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLowerCase('ru');const dateFrom=$('dateFromFilter')?.value||'';const dateTo=$('dateToFilter')?.value||'';if(signedInUser&&!fullOrderHistoryRequested&&(dateFrom||dateTo||ARCHIVE_STATUSES.includes(activeFilter)))queueMicrotask(requestFullOrderHistory);else if(!fullOrderHistoryRequested)scheduleArchiveSearch($('searchInput').value);const historyButton=$('loadFullOrderHistory');if(historyButton){historyButton.hidden=fullOrderHistoryReady;historyButton.disabled=fullOrderHistoryWaiters.size>0;historyButton.textContent=historyButton.disabled?'Загрузка истории…':'Загрузить всю историю';}const orderSource=search&&!fullOrderHistoryReady&&archiveLookupRows.length?[...new Map([...archiveLookupRows,...state.orders].map(o=>[o.id,o])).values()]:state.orders;const orders=sortOrderRows(orderSource,{activeFilter,search,dateFrom,dateTo,orderDisplayDate,localDateKey,orderSearchText,isDateInRange,asDate});const hasDateFilter=!!(dateFrom||dateTo);$('clearDateButton').hidden=!hasDateFilter;const filteredOrderCount=orders.length;const pageCount=Math.max(1,Math.ceil(filteredOrderCount/ordersPageSize));currentOrdersPage=Math.max(1,Math.min(currentOrdersPage,pageCount));const pageOrders=orders.slice((currentOrdersPage-1)*ordersPageSize,currentOrdersPage*ordersPageSize);const rows=[];let previousDate='',previousSection='';for(const o of pageOrders){const transferred=o.status==='Перенесен';const displayDate=transferred?(o.createdAt||o.transferredAt||o.updatedAt||o.createdAt):orderDisplayDate(o);const day=localDateKey(displayDate);const section=transferred?'transferred':'current';if(section!==previousSection){rows.push(`<tr class="date-separator ${transferred?'transferred-date-separator':'current-date-separator'}"><td colspan="7"><span>${transferred?'Перенесённые заказы · дата создания':'Текущие заказы · по дням'}</span></td></tr>`);previousSection=section;previousDate=''}if(day!==previousDate){rows.push(`<tr class="date-separator"><td colspan="7"><span>${esc(fmtDate(displayDate))}</span></td></tr>`);previousDate=day}rows.push(`<tr data-order="${esc(o.id)}" tabindex="0" role="button" aria-label="Открыть заказ № ${esc(o.number)}" class="order-card-row ${transferred?'transferred-order-row':''}"><td><a class="order-number" href="#" data-open="${esc(o.id)}">№ ${esc(o.number)}</a><span class="client-sub">создал ${esc(o.author||'Кладовщик')}</span></td><td><a class="client-name client-open" href="#" data-open="${esc(o.id)}">${esc(o.client)}</a><span class="client-sub">${fmtDateTime(displayDate)}</span></td><td><button type="button" class="row-open-status" data-open="${esc(o.id)}" title="Открыть заказ">${statusPill(o.status)}</button>${assemblyIndicator(o)}</td><td><button type="button" class="delivery-type-pill" data-open="${esc(o.id)}" title="Открыть карточку заказа"><span class="delivery-type-icon" aria-hidden="true">${o.deliveryType==='pickup'?'♧':o.deliveryType==='post'?'✉':o.deliveryType==='kamyanske'?'⌖':'↗'}</span><span>${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</span></button></td><td><button type="button" class="row-open-comments" data-open="${esc(o.id)}" title="Открыть заказ"><span class="comment-icon">💬</span><span class="entry-count">${entriesCount(o)}</span></button></td><td class="time-cell">${fmtDate(displayDate)}</td><td><button class="row-menu" title="Открыть карточку" data-open="${esc(o.id)}">···</button></td></tr>`)}patchOrderRows($('ordersBody'),rows.join(''));const empty=orders.length===0;$('emptyState').classList.toggle('visible',empty);$('ordersBody').style.display=empty?'none':'';const statusCounts=Object.create(null);for(const order of state.orders)statusCounts[order.status]=(statusCounts[order.status]||0)+1;$('statTotal').textContent=statusCounts['Собран']||0;$('statCreated').textContent=statusCounts['Создан']||0;$('statQuestions').textContent=statusCounts['Под вопросом']||0;$('statApproval').textContent=statusCounts['На согласовании']||0;$('statReady').textContent=statusCounts['Одобрен на отгрузку клиенту']||0;$('statPayment').textContent=statusCounts['Ожидает оплаты']||0;$('statPickup').textContent=statusCounts['Ожидает самовывоза']||0;$('statTransferred').textContent=statusCounts['Перенесен']||0;
+function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLowerCase('ru');const dateFrom=$('dateFromFilter')?.value||'';const dateTo=$('dateToFilter')?.value||'';const delivery=$('deliveryFilter').value,payment=$('paymentFilter').value,dateField=$('orderDateField').value;
+ const filtering=Boolean(search||delivery||payment||dateFrom||dateTo);
+ if(signedInUser&&!fullOrderHistoryRequested&&(filtering||ARCHIVE_STATUSES.includes(activeFilter)))queueMicrotask(requestFullOrderHistory);else if(!fullOrderHistoryRequested)scheduleArchiveSearch($('searchInput').value);const historyButton=$('loadFullOrderHistory');if(historyButton){historyButton.hidden=fullOrderHistoryReady;historyButton.disabled=fullOrderHistoryWaiters.size>0;historyButton.textContent=historyButton.disabled?'Загрузка истории…':'Загрузить всю историю';}const orderSource=search&&!fullOrderHistoryReady&&archiveLookupRows.length?[...new Map([...archiveLookupRows,...state.orders].map(o=>[o.id,o])).values()]:state.orders;const candidates=orderSource.filter(order=>matchesOrderFields(order,{delivery,payment,dateField,dateFrom,dateTo},orderDisplayDate,localDateKey)&&
+   (!search||matchesSearch(orderSearchText(order),search)));
+ const orders=sortOrderRows(candidates,{activeFilter,search:'',includeKamyanske:filtering,orderDisplayDate,localDateKey,asDate});
+ const emptyFiltered=filtering||activeFilter!=='all';
+ $('emptyState').querySelector('b').textContent=dateFrom&&dateTo&&dateFrom>dateTo?'Начало периода позже окончания':emptyFiltered?'Подходящих заказов нет':'Заказов пока нет';
+ $('emptyState').querySelector('span').textContent=emptyFiltered?'Измените условия поиска или сбросьте фильтры.':'Добавьте номер заказа после сборки.';
+ $('emptyAddButton').hidden=emptyFiltered;
+ const hasDateFilter=!!(dateFrom||dateTo);$('clearDateButton').hidden=!hasDateFilter;const filteredOrderCount=orders.length;const pageCount=Math.max(1,Math.ceil(filteredOrderCount/ordersPageSize));currentOrdersPage=Math.max(1,Math.min(currentOrdersPage,pageCount));const pageOrders=orders.slice((currentOrdersPage-1)*ordersPageSize,currentOrdersPage*ordersPageSize);const rows=[];let previousDate='',previousSection='';for(const o of pageOrders){const transferred=o.status==='Перенесен';const displayDate=transferred?(o.createdAt||o.transferredAt||o.updatedAt||o.createdAt):orderDisplayDate(o);const day=localDateKey(displayDate);const section=transferred?'transferred':'current';if(section!==previousSection){rows.push(`<tr class="date-separator ${transferred?'transferred-date-separator':'current-date-separator'}"><td colspan="7"><span>${transferred?'Перенесённые заказы · дата создания':'Текущие заказы · по дням'}</span></td></tr>`);previousSection=section;previousDate=''}if(day!==previousDate){rows.push(`<tr class="date-separator"><td colspan="7"><span>${esc(fmtDate(displayDate))}</span></td></tr>`);previousDate=day}rows.push(`<tr data-order="${esc(o.id)}" tabindex="0" role="button" aria-label="Открыть заказ № ${esc(o.number)}" class="order-card-row ${transferred?'transferred-order-row':''}"><td><a class="order-number" href="#" data-open="${esc(o.id)}">№ ${esc(o.number)}</a><span class="client-sub">создал ${esc(o.author||'Кладовщик')}</span></td><td><a class="client-name client-open" href="#" data-open="${esc(o.id)}">${esc(o.client)}</a><span class="client-sub">${fmtDateTime(displayDate)}</span></td><td><button type="button" class="row-open-status" data-open="${esc(o.id)}" title="Открыть заказ">${statusPill(o.status)}</button>${assemblyIndicator(o)}</td><td><button type="button" class="delivery-type-pill" data-open="${esc(o.id)}" title="Открыть карточку заказа"><span class="delivery-type-icon" aria-hidden="true">${o.deliveryType==='pickup'?'♧':o.deliveryType==='post'?'✉':o.deliveryType==='kamyanske'?'⌖':'↗'}</span><span>${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</span></button></td><td><button type="button" class="row-open-comments" data-open="${esc(o.id)}" title="Открыть заказ"><span class="comment-icon">💬</span><span class="entry-count">${entriesCount(o)}</span></button></td><td class="time-cell">${fmtDate(displayDate)}</td><td><button class="row-menu" title="Открыть карточку" data-open="${esc(o.id)}">···</button></td></tr>`)}patchOrderRows($('ordersBody'),rows.join(''));const empty=orders.length===0;$('emptyState').classList.toggle('visible',empty);$('ordersBody').style.display=empty?'none':'';const statusCounts=Object.create(null);for(const order of state.orders)statusCounts[order.status]=(statusCounts[order.status]||0)+1;$('statTotal').textContent=statusCounts['Собран']||0;$('statCreated').textContent=statusCounts['Создан']||0;$('statQuestions').textContent=statusCounts['Под вопросом']||0;$('statApproval').textContent=statusCounts['На согласовании']||0;$('statReady').textContent=statusCounts['Одобрен на отгрузку клиенту']||0;$('statPayment').textContent=statusCounts['Ожидает оплаты']||0;$('statPickup').textContent=statusCounts['Ожидает самовывоза']||0;$('statTransferred').textContent=statusCounts['Перенесен']||0;
  const kamenskoyeCounter=$('statKamenskoye');
  if(kamenskoyeCounter){
   const count=statusCounts['Камянское']||0;
@@ -2666,6 +2704,24 @@ async function loadWarehouseMapAddresses(orderArticles){
     if(text&&element.isConnected){element.textContent=text;const button=element.closest('.order-article-view')?.querySelector('[data-map-article]');if(button)button.dataset.mapCells=(cellResults.get(element.dataset.mapLocationArticle.trim())||[]).join(',');}
   }
 }
+function wireHistoryFilters(history, prior) {
+ const input=$('timelineQuery'), select=$('timelineKind'), summary=$('timelineMatches');
+ const titles=new Map(history.map(event=>[event.kind,event.title]));
+ for(const [kind,title] of titles)select.add(new Option(title,kind));
+ input.value=prior?.query||'';select.value=titles.has(prior?.kind)?prior.kind:'';
+ const nodes=[...$('modalBody').querySelectorAll('[data-order-history-id]')];
+ const texts=history.map(event=>eventSearchText(event,searchDate));
+ function apply(){
+   let count=0;
+   nodes.forEach((node,i)=>{
+     node.hidden=Boolean((select.value&&history[i].kind!==select.value)||!matchesSearch(texts[i],input.value));
+     if(!node.hidden)count++;
+   });
+   summary.textContent='Показано событий: '+count+' из '+history.length;
+ }
+ input.addEventListener('input',apply);select.addEventListener('change',apply);apply();
+ if(prior?.focused){input.focus({preventScroll:true});input.setSelectionRange(prior.start,prior.end);}
+}
 function renderOrderHistoryItem(event,o,{isDirector,isManager,isWarehouse,shipmentLocked}){
  const eventTime=event.createdAt?`<time datetime="${esc(event.createdAt.toISOString())}">${esc(fmtDateTime(event.createdAt))}</time>`:'<span>Время не указано</span>';
  const returnRecord=event.returnRecord;
@@ -2693,7 +2749,9 @@ if((o.articles||[]).length){
 }else{
   articlesHtml+='<div class="danger-note">Артикулы не указаны.</div>';
 }
-const historyLoaded=serverEntriesLoaded.has(id),history=buildOrderHistory(o,{historyLoaded,staffDirectory}),latestEvent=getLatestOrderEvent(history),createdEvent=history.find(event=>event.kind==='created');const entries=history.map(event=>renderOrderHistoryItem(event,o,{isDirector,isManager,isWarehouse,shipmentLocked})).join('');const reviewed=(o.entries||[]).some(e=>e.kind==='viewed');let badge=reviewed?'<span class="status-pill status-neutral">Просмотрен менеджером</span>':'';showModal(`Заказ № ${o.number}`,`<div class="order-detail-head"><div><button type="button" class="detail-number detail-client-link" data-open-client-card="${esc(o.client)}" data-open-client-id="${esc(o.clientId||'')}" title="Открыть карточку клиента">${esc(o.client)}</button><div class="detail-client">Заказ № ${esc(o.number)}</div><div class="detail-meta"><div class="detail-meta-line order-created-by"><b>Создал:</b> ${esc(getOrderCreator(o,{staffDirectory}))} · ${fmtDateTime(createdEvent?.createdAt)}</div><div class="detail-meta-line">Доставка: ${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</div></div></div><div>${statusPill(o.status)}${assemblyIndicator(o)}<div style="margin-top:6px">${badge}</div></div></div>${orderDeliverySummary(o)}<div class="order-latest-event"><span>Последнее событие</span>${latestEvent?`<b>${esc(latestEvent.title)}</b><small>${esc(latestEvent.author)} · <time datetime="${esc(latestEvent.createdAt.toISOString())}">${esc(fmtDateTime(latestEvent.createdAt))}</time></small>${latestEvent.text&&latestEvent.text!==latestEvent.title?`<p>${esc(latestEvent.text.slice(0,180))}${latestEvent.text.length>180?'…':''}</p>`:''}`:'<b>Дата события не указана</b>'}${!historyLoaded?'<small class="order-history-loading" role="status">Загружаем полную историю…</small>':''}</div><div class="detail-actions">${actions}</div>${articlesHtml}<section class="order-history" aria-label="История заказа"><div class="order-history-heading"><h3 class="detail-section-title">История заказа</h3><span>${history.length} ${plural(history.length,'событие','события','событий')}</span></div>${!historyLoaded?'<p class="order-history-loading" role="status">Загружаем события и комментарии…</p>':''}<div class="timeline">${entries}</div></section>`,[button('Закрыть','close')],'КАРТОЧКА ЗАКАЗА');modal.dataset.orderDetail=id;if(priorScroll!==null)$('modalBody').scrollTop=priorScroll;loadWarehouseMapAddresses(o.articles);focusPendingOrderEntry()}
+const oldQuery=$('timelineQuery');
+const priorFilters=priorScroll!==null&&oldQuery&&!pendingOrderEntryFocus?{query:oldQuery.value,kind:$('timelineKind').value,focused:document.activeElement===oldQuery,start:oldQuery.selectionStart,end:oldQuery.selectionEnd}:null;
+const historyLoaded=serverEntriesLoaded.has(id),history=buildOrderHistory(o,{historyLoaded,staffDirectory}),latestEvent=getLatestOrderEvent(history),createdEvent=history.find(event=>event.kind==='created');const entries=history.map(event=>renderOrderHistoryItem(event,o,{isDirector,isManager,isWarehouse,shipmentLocked})).join('');const reviewed=(o.entries||[]).some(e=>e.kind==='viewed');let badge=reviewed?'<span class="status-pill status-neutral">Просмотрен менеджером</span>':'';showModal(`Заказ № ${o.number}`,`<div class="order-detail-head"><div><button type="button" class="detail-number detail-client-link" data-open-client-card="${esc(o.client)}" data-open-client-id="${esc(o.clientId||'')}" title="Открыть карточку клиента">${esc(o.client)}</button><div class="detail-client">Заказ № ${esc(o.number)}</div><div class="detail-meta"><div class="detail-meta-line order-created-by"><b>Создал:</b> ${esc(getOrderCreator(o,{staffDirectory}))} · ${fmtDateTime(createdEvent?.createdAt)}</div><div class="detail-meta-line">Доставка: ${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</div></div></div><div>${statusPill(o.status)}${assemblyIndicator(o)}<div style="margin-top:6px">${badge}</div></div></div>${orderDeliverySummary(o)}<div class="order-latest-event"><span>Последнее событие</span>${latestEvent?`<b>${esc(latestEvent.title)}</b><small>${esc(latestEvent.author)} · <time datetime="${esc(latestEvent.createdAt.toISOString())}">${esc(fmtDateTime(latestEvent.createdAt))}</time></small>${latestEvent.text&&latestEvent.text!==latestEvent.title?`<p>${esc(latestEvent.text.slice(0,180))}${latestEvent.text.length>180?'…':''}</p>`:''}`:'<b>Дата события не указана</b>'}${!historyLoaded?'<small class="order-history-loading" role="status">Загружаем полную историю…</small>':''}</div><div class="detail-actions">${actions}</div>${articlesHtml}<section class="order-history" aria-label="История заказа"><div class="order-history-heading"><h3 class="detail-section-title">История заказа</h3><span>${history.length} ${plural(history.length,'событие','события','событий')}</span></div>${!historyLoaded?'<p class="order-history-loading" role="status">Загружаем события и комментарии…</p>':''}<div class="order-search-fields"><label>Поиск в истории<input type="search" id="timelineQuery" placeholder="Сотрудник, текст, артикул…"></label><label>Тип события<select id="timelineKind"><option value="">Все события</option></select></label><small id="timelineMatches" role="status"></small></div><div class="timeline">${entries}</div></section>`,[button('Закрыть','close')],'КАРТОЧКА ЗАКАЗА');modal.dataset.orderDetail=id;wireHistoryFilters(history,priorFilters);if(priorScroll!==null)$('modalBody').scrollTop=priorScroll;loadWarehouseMapAddresses(o.articles);focusPendingOrderEntry()}
 
 function openOrderActionCategory(category){const o=state.orders.find(x=>x.id===selectedId);if(o&&hasPendingDefect(o)){toast('Пока дефект не рассмотрен, смена статуса недоступна. Сборку и редактирование можно продолжать.');return;}const isManager=isManagerRole()||canManageUsers;const warehouseActions=[...(state.role==='warehouse'||canManageUsers?[...(o&&canTransitionOrderStatus({role:state.role,isAdmin:canManageUsers,currentStatus:o.status,nextStatus:'Собран'})?[button('Собран','set-assembled','small-button warehouse-status-assembled')]:[]),button('Отгружен кладовщиком','set-status:Отгружен кладовщиком','small-button shipped')]:[]),button('Камянское','set-status:Камянское','small-button warehouse-status-kamenskoye'),button('Под вопросом','set-status:Под вопросом','small-button warehouse-status-question'),button('Ожидает самовывоза','set-status:Ожидает самовывоза','small-button warehouse-status-pickup-waiting'),button('Клиент забрал самовывозом','set-status:Клиент забрал самовывозом','small-button warehouse-status-pickup-done')];const managerActions=[button('Создан','set-status:Создан','small-button manager-status-created'),button('На согласовании','set-status:На согласовании','small-button manager-status-approval'),button('Одобрен на отгрузку клиенту','set-status:Одобрен на отгрузку клиенту','small-button manager-status-ready'),button('Перенесен','set-status:Перенесен','small-button manager-status-transferred'),button('Отменён','set-status:Отменён','small-button manager-status-cancel'),button('Ожидает оплаты','set-status:Ожидает оплаты','small-button manager-status-payment')];const title=category==='warehouse'?'Действия кладовщика':'Действия менеджера';const list=category==='warehouse'?warehouseActions:managerActions;showModal(title,`<div class="order-action-menu"><div class="order-action-menu-hint">${category==='warehouse'?'Статусы сборки и выдачи заказа.':'Статусы согласования и работы менеджера.'}</div><div class="order-action-menu-list">${list.join('')}</div></div>`,[button('Назад к заказу','back-detail')],category==='warehouse'?'КЛАДОВЩИК':'МЕНЕДЖЕР')}
 function openEditMenu(){showModal('Редактировать заказ','<div class="field-hint">Выберите, что хотите изменить.</div>',[button('Редактировать данные','edit-order-info','small-button neutral-edit-button'),button('Редактировать артикулы','edit-articles','small-button neutral-edit-button'),button('Назад к заказу','back-detail','small-button')],'РЕДАКТИРОВАНИЕ ЗАКАЗА')}
@@ -2712,10 +2770,10 @@ async function saveOrderInfo(){
  const changes=[
   expected.number!==number?`номер: ${expected.number} → ${number}`:'',
   expected.client!==client?`клиент: ${expected.client} → ${client}`:'',
-  expected.deliveryType!==deliveryType?'способ доставки':'',
+  expected.deliveryType!==deliveryType?`доставка: ${orderDeliveryLabels[expected.deliveryType]||'не указана'} → ${orderDeliveryLabels[deliveryType]}`:'',
   orderPaymentLabel(expected.paymentType)!==orderPaymentLabel(delivery.paymentType)?`оплата: ${orderPaymentLabel(expected.paymentType)} → ${orderPaymentLabel(delivery.paymentType)}`:'',
-  (expected.deliveryAddress||'')!==delivery.deliveryAddress?'адрес доставки':'',
-  (expected.mainComment||'')!==delivery.mainComment?'основной комментарий':''
+  (expected.deliveryAddress||'')!==delivery.deliveryAddress?`адрес: ${expected.deliveryAddress||'не указан'} → ${delivery.deliveryAddress||'не указан'}`:'',
+  (expected.mainComment||'')!==delivery.mainComment?`основной комментарий: ${expected.mainComment||'пусто'} → ${delivery.mainComment||'пусто'}`:''
  ].filter(Boolean);
  const entry={id:crypto.randomUUID(),kind:'system',text:changes.length?`Данные заказа изменены: ${changes.join(', ')}`:'Данные заказа сохранены',authorId:signedInUser.uid,author:patch.updatedByName,createdAt:now,photos:[]};
  orderEditsInFlight.add(o.id);
@@ -2841,7 +2899,8 @@ async function saveArticles(){
  const next=edited.map(({sourceIndex,...line})=>line);
  const feedback=startModalSave('save-articles');if(!feedback)return;
  const now=isoNow(),patch={articles:next,updatedAt:now,updatedBy:signedInUser.uid,updatedByName:profileName||roles[state.role]};
- const entry={id:crypto.randomUUID(),kind:'system',text:'Состав заказа изменён: '+(next.map(line=>line.article+' × '+line.quantity).join(', ')||'артикулы удалены'),authorId:signedInUser.uid,author:patch.updatedByName,createdAt:now,photos:[]};
+ const describeLines=lines=>(lines||[]).map(line=>line.article+' × '+line.quantity).join(', ')||'нет позиций';
+ const entry={id:crypto.randomUUID(),kind:'system',text:'Состав заказа изменён: '+describeLines(expected.articles)+' → '+describeLines(next),authorId:signedInUser.uid,author:patch.updatedByName,createdAt:now,photos:[]};
  orderEditsInFlight.add(o.id);
  try{await commitArticleEdit(o,expected,edited,patch,entry);feedback.success();clearOrderFormDraft(formDraft);render();toast('Артикулы заказа сохранены.');void queuePush(o.client||'Клиент не указан','Артикулы заказа изменены',signedInUser.uid,o.id,'site','editing');if(feedback.isCurrent()&&selectedId===o.id){openOrderAtEntry(o.id,'',true);}}
  catch(error){feedback.fail(error);toast(error.message||'Не удалось сохранить артикулы.');}
@@ -2933,7 +2992,7 @@ async function saveDefectEdit(){
  try{
   const photos=[...expectedEntry.photos,...await uploadPhotos(o.id,id,files,{onProgress:progress=>feedback.status?.(photoProgressText(progress))})],patch={article,articleIndex,text,photos};
   feedback.status?.('Фото загружены. Сохраняем дефект…');
-  const historyEntry={id:crypto.randomUUID(),kind:'system',text:'Описание дефекта изменено · артикул '+article+' (позиция '+(articleIndex+1)+'). '+text,authorId:signedInUser.uid,author:profileName||roles[state.role],createdAt:isoNow(),photos:[]};
+  const historyEntry={id:crypto.randomUUID(),kind:'system',text:'Описание дефекта изменено: '+expectedEntry.article+' · '+expectedEntry.text+' → '+article+' (позиция '+(articleIndex+1)+') · '+text+' · фото: '+expectedEntry.photos.length+' → '+photos.length,authorId:signedInUser.uid,author:profileName||roles[state.role],createdAt:isoNow(),photos:[]};
   await runTransaction(db,async transaction=>{
    const ref=doc(db,'orders',o.id,'entries',id),orderSnap=await transaction.get(doc(db,'orders',o.id)),entrySnap=await transaction.get(ref);
    if(!orderSnap.exists()||!entrySnap.exists())throw new Error('Заказ или дефект удалён.');
@@ -4771,35 +4830,43 @@ async function showAuditLog(){
   try{
     let auditRows=[],cursor=null,hasMore=true,loading=false;
     const deletedNumberById=new Map();
-    const controls='<div class="history-controls"><label class="search-box"><span>⌕</span><input id="auditSearch" type="search" placeholder="Сотрудник, заказ или действие"></label><select id="auditActionFilter"><option value="">Все действия</option></select><select id="auditRoleFilter"><option value="">Все роли</option></select><input id="auditDateFilter" type="date" title="Дата"></div><div id="auditList" class="timeline"></div><div class="history-load-more-wrap"><button type="button" id="auditLoadMore" class="small-button primary-soft">Загрузить ещё</button></div>';
+    const controls='<div class="history-controls"><label class="search-box"><span>⌕</span><input id="auditSearch" type="search" placeholder="Сотрудник, заказ или действие"></label><select id="auditActionFilter"><option value="">Все действия</option></select><select id="auditRoleFilter"><option value="">Все роли</option></select><input id="auditDateFilter" type="date" aria-label="С даты" title="С даты"><input type="date" id="auditDateTo" aria-label="По дату" title="По дату"></div><small id="auditCount" role="status"></small><div id="auditList" class="timeline"></div><div class="history-load-more-wrap"><button type="button" id="auditLoadMore" class="small-button primary-soft">Загрузить ещё</button> <button type="button" class="small-button" id="auditLoadAll">Загрузить всю историю</button></div>';
     showModal('История действий по сайту',controls,[button('Закрыть','close')],'АУДИТ СИСТЕМЫ');
+    const root=$('auditList');
     const paint=()=>{
+      if($('auditList')!==root)return;
+      const ordersById=new Map(state.orders.map(order=>[order.id,order]));
       const actionSelect=$('auditActionFilter'),roleSelect=$('auditRoleFilter');
       const selectedAction=actionSelect?.value||'',selectedRole=roleSelect?.value||'';
       if(actionSelect){const values=[...new Set(auditRows.map(a=>String(a.action||'Действие')))].sort((a,b)=>a.localeCompare(b,'ru'));actionSelect.innerHTML='<option value="">Все действия</option>'+values.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('');actionSelect.value=selectedAction;}
       if(roleSelect){const values=[...new Set(auditRows.map(a=>String(roles[a.actorRole]||a.actorRole||'Сотрудник')))].sort((a,b)=>a.localeCompare(b,'ru'));roleSelect.innerHTML='<option value="">Все роли</option>'+values.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('');roleSelect.value=selectedRole;}
       const q=String($('auditSearch')?.value||'').toLocaleLowerCase('ru'),action=$('auditActionFilter')?.value||'',role=$('auditRoleFilter')?.value||'',date=$('auditDateFilter')?.value||'';
       const filtered=auditRows.filter(a=>{
-        const hay=(String(a.actorName||'')+' '+String(a.orderId||'')+' '+String(a.action||'')+' '+String(a.details||'')).toLocaleLowerCase('ru');
-        if(q&&!hay.includes(q))return false;
+        const order=ordersById.get(a.orderId);
+        const hay=normalizeSearch([orderDataText(a,searchDate),roles[a.actorRole],order?.number,order?.client,
+          orderDeliveryLabels[order?.deliveryType],deletedNumberById.get(a.orderId)].filter(Boolean).join(' '));
+        if(q&&!matchesSearch(hay,q))return false;
         if(action&&String(a.action||'Действие')!==action)return false;
         if(role&&(roles[a.actorRole]||a.actorRole||'Сотрудник')!==role)return false;
-        if(date&&localDateKey(a.createdAt)!==date)return false;
+        const day=localDateKey(a.createdAt),to=$('auditDateTo').value;
+        if((date&&day<date)||(to&&day>to))return false;
         return true;
       });
+      $('auditCount').textContent='Найдено: '+filtered.length+' · загружено записей: '+auditRows.length+(hasMore?' · есть более ранние записи':'');
+      $('auditLoadAll').hidden=!hasMore;$('auditLoadAll').disabled=loading;
       const list=$('auditList');if(!list)return;
       list.innerHTML=filtered.length?filtered.map(a=>{
         const raw=String(a.action||'Действие'),lower=raw.toLocaleLowerCase('ru');
         const tone=lower.includes('удал')||lower.includes('отмен')||lower.includes('дефект')?'red':lower.includes('статус')||lower.includes('одобр')?'blue':lower.includes('добав')||lower.includes('созда')?'green':lower.includes('отгруз')||lower.includes('провер')?'violet':'neutral';
-        const linkedOrder=state.orders.find(o=>o.id===a.orderId);
+        const linkedOrder=ordersById.get(a.orderId);
         const fromDetails=String(a.details||'').match(/заказ(?:а)?\s*№\s*([^·,;\n]+)/i);
         const visibleOrderNumber=a.orderNumber||linkedOrder?.number||deletedNumberById.get(String(a.orderId||''))||fromDetails?.[1]?.trim()||'';
         return '<article class="history-entry history-'+tone+'"><div class="history-entry-bar"></div><div class="timeline-top"><span><b>'+esc(a.actorName||'Сотрудник')+'</b> · '+fmtDateTime(a.createdAt)+'</span><span class="timeline-type">'+esc(roles[a.actorRole]||a.actorRole||'Действие')+'</span></div>'+(a.orderId?'<div class="timeline-article">Заказ №: '+esc(visibleOrderNumber||a.orderId)+'</div>':'')+'<div class="timeline-text"><b>'+esc(raw)+'</b>'+(a.details?'<br>'+esc(a.details):'')+'</div></article>';
       }).join(''):'<div class="danger-note">По выбранным фильтрам записей нет.</div>';
       const more=$('auditLoadMore');if(more){more.hidden=!hasMore;more.disabled=loading;more.textContent=loading?'Загрузка…':'Загрузить ещё';}
     };
-    ['auditSearch','auditActionFilter','auditRoleFilter','auditDateFilter'].forEach(id=>$(id)?.addEventListener('input',paint));
-    ['auditActionFilter','auditRoleFilter','auditDateFilter'].forEach(id=>$(id)?.addEventListener('change',paint));
+    ['auditSearch','auditActionFilter','auditRoleFilter','auditDateFilter','auditDateTo'].forEach(id=>$(id)?.addEventListener('input',paint));
+    ['auditActionFilter','auditRoleFilter','auditDateFilter','auditDateTo'].forEach(id=>$(id)?.addEventListener('change',paint));
     const loadNextPage=async()=>{
       if(loading||!hasMore)return;loading=true;paint();
       try{
@@ -4809,10 +4876,14 @@ async function showAuditLog(){
         const deletedIds=[...new Set(page.map(a=>a.orderId).filter(id=>id&&!state.orders.some(o=>o.id===id)&&!deletedNumberById.has(id)))];
         const archiveSnaps=await Promise.all(deletedIds.map(id=>getDoc(doc(db,'deletedOrders',id)).catch(()=>null)));
         archiveSnaps.forEach(s=>{if(s?.exists()&&s.data().number!=null)deletedNumberById.set(s.id,String(s.data().number));});
+        return true;
       }catch(err){console.error('Не удалось загрузить страницу истории',err);toast('Не удалось загрузить следующую страницу истории.');}
       finally{loading=false;paint();}
     };
     $('auditLoadMore')?.addEventListener('click',loadNextPage);
+    $('auditLoadAll').addEventListener('click',async()=>{
+      while($('auditList')===root&&hasMore&&await loadNextPage()){}
+    });
     paint();
     await loadNextPage();
   }catch(err){console.error(err);toast('Не удалось загрузить общую историю действий.');}
@@ -5323,6 +5394,13 @@ window.addEventListener('popstate',()=>{
   }
   if(handlingSidebarPop)handlingSidebarPop=false;
 });document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(photoSharing.close()){e.preventDefault();return;}if(warehouseMapPanel.close()){e.preventDefault();return;}if(!$('imageViewer').hidden){e.preventDefault();closeImageViewer();return}if(!modal.hidden){e.preventDefault();closeModal();return}if($('staffPresencePanel').classList.contains('open')){e.preventDefault();openStaffPanel(false);return}if($('sidebar').classList.contains('open')){e.preventDefault();closeSidebar();return}closeSidebar()}});$('closeImageViewer').addEventListener('click',()=>closeImageViewer());
+for(const [value,label] of Object.entries(orderPaymentLabels))$('paymentFilter').add(new Option(label,value));
+for(const id of ['deliveryFilter','paymentFilter','orderDateField'])$(id).addEventListener('change',()=>{currentOrdersPage=1;render();});
+$('indexEntryHistory').addEventListener('click',indexEntryHistory);
+$('resetOrderFilters').addEventListener('click',()=>{
+ for(const id of ['deliveryFilter','paymentFilter','orderDateField','dateFromFilter','dateToFilter','searchInput'])$(id).value='';
+ activeFilter='all';currentOrdersPage=1;render();updateFilterMenu();
+});
 $('loadFullOrderHistory')?.addEventListener('click',requestFullOrderHistory);$('newOrderButton').addEventListener('click',openNewOrder);$('newOrderHintButton').addEventListener('click',openNewOrder);$('emptyAddButton').addEventListener('click',openNewOrder);$('closeModal').addEventListener('click',closeModal);$('searchInput').addEventListener('input',()=>{currentOrdersPage=1;render()});$('dateFromFilter').addEventListener('change',()=>{currentOrdersPage=1;render()});$('dateToFilter').addEventListener('change',()=>{currentOrdersPage=1;render()});$('clearDateButton').addEventListener('click',()=>{$('dateFromFilter').value='';$('dateToFilter').value='';currentOrdersPage=1;render()});$('ordersPagination').addEventListener('click',e=>{const button=e.target.closest('[data-orders-page]');if(!button||button.disabled)return;currentOrdersPage=Math.max(1,currentOrdersPage+(button.dataset.ordersPage==='next'?1:-1));render();});$('notificationButton').addEventListener('click',showNotifications);$('profileButton').addEventListener('click',profileMenu);$('chatSidebarButton').addEventListener('click',openChat);$('mobileMenu').addEventListener('click',openSidebar);function positionFilterMenu(){const button=$('filterButton'),menu=$('filterMenu');if(!button||!menu||menu.hidden)return;const r=button.getBoundingClientRect();const gap=6;const menuWidth=Math.max(205,r.width);let left=Math.min(r.right-menuWidth,window.innerWidth-8);left=Math.max(8,left);let top=r.bottom+gap;const menuHeight=menu.offsetHeight;if(top+menuHeight>window.innerHeight-8&&r.top-menuHeight-gap>=8)top=r.top-menuHeight-gap;menu.style.left=Math.round(left)+'px';menu.style.top=Math.round(top)+'px';menu.style.minWidth=Math.round(menuWidth)+'px'}$('filterButton').addEventListener('click',e=>{e.stopPropagation();const menu=$('filterMenu');const isOpen=!menu.hidden;menu.hidden=isOpen;$('filterButton').setAttribute('aria-expanded',String(!isOpen));if(!isOpen){updateFilterMenu();requestAnimationFrame(positionFilterMenu)}});document.querySelectorAll('[data-menu-filter]').forEach(btn=>btn.addEventListener('click',()=>{activeFilter=btn.dataset.menuFilter;currentOrdersPage=1;render();updateFilterMenu();$('filterMenu').hidden=true;$('filterButton').setAttribute('aria-expanded','false')}));document.addEventListener('click',e=>{if(!e.target.closest('.filter-menu-wrap')){$('filterMenu').hidden=true;$('filterButton').setAttribute('aria-expanded','false')}});window.addEventListener('resize',positionFilterMenu);window.addEventListener('scroll',positionFilterMenu,true);function updateFilterMenu(){document.querySelectorAll('[data-menu-filter]').forEach(btn=>btn.classList.toggle('active',btn.dataset.menuFilter===activeFilter));}document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.closest('.stat-card-clickable')?.dataset.statKey){
     e.preventDefault();

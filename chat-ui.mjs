@@ -1,6 +1,6 @@
 export const PHOTO_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4v13H4Z"/><circle cx="12" cy="13" r="4"/></svg>';
 export const SEND_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 4 17 8-17 8 3-8-3-8Zm3 8h14"/></svg>';
-const ids=direct=>direct?{form:'directChatForm',input:'directChatInput',photos:'directChatPhotoInput',send:'directChatSend',preview:'directChatPhotoPreview',urgent:'directChatUrgent',status:'directChatStatus'}:{form:'chatForm',input:'chatInput',photos:'chatPhotoInput',send:'chatSendButton',preview:'chatPhotoPreview',urgent:'chatUrgent',status:'chatStatus'};
+const ids=direct=>direct?{form:'directChatForm',input:'directChatInput',photos:'directChatPhotoInput',send:'directChatSend',preview:'directChatPhotoPreview',status:'directChatStatus'}:{form:'chatForm',input:'chatInput',photos:'chatPhotoInput',send:'chatSendButton',preview:'chatPhotoPreview',status:'chatStatus'};
 export function composerHtml(direct=false){
  const id=ids(direct);
  return `<form id="${id.form}" class="${direct?'direct-chat-form':'chat-form'} chat-composer">
@@ -9,7 +9,7 @@ export function composerHtml(direct=false){
  <div class="chat-composer-row"><button type="button" class="chat-photo-button" data-composer-photo aria-label="Прикрепить фото" title="Прикрепить фото">${PHOTO_ICON}</button><input id="${id.photos}" type="file" accept="image/*" multiple hidden>
  <div class="chat-input-wrap"><textarea id="${id.input}" maxlength="1000" rows="1" placeholder="${direct?'Личное сообщение…':'Сообщение в общий чат…'}" aria-label="Текст сообщения" autocomplete="off"></textarea>${direct?'':'<div id="chatMentionSuggestions" class="chat-mention-suggestions" hidden></div>'}</div>
  <button id="${id.send}" type="submit" class="chat-send-button" aria-label="Отправить сообщение" title="Отправить сообщение">${SEND_ICON}</button></div>
- <div class="chat-composer-tools"><label class="${direct?'direct-chat-urgent-toggle':'chat-urgent-toggle'}"><input id="${id.urgent}" type="checkbox"><span>Срочно</span></label><span class="chat-composer-hint">${direct?'До 5 фото · можно без текста':'@ — упоминание · до 5 фото'}</span></div>
+ <div class="chat-composer-tools">${direct?'<label class="direct-chat-urgent-toggle"><input id="directChatUrgent" type="checkbox"><span>Срочно</span></label>':''}<span class="chat-composer-hint">${direct?'До 5 фото · можно без текста':'@ — упоминание · до 5 фото'}</span></div>
  <p id="${id.status}" class="chat-composer-status" role="status" aria-live="polite" hidden></p>
  </form>`;
 }
@@ -42,7 +42,8 @@ export function bindChatComposer(form,direct=false){
  form.querySelector('[data-composer-photo]').addEventListener('click',()=>picker.click());
  input.addEventListener('paste',event=>{const images=[...(event.clipboardData?.items||[])].filter(item=>item.kind==='file'&&item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();if(!busy)add(images);}});
  input.addEventListener('input',()=>{resize();changed();});
- form.querySelector('#'+id.urgent)?.addEventListener('change',changed);resize();
+ if(direct)form.querySelector('#directChatUrgent').addEventListener('change',changed);
+ resize();
  const observer=new MutationObserver(()=>{if(!form.isConnected){release();changeListeners.clear();observer.disconnect();}});observer.observe(document.body,{childList:true,subtree:true});
  return {getFiles:()=>[...files],setFiles,resize,onChange(listener){changeListeners.add(listener);return ()=>changeListeners.delete(listener);},setStatus,setBusy(value){busy=value;form.querySelectorAll('button,input,textarea').forEach(node=>node.disabled=value);form.setAttribute('aria-busy',String(value));},clear(){files=[];input.value='';paint();resize();changed();},isBusy:()=>busy};
 }

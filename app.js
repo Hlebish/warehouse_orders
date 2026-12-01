@@ -15,7 +15,7 @@ import { eventSearchText, matchesSearch, normalizeSearch, orderDataText, matches
 import { orderDeliveryLabels, orderPaymentLabels, orderPaymentLabel, isOrderPaymentType, deliveryAddressLimit, mainCommentLimit, storedOrderDeliveryDetails, driverOrdersForDate, driverSheetHtml } from './order-delivery.mjs?v=2026.11.20.03';
 import { drafts, draftKey } from './draft-store.mjs?v=2026.11.16.04';
 import { createWarehouseMapPanel, warehouseMapUrl, warehouseMapPageUrl, mapArticleQuery, validMapCells } from './warehouse-map-panel.mjs?v=2026.11.27.07';
-import { composerHtml, bindChatComposer, chatTime, chatDay } from './chat-ui.mjs?v=2026.11.16.04';
+import { composerHtml, bindChatComposer, chatTime, chatDay } from './chat-ui.mjs?v=2026.12.01.direct';
 import { createDirectChatHistory } from './direct-chat-history.mjs?v=2026.11.24.03';
 import { bindDirectChatDraft } from './direct-chat-draft.mjs?v=2026.11.16.04';
 import { buildOrderHistory, getOrderCreator, getLatestOrderEvent } from './order-history.mjs?v=2026.11.17.01';
@@ -3614,11 +3614,6 @@ async function editChatMessage(id){
   try{await updateDoc(doc(db,'chatMessages',id),{text,editedAt:isoNow()});toast('Сообщение изменено.');}
   catch(err){console.error('Не удалось изменить сообщение',err);toast('Не удалось изменить сообщение. Проверьте правила Firestore.');}
 }
-async function acknowledgeUrgentChatMessage(messageId){
-  if(!signedInUser||!messageId)return;
-  try{await updateDoc(doc(db,'chatMessages',messageId),{urgentAckBy:arrayUnion(signedInUser.uid)});await deleteDoc(doc(db,'chatUnread',signedInUser.uid+'_'+messageId)).catch(()=>{});toast('Получение срочного обращения подтверждено.');}
-  catch(err){console.error('Не удалось подтвердить срочное обращение',err);toast('Не удалось подтвердить получение. Проверьте соединение.');}
-}
 function findChatMessage(id){return [...chatMessages,...olderChatMessages].find(m=>m.id===id);}
 async function copyChatMessage(id){
   const m=findChatMessage(id);if(!m)return;
@@ -3974,11 +3969,11 @@ function renderChatMessages(options={}){
       const liked=likes.includes(signedInUser?.uid);
       const photoHtml=photos.length?'<div class="chat-photo-grid">'+photos.map(p=>'<button type="button" class="chat-photo-open" data-photo="'+esc(p)+'" aria-label="Открыть фотографию"><img src="'+esc(p)+'" alt="Фото из общего чата" loading="lazy"></button>').join('')+'</div>':'';
       const replyHtml=m.replyToId?'<div class="chat-reply-quote"><b>Ответ на '+esc(m.replyToAuthorName||'сообщение')+'</b><span>'+esc(m.replyToText||'📷 Фото')+'</span></div>':'';
-      const likeHtml='<button type="button" class="chat-like-button '+(liked?'active':'')+'" data-action="toggle-chat-like:'+esc(m.id)+'" aria-label="Нравится">👍 <span>'+likes.length+'</span></button>'; const readBy=Array.isArray(m.readBy)?m.readBy:[]; const receipt='<button type="button" class="chat-read-receipt" data-action="chat-readers:'+esc(m.id)+'" title="Кто прочитал">'+(readBy.length>1?'✓✓':'✓')+'</button>'; const urgentPending=m.isUrgent===true&&m.authorId!==signedInUser?.uid&&!(Array.isArray(m.urgentAckBy)&&m.urgentAckBy.includes(signedInUser?.uid)); const urgentAckButton=urgentPending?'<button type="button" class="chat-urgent-ack" data-action="ack-urgent-chat:'+esc(m.id)+'">✓ Подтвердить получение</button>':''; const menuHtml='<details class="chat-message-menu"><summary aria-label="Меню сообщения">⋯</summary><div class="chat-message-menu-items"><button type="button" data-action="reply-chat:'+esc(m.id)+'">↩ Ответить</button>'+(mine?'<button type="button" data-action="edit-chat:'+esc(m.id)+'">✎ Изменить</button>':'')+'<button type="button" data-action="copy-chat:'+esc(m.id)+'">Копировать</button><button type="button" data-action="share-chat:'+esc(m.id)+'">Поделиться…</button><button type="button" data-action="viber-chat:'+esc(m.id)+'">Отправить через Viber</button></div></details>';
+      const likeHtml='<button type="button" class="chat-like-button '+(liked?'active':'')+'" data-action="toggle-chat-like:'+esc(m.id)+'" aria-label="Нравится">👍 <span>'+likes.length+'</span></button>'; const readBy=Array.isArray(m.readBy)?m.readBy:[]; const receipt='<button type="button" class="chat-read-receipt" data-action="chat-readers:'+esc(m.id)+'" title="Кто прочитал">'+(readBy.length>1?'✓✓':'✓')+'</button>'; const menuHtml='<details class="chat-message-menu"><summary aria-label="Меню сообщения">⋯</summary><div class="chat-message-menu-items"><button type="button" data-action="reply-chat:'+esc(m.id)+'">↩ Ответить</button>'+(mine?'<button type="button" data-action="edit-chat:'+esc(m.id)+'">✎ Изменить</button>':'')+'<button type="button" data-action="copy-chat:'+esc(m.id)+'">Копировать</button><button type="button" data-action="share-chat:'+esc(m.id)+'">Поделиться…</button><button type="button" data-action="viber-chat:'+esc(m.id)+'">Отправить через Viber</button></div></details>';
 
       const roleMeta=({admin:{label:'Администратор',icon:'⚙',tone:'admin'},administrator:{label:'Администратор',icon:'⚙',tone:'admin'},warehouse:{label:'Кладовщик',icon:'▦',tone:'warehouse'},manager:{label:'Менеджер',icon:'↗',tone:'manager'},chief_accountant:{label:'Главный бухгалтер',icon:'₴',tone:'chief-accountant'},accountant:{label:'Бухгалтер',icon:'▤',tone:'accountant'},director:{label:'Директор',icon:'♛',tone:'director'}})[m.authorRole]||{label:'Сотрудник',icon:'•',tone:'unknown'};
       const roleBadge='<span class="chat-role-badge chat-role-'+roleMeta.tone+'" title="'+esc(roleMeta.label)+'"><span aria-hidden="true">'+roleMeta.icon+'</span>'+esc(roleMeta.label)+'</span>';
-      return chatDayDivider+'<article class="chat-message chat-author-role-'+roleMeta.tone+' '+(mine?'mine':'')+'" data-group-message-id="'+esc(m.id)+'"><div class="chat-bubble-head"><div class="chat-bubble-author"><b>'+esc(chatDisplayName(m.authorName))+'</b><span class="chat-bubble-role">'+esc(roleMeta.label)+'</span></div><time title="'+esc(fmtDateTime(m.createdAt))+'">'+esc(chatTime(m.createdAt))+'</time></div>'+replyHtml+'<div class="chat-message-text">'+renderChatText(m.text)+'</div>'+(m.editedAt?'<small class="chat-edited-label">изменено</small>':'')+photoHtml+(m.isUrgent?'<div class="chat-urgent-banner">🚨 СРОЧНОЕ ОБРАЩЕНИЕ</div>':'')+(m.hasPendingWrites?'<div class="chat-message-actions"><small class="chat-edited-label" role="status">Отправляется…</small></div>':'<div class="chat-message-actions">'+likeHtml+menuHtml+receipt+urgentAckButton+'</div>')+'</article>';
+      return chatDayDivider+'<article class="chat-message chat-author-role-'+roleMeta.tone+' '+(mine?'mine':'')+'" data-group-message-id="'+esc(m.id)+'"><div class="chat-bubble-head"><div class="chat-bubble-author"><b>'+esc(chatDisplayName(m.authorName))+'</b><span class="chat-bubble-role">'+esc(roleMeta.label)+'</span></div><time title="'+esc(fmtDateTime(m.createdAt))+'">'+esc(chatTime(m.createdAt))+'</time></div>'+replyHtml+'<div class="chat-message-text">'+renderChatText(m.text)+'</div>'+(m.editedAt?'<small class="chat-edited-label">изменено</small>':'')+photoHtml+(m.hasPendingWrites?'<div class="chat-message-actions"><small class="chat-edited-label" role="status">Отправляется…</small></div>':'<div class="chat-message-actions">'+likeHtml+menuHtml+receipt+'</div>')+'</article>';
     }).join('');
     decoratePhotoSharing(box);
     if(chatPendingScrollRestore){box.scrollTop=chatPendingScrollRestore.top+(box.scrollHeight-chatPendingScrollRestore.height);chatPendingScrollRestore=null;}
@@ -4392,13 +4387,11 @@ function openChat(sourceMessageId=''){
       const mentionedTokens=[...text.matchAll(/(^|[\s])@([\p{L}\p{N}_-]{2,})/gu)].map(x=>x[2].toLocaleLowerCase('ru'));
       const mentionedUsers=[...new Map(knownChatPeople.filter(p=>p.id&&p.name&&p.active!==false).map(p=>[p.id,p])).values()]
         .filter(p=>p.id&&p.id!==signedInUser.uid&&p.id!==replyTarget?.authorId&&mentionedTokens.includes(chatMentionToken(p.name).toLocaleLowerCase('ru')));
-      const isUrgent=$('chatUrgent')?.checked===true;
-      if(isUrgent&&!mentionedUsers.length){chatComposer.setStatus('Для срочного сообщения выберите сотрудника через @.',true);toast('Для срочного обращения обязательно отметьте сотрудника через @.');return;}
       const notificationRecipientIds=[...new Set([
         ...mentionedUsers.map(person=>person.id),
-        ...(!isUrgent&&replyTarget?.authorId&&replyTarget.authorId!==signedInUser.uid?[replyTarget.authorId]:[])
+        ...(replyTarget?.authorId&&replyTarget.authorId!==signedInUser.uid?[replyTarget.authorId]:[])
       ])];
-    const signature=JSON.stringify([sender.uid,text,isUrgent,replyTarget?.id||'',replyTarget?.authorId||'',replyTarget?.text||'',mentionedUsers.map(person=>person.id),notificationRecipientIds]);
+    const signature=JSON.stringify([sender.uid,text,replyTarget?.id||'',replyTarget?.authorId||'',replyTarget?.text||'',mentionedUsers.map(person=>person.id),notificationRecipientIds]);
     if(!pendingGroupDraft||pendingGroupDraft.signature!==signature||pendingGroupDraft.files.length!==files.length||pendingGroupDraft.files.some((file,index)=>file!==files[index]))pendingGroupDraft={id:crypto.randomUUID(),signature,files,createdAt:serverTimestamp()};
     const draft=pendingGroupDraft,messageId=draft.id;
     chatSending=true;chatComposer.setBusy(true);chatComposer.setStatus(files.length?'Подготовка фото…':'Отправка сообщения…');
@@ -4437,8 +4430,7 @@ function openChat(sourceMessageId=''){
         readBy:[sender.uid],
         mentionUserIds:mentionedUsers.map(person=>person.id),
         notificationRecipientIds,
-        ...(isUrgent?{isUrgent:true,urgentAckBy:[]}:{isUrgent:false}),
-        ...(!isUrgent&&replyTarget?{replyToId:replyTarget.id,replyToAuthorId:replyTarget.authorId,replyToAuthorName:replyTarget.authorName||'Сотрудник',replyToText:(replyTarget.text||'📷 Фото').slice(0,300)}:{})
+        ...(replyTarget?{replyToId:replyTarget.id,replyToAuthorId:replyTarget.authorId,replyToAuthorName:replyTarget.authorName||'Сотрудник',replyToText:(replyTarget.text||'📷 Фото').slice(0,300)}:{})
       };
       if(groupIsCurrent()&&!chatMessages.some(item=>item.id===messageId)){
         const pending={...message,id:messageId,createdAt:new Date(),source:'chat-message',hasPendingWrites:true};
@@ -4451,7 +4443,6 @@ function openChat(sourceMessageId=''){
       if(!groupIsCurrent())return;
       const pending=pendingGroupMessages.get(messageId);
       if(pending){pending.hasPendingWrites=false;renderChatMessages({preserveScroll:true,scrollToNew:true});}
-      const urgentToggle=$('chatUrgent');if(urgentToggle)urgentToggle.checked=false;
       chatComposer.clear();chatComposer.setStatus('Сообщение отправлено.');
       cancelChatReply();
       if(photoInput){photoInput.value='';photoInput.disabled=false;}
@@ -5313,8 +5304,6 @@ document.addEventListener('click',e=>{
   if(like){e.preventDefault();toggleChatLike(like.dataset.action.split(':').slice(1).join(':'));return;}
   const readers=e.target.closest('[data-action^="chat-readers:"]');
   if(readers){e.preventDefault();showChatReaders(readers.dataset.action.split(':').slice(1).join(':'));return;}
-  const urgentAck=e.target.closest('[data-action^="ack-urgent-chat:"]');
-  if(urgentAck){e.preventDefault();acknowledgeUrgentChatMessage(urgentAck.dataset.action.split(':').slice(1).join(':'));return;}
   const edit=e.target.closest('[data-action^="edit-chat:"]');
   if(edit){e.preventDefault();editChatMessage(edit.dataset.action.split(':').slice(1).join(':'));return;}
   const copy=e.target.closest('[data-action^="copy-chat:"]');

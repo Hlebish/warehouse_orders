@@ -40,6 +40,7 @@ function client({ legacy = false, authorized = true, changeSession = false } = {
 
 function bindDialogLifecycle(app) {
   Object.assign(app.context, {
+    historySearchRun: 0, historySearchIndex: new Map(),
     modal: { hidden: false }, orderReturnModalSnapshot: null, selectedId: null, modalHistoryEntry: false,
     generatorScreen: { close() {}, isOpen: () => false }, directChatOpenRequest: 0,
     persistOrderFormDraft() {}, persistOpenEntryDraft() {}, activeOrderFormDraft: null, activeEntryDraft: null,

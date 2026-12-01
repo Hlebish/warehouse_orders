@@ -926,7 +926,7 @@ public class MainActivity extends AppCompatActivity {
             channel.enableVibration(true);
             // Keep the app's original notification tone. A new channel ID ensures
             // Android doesn't keep the previously saved system-sound channel settings.
-            Uri soundUri = Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.delivered_message_sound);
+            Uri soundUri = Uri.parse("android.resource://" + getPackageName() + "/raw/delivered_message_sound");
             android.media.AudioAttributes audioAttributes = new android.media.AudioAttributes.Builder()
                 .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)

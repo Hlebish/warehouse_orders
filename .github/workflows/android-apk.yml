@@ -35,20 +35,6 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Make the original notification tone louder
-        run: |
-          set -euo pipefail
-          # Do not install extra OS packages during the build.
-          # If FFmpeg is preinstalled, process the MP3; otherwise keep the
-          # original asset and rely on Android foreground audio gain in app.js.
-          if command -v ffmpeg >/dev/null 2>&1; then
-            ffmpeg -hide_banner -loglevel error -y -i elivered-message-sound.mp3 -af "volume=6dB" -codec:a libmp3lame -q:a 2 "$RUNNER_TEMP/delivered-message-sound-louder.mp3"
-            test -s "$RUNNER_TEMP/delivered-message-sound-louder.mp3"
-            mv "$RUNNER_TEMP/delivered-message-sound-louder.mp3" elivered-message-sound.mp3
-          else
-            echo "FFmpeg is not installed; keeping original MP3. Android foreground gain is handled by app.js."
-          fi
-
       - name: Verify AMP launcher icon source
         run: |
           test -s "Минималистичная эмблема автозапчастей AMP.png"

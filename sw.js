@@ -92,11 +92,11 @@ function showPushNotification(data={}){
     icon:'./assets/notification-amp.png?v=20261112-amp',
     badge:'./assets/notification-amp.png?v=20261112-amp',
     tag:notificationTag,
-    renotify:false,
+    renotify:data.silent!==true,
     // Foreground pages play the bundled site sound themselves; background
     // push notifications keep the normal Windows/browser notification sound.
     silent:data.silent===true,
-    vibrate:[200,100,200],
+    ...(data.silent===true?{}:{vibrate:[200,100,200]}),
     data:{link,eventId,notificationTag}
   });
 }

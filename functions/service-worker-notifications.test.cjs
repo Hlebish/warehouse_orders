@@ -75,3 +75,40 @@ test('expired background pushes finish without showing a stale notification', as
   await sw.push({ eventId: 'expired', expiresAt: Date.now() - 10000 });
   assert.equal(shown, 0);
 });
+
+test('only audible system notifications request vibration and alert on tag replacement', async () => {
+  const shown=[];
+  const sw=worker(async (_,options)=>shown.push(options));
+  for(const silent of [true,false]){
+    await sw.push({silent,eventId:String(silent),notificationTag:'orders',expiresAt:Date.now()+60000});
+  }
+  assert.equal(shown[0].silent,true);
+  assert.equal(shown[0].renotify,false);
+  assert.equal('vibrate' in shown[0],false);
+  assert.equal(shown[1].silent,false);
+  assert.equal(shown[1].renotify,true);
+  assert.ok(shown[1].vibrate.length);
+});
+
+test('foreground audio becomes available after interaction and a successful decode', async () => {
+  const app=readFileSync(path.join(__dirname,'..','app.js'),'utf8');
+  const audio=app.slice(app.indexOf('const notificationSoundUrl='),app.indexOf('const activeInAppPopups'));
+  const listeners={};
+  let played=0;
+  class AudioContext {
+    state='suspended';
+    resume(){this.state='running';return Promise.resolve();}
+    async decodeAudioData(){return {};}
+    createBufferSource(){return {connect(){},start(){played++;}};}
+  }
+  const page=vm.createContext({window:{AudioContext},document:{addEventListener:(name,fn)=>{listeners[name]=fn;}},
+    fetch:async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(8)}),console});
+  vm.runInContext(audio,page);
+  assert.equal(page.playNotificationSound(),false);
+  listeners.click();
+  assert.equal(page.playNotificationSound(),false);
+  await nextTurn();
+  assert.equal(played,0);
+  assert.equal(page.playNotificationSound(),true);
+  assert.equal(played,1);
+});

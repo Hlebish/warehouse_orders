@@ -60,7 +60,7 @@ public class WarehouseFirebaseMessagingService extends FirebaseMessagingService 
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setOnlyAlertOnce(true)
+            .setSound(Uri.parse("android.resource://" + getPackageName() + "/raw/delivered_message_sound"))
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

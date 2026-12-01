@@ -341,38 +341,38 @@ function flagOn(n,key){return n?.[key]===true||n?.[key]==='true'||n?.[key]===1}
 function isMentionNotice(n){if(n?.directChatThreadId)return false;const t=String(n?.title||'').toLocaleLowerCase('ru');return flagOn(n,'isMention')||t.includes('упомянули вас')||t.includes('вас упомянули')||n?.category==='mention'}
 function shouldShowAttentionToast(n){return isMentionNotice(n)||flagOn(n,'isReply')||!!(n?.directChatThreadId&&(flagOn(n,'isUrgent')||n.forwardedContext||flagOn(n,'isMention')))}
 function isInboxNotice(n){return isMentionNotice(n)||flagOn(n,'isReply')||!!n?.directChatThreadId||n?.target==='chat'}
-const notificationSound=new Audio('./elivered-message-sound.mp3');
-notificationSound.preload='auto';
-notificationSound.volume=1;
-const isAndroidForeground=/Android/i.test(navigator.userAgent);
-let notificationAudioContext=null,notificationAudioSource=null,notificationGain=null;
+const notificationSoundUrl='./elivered-message-sound.mp3?v=2026.12.01';
+let alertContext,alertBuffer,loadingAlert=false;
+function prepareNotificationSound(){
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+  if(!AudioContextClass)return;
+  try{
+    alertContext??=new AudioContextClass();
+    if(alertContext.state!=='running')alertContext.resume().catch(()=>{});
+    if(alertBuffer||loadingAlert)return;
+    loadingAlert=true;
+    fetch(notificationSoundUrl).then(response=>{
+      if(!response.ok)throw new Error('Notification audio '+response.status);
+      return response.arrayBuffer();
+    }).then(bytes=>alertContext.decodeAudioData(bytes))
+      .then(buffer=>{alertBuffer=buffer;})
+      .catch(error=>console.warn('Не удалось загрузить звук уведомления',error))
+      .finally(()=>{loadingAlert=false;});
+  }catch(error){console.warn('Не удалось подготовить звук уведомления',error);}
+}
+for(const event of ['click','keydown'])document.addEventListener(event,prepareNotificationSound,{capture:true});
 function playNotificationSound(){
   try{
-    notificationSound.volume=1;
-    if(isAndroidForeground){
-      try{
-        const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-        if(AudioContextClass){
-          if(!notificationAudioContext){
-            notificationAudioContext=new AudioContextClass();
-            notificationAudioSource=notificationAudioContext.createMediaElementSource(notificationSound);
-            notificationGain=notificationAudioContext.createGain();
-            // Boost the actual signal without a compressor that can make the sound dull.
-            notificationGain.gain.value=3.0;
-            notificationAudioSource.connect(notificationGain);
-            notificationGain.connect(notificationAudioContext.destination);
-            notificationSound.addEventListener('ended',()=>{
-              if(notificationAudioContext?.state==='running')notificationAudioContext.suspend().catch(()=>{});
-            });
-          }
-          if(notificationAudioContext.state==='suspended')notificationAudioContext.resume().catch(()=>{});
-        }
-      }catch(err){console.warn('Не удалось усилить звук уведомления на Android',err);}
+    if(alertContext?.state==='running'&&alertBuffer){
+      const source=alertContext.createBufferSource();
+      source.buffer=alertBuffer;
+      source.connect(alertContext.destination);
+      source.start();
+      return true;
     }
-    notificationSound.currentTime=0;
-    const playback=notificationSound.play();
-    if(playback&&typeof playback.catch==='function')playback.catch(()=>{});
-  }catch(_){}
+    if(window.warehouseDesktop?.isDesktopApp)new Audio(notificationSoundUrl).play().catch(()=>{});
+  }catch(error){console.warn('Не удалось воспроизвести звук уведомления',error);}
+  return false;
 }
 const activeInAppPopups=new Set();
 function showInAppNoticePopup(n){
@@ -960,7 +960,7 @@ async function enablePush(){
   await syncPushToken(true);
   await refreshPushRegistrationStatus();
 }
-async function showForegroundPushNotification(data={}){
+async function showForegroundPushNotification(data={},silent=false){
   if(window.warehouseDesktop?.isDesktopApp&&typeof window.warehouseDesktop.showNotification==='function'){
     window.warehouseDesktop.showNotification({
       title:String(data.title||'Заказы · Склад'),
@@ -975,7 +975,7 @@ async function showForegroundPushNotification(data={}){
     const registration=await navigator.serviceWorker.ready;
     registration.active?.postMessage({
       type:'SHOW_FOREGROUND_NOTIFICATION',
-      silent:true,
+      silent,
       title:String(data.title||'Заказы · Склад'),
       body:String(data.body||'Новое изменение.'),
       eventId:String(data.eventId||''),
@@ -1024,10 +1024,10 @@ onMessage(messaging,payload=>{
     recentPushEvents.set(`msg:${signature}`,now);
     // Play the site's custom MP3 for every foreground push, not only chat/mentions.
     // Browsers may block playback until the user has interacted with the page.
-    if(shouldPlayPushSound(n,now))playNotificationSound();
+    const silent=!shouldPlayPushSound(n,now)||playNotificationSound();
     // On web browsers, also show an OS-level notification while the page is
     // foregrounded. Native Android handles its own foreground notification UI.
-    if(!window.AndroidWarehouse)showForegroundPushNotification(n);
+    if(!window.AndroidWarehouse)showForegroundPushNotification(n,silent);
     const attention={...n,isMention:n.isMention==='true'||n.isMention===true,isReply:n.isReply==='true'||n.isReply===true};
     if(category==='mention'||category==='replies'||category==='chat'){if(shouldShowAttentionToast(attention))showAttentionToast({...attention,id:eventId||signature})}
     notify(message,orderId,target,target==='chat'?'chat':'orders');

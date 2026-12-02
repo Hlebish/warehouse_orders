@@ -6,6 +6,7 @@ const root=path.resolve(__dirname,'..');
 const index=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/<script\b[\s\S]*?<\/script>/g,'');
 const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
 const orderWindowModule=fs.readFileSync(path.join(root,'orders-window.mjs'),'utf8').replace(/^export /gm,'');
+const orderSearchModule=fs.readFileSync(path.join(root,'order-search.mjs'),'utf8').replace(/^export /gm,'');
 const renderOrders=app.slice(app.indexOf('function renderOrdersUI('),app.indexOf('\nfunction render(){'));
 const unresolvedOrderDefects=app.match(/^function unresolvedOrderDefects.*$/m)[0];
 const buyback=fs.readFileSync(path.join(root,'buyback.js'),'utf8');
@@ -116,8 +117,15 @@ async function run(){
   await setSidebarOpen(false);
   await page.waitForFunction(()=>document.getElementById('sidebar').getBoundingClientRect().right<=1);
   assert.equal(await hitAtDivider('.date-separator'),true,'AMP divider remains visible when navigation closes');
-  const kamenskoye=page.locator('.kamenskoye-stat-card');
-  assert.equal(await kamenskoye.isHidden(),true);
+  const optionalStatusCards=[
+   {id:'statPayment',status:'Ожидает оплаты'},
+   {id:'statApproval',status:'На согласовании'},
+   {id:'statReady',status:'Одобрен на отгрузку клиенту'},
+   {id:'statKamenskoye',status:'Камянское'}
+  ];
+  for(const {status} of optionalStatusCards){
+   assert.equal(await page.locator(`.stat-card[data-stat-key="${status}"]`).isHidden(),true);
+  }
   await page.addScriptTag({content:`
    (()=>{
     const $=id=>document.getElementById(id),state={orders:[],role:'warehouse'};
@@ -129,21 +137,29 @@ async function run(){
     const fullOrderHistoryWaiters=new Set(),archiveLookupRows=[],archiveLookupPending=false;
     const orderDisplayDate=o=>o.createdAt,localDateKey=()=>'',orderSearchText=()=>'',isDateInRange=()=>true,asDate=value=>new Date(value);
     ${orderWindowModule}
+    ${orderSearchModule}
     ${unresolvedOrderDefects}
     ${renderOrders}
-    window.setKamenskoyeOrders=count=>{
-     state.orders=Array.from({length:count},()=>({status:'Камянское'}));
+    const esc=String,fmtDate=String,fmtDateTime=String,statusPill=String,assemblyIndicator=()=>'',entriesCount=()=>0;
+    window.setStatusOrders=(status,count)=>{
+     state.orders=Array.from({length:count},(_,id)=>({id,status,createdAt:'2026-12-02'}));
      renderOrdersUI();
     };
     window.setOrderDefects=entries=>{state.orders=[{status:'Камянское',entries}];renderOrdersUI();};
    })();`});
   for(const width of [390,1440]){
    await page.setViewportSize({width,height:1000});
-   await page.evaluate(()=>window.setKamenskoyeOrders(2));
-   assert.equal(await kamenskoye.isVisible(),true);
-   assert.equal(await page.locator('#statKamenskoye').textContent(),'2');
-   await page.evaluate(()=>window.setKamenskoyeOrders(0));
-   assert.equal(await kamenskoye.isHidden(),true);
+   for(const {id,status} of optionalStatusCards){
+    await page.evaluate(status=>window.setStatusOrders(status,2),status);
+    assert.equal(await page.locator(`.stat-card[data-stat-key="${status}"]`).isVisible(),true);
+    assert.equal(await page.locator('#'+id).textContent(),'2');
+    assert.equal(await page.locator('.stats-grid .stat-card[hidden]:visible').count(),0);
+    assert.equal(await page.locator('#ordersBody tr[data-order]').count(),status==='Камянское'?0:2);
+   }
+   await page.evaluate(()=>window.setStatusOrders('Камянское',0));
+   for(const {status} of optionalStatusCards){
+    assert.equal(await page.locator(`.stat-card[data-stat-key="${status}"]`).isHidden(),true);
+   }
    assert.equal(await page.locator('.kamenskoye-stat-section').isHidden(),true);
    for(const id of ['inspectionPendingCard','inspectionCheckedCard','inspectionDefectsCard'])assert.equal(await page.locator('#'+id).isHidden(),true);
   }
@@ -169,7 +185,7 @@ async function run(){
    assert.notEqual(activeDefectStyle.shadow,'none','pending defects must retain their visible highlight');
    assert.ok(boxes.every(box=>box.left>=0&&box.right<=width+1&&box.height<=50),'defect counters must fit on one compact row at '+width+'px: '+JSON.stringify(boxes));
   }
-  await page.evaluate(()=>window.setKamenskoyeOrders(0));
+  await page.evaluate(()=>window.setStatusOrders('Камянское',0));
   assert.equal(await page.locator('#statOrderDefects').textContent(),'0');
   await page.setViewportSize({width:1280,height:1000});await page.evaluate(()=>document.body.classList.remove('dark-theme'));await page.waitForTimeout(320);
   for(const [title,content,kind] of [['Новый заказ',form,''],['Заказ № 3188',order,''],['Клиенты',directory,'directory-modal'],['Личный чат','<div class="direct-chat-shell">'+chatBody+'</div>','chat-dialog direct-chat-dialog']]){
@@ -179,6 +195,6 @@ async function run(){
   }
   await page.evaluate(markup=>{document.getElementById('modalBackdrop').hidden=true;const overlay=document.createElement('div');overlay.className='buyback-overlay';overlay.innerHTML=markup;document.body.append(overlay);document.getElementById('buybackSummary').innerHTML='<button class="buyback-chip"><span>В работе</span><b>8</b></button>';document.getElementById('buybackList').innerHTML='<div class="buyback-supplier-groups"><section class="buyback-supplier-group"><button class="buyback-supplier-toggle">Автодетали Плюс <small>2 товара</small></button><div class="buyback-supplier-items"><div class="buyback-card"><div><b class="buyback-article">APMA2506 × 2</b><p class="buyback-meta">Бампер передний · Принят 16.11.2026</p><div class="buyback-progress"><span style="width:25%"></span></div><span class="buyback-status">В работе</span></div><div class="buyback-actions"><button>Продан</button><button class="danger">Отменить</button></div></div></div></section></div>';},buybackMarkup);
   await page.waitForTimeout(350);for(const width of [1280,390]){await page.setViewportSize({width,height:1000});assert.deepEqual(await inspect(),[],'dark surfaces in buyback '+width);await page.screenshot({path:path.join(os.tmpdir(),'warehouse-theme-buyback-'+width+'.png')});}
-  assert.deepEqual(errors,[]);console.log('PASS dashboard in both themes at 1440/390/320, AMP divider behind mobile navigation, conditional Kamenskoye card, and light dialogs');
+  assert.deepEqual(errors,[]);console.log('PASS dashboard in both themes at 1440/390/320, AMP divider behind mobile navigation, conditional status cards, and light dialogs');
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
 }run().catch(error=>{console.error(error);process.exitCode=1;});

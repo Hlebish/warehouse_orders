@@ -1543,7 +1543,7 @@ const statOrderConfig={
 };
 function unresolvedOrderDefects(order){return (order.entries||[]).filter(entry=>entry.kind==='defect'&&!entry.decision);}
 function statOrderMatches(o,key){
-  if(key==='order-defects')return hasPendingDefect(o);
+  if(key==='order-defects')return o.status==='Дефект'||hasPendingDefect(o);
   return o.status===key;
 }
 function openStatOrders(key){
@@ -1557,7 +1557,7 @@ function openStatOrders(key){
   const rows=orders.map(o=>{
     if(key==='order-defects'){
       const defects=unresolvedOrderDefects(o),details=defects.map(entry=>entry.text||entry.description||entry.comment||entry.note||'Причина не указана').join(' · ');
-      return `<button type="button" class="mention-center-item" data-open="${esc(o.id)}"><b>Заказ № ${esc(o.number||'—')} · ${esc(o.client||'Клиент не указан')}</b><span>${esc(details)}</span><small>Дефектов: ${defects.length}</small></button>`;
+      return `<button type="button" class="mention-center-item" data-open="${esc(o.id)}"><b>Заказ № ${esc(o.number||'—')} · ${esc(o.client||'Клиент не указан')}</b><span>${esc(details||'Описание дефекта недоступно')}</span>${defects.length?`<small>Дефектов: ${defects.length}</small>`:''}</button>`;
     }
     const articleCount=Array.isArray(o.articles)?o.articles.length:0;
     return `<button type="button" class="stat-order-item" data-open="${esc(o.id)}">
@@ -1742,7 +1742,7 @@ function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLow
  const hasDateFilter=!!(dateFrom||dateTo);$('clearDateButton').hidden=!hasDateFilter;const filteredOrderCount=orders.length;const pageCount=Math.max(1,Math.ceil(filteredOrderCount/ordersPageSize));currentOrdersPage=Math.max(1,Math.min(currentOrdersPage,pageCount));const pageOrders=orders.slice((currentOrdersPage-1)*ordersPageSize,currentOrdersPage*ordersPageSize);const rows=[];let previousDate='',previousSection='';for(const o of pageOrders){const transferred=o.status==='Перенесен';const displayDate=transferred?(o.createdAt||o.transferredAt||o.updatedAt||o.createdAt):orderDisplayDate(o);const day=localDateKey(displayDate);const section=transferred?'transferred':'current';if(section!==previousSection){rows.push(`<tr class="date-separator ${transferred?'transferred-date-separator':'current-date-separator'}"><td colspan="7"><span>${transferred?'Перенесённые заказы · дата создания':'Текущие заказы · по дням'}</span></td></tr>`);previousSection=section;previousDate=''}if(day!==previousDate){rows.push(`<tr class="date-separator"><td colspan="7"><span>${esc(fmtDate(displayDate))}</span></td></tr>`);previousDate=day}rows.push(`<tr data-order="${esc(o.id)}" tabindex="0" role="button" aria-label="Открыть заказ № ${esc(o.number)}" class="order-card-row ${transferred?'transferred-order-row':''}"><td><a class="order-number" href="#" data-open="${esc(o.id)}">№ ${esc(o.number)}</a><span class="client-sub">создал ${esc(o.author||'Кладовщик')}</span></td><td><a class="client-name client-open" href="#" data-open="${esc(o.id)}">${esc(o.client)}</a><span class="client-sub">${fmtDateTime(displayDate)}</span></td><td><button type="button" class="row-open-status" data-open="${esc(o.id)}" title="Открыть заказ">${statusPill(o.status)}</button>${assemblyIndicator(o)}</td><td><button type="button" class="delivery-type-pill" data-open="${esc(o.id)}" title="Открыть карточку заказа"><span class="delivery-type-icon" aria-hidden="true">${o.deliveryType==='pickup'?'♧':o.deliveryType==='post'?'✉':o.deliveryType==='kamyanske'?'⌖':'↗'}</span><span>${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</span></button></td><td><button type="button" class="row-open-comments" data-open="${esc(o.id)}" title="Открыть заказ"><span class="comment-icon">💬</span><span class="entry-count">${entriesCount(o)}</span></button></td><td class="time-cell">${fmtDate(displayDate)}</td><td><button class="row-menu" title="Открыть карточку" data-open="${esc(o.id)}">···</button></td></tr>`)}patchOrderRows($('ordersBody'),rows.join(''));const empty=orders.length===0;$('emptyState').classList.toggle('visible',empty);$('ordersBody').style.display=empty?'none':'';const statusCounts=Object.create(null);for(const order of state.orders)statusCounts[order.status]=(statusCounts[order.status]||0)+1;$('statTotal').textContent=statusCounts['Собран']||0;$('statCreated').textContent=statusCounts['Создан']||0;$('statPickup').textContent=statusCounts['Ожидает самовывоза']||0;
  const defectCounter=$('statOrderDefects');
  if(defectCounter){
-  const count=state.orders.filter(hasPendingDefect).length;
+  const count=state.orders.filter(order=>statOrderMatches(order,'order-defects')).length;
   if(defectCounter.textContent!==String(count))defectCounter.textContent=String(count);
   defectCounter.toggleAttribute('data-active',count>0);
  }

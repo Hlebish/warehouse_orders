@@ -9,6 +9,7 @@ const orderWindowModule=fs.readFileSync(path.join(root,'orders-window.mjs'),'utf
 const orderSearchModule=fs.readFileSync(path.join(root,'order-search.mjs'),'utf8').replace(/^export /gm,'');
 const renderOrders=app.slice(app.indexOf('function renderOrdersUI('),app.indexOf('\nfunction render(){'));
 const hasPendingDefect=app.match(/^const hasPendingDefect=.*$/m)[0];
+const statOrderMatches=app.slice(app.indexOf('function statOrderMatches('),app.indexOf('function openStatOrders('));
 const buyback=fs.readFileSync(path.join(root,'buyback.js'),'utf8');
 const injectedStyles=[...buyback.matchAll(/style\.textContent\s*(?:=|\+=)\s*`([\s\S]*?)`/g)].map(match=>match[1]).join('\n');
 const buybackMarkup=buyback.match(/overlay\.innerHTML=`([\s\S]*?)`;/)?.[1];assert.ok(buybackMarkup);
@@ -29,10 +30,10 @@ async function run(){
   browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})});
   const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'}),errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());await page.goto(origin);
-  await page.evaluate(()=>{document.documentElement.classList.add('app-booted');document.querySelector('.app-shell').hidden=false;document.getElementById('siteLoader').hidden=true;document.getElementById('userName').textContent='Глеб';document.getElementById('userRole').textContent='Администратор';document.getElementById('today').textContent='ср, 18 ноября';document.querySelectorAll('.stat-card:not([hidden]) strong').forEach((node,i)=>node.textContent=[12,8,3,5,2,4,1,6,4,3][i]);document.getElementById('ordersBody').innerHTML=['Создан','Собран','Ожидает оплаты','Одобрен на отгрузку клиенту'].map((label,i)=>'<tr><td><a class="order-number">№ '+(3188-i)+'</a><span class="client-sub">создал Евген</span></td><td><b class="client-name">'+['Андрей Петренко','ТОВ Автосервис Плюс','Виктор Коваленко','Денис Мельник'][i]+'</b><span class="client-sub">Сегодня, 12:40</span></td><td><span class="status-pill '+['status-neutral','status-assembled','status-payment','status-ready'][i]+'">'+label+'</span></td><td><span class="delivery-type-pill">Самовывоз</span></td><td>2</td><td>18 ноября</td><td>···</td></tr>').join('');});
+  await page.evaluate(()=>{document.documentElement.classList.add('app-booted');document.querySelector('.app-shell').hidden=false;document.getElementById('siteLoader').hidden=true;document.getElementById('userName').textContent='Глеб';document.getElementById('userRole').textContent='Администратор';document.getElementById('today').textContent='ср, 18 ноября';document.querySelectorAll('.stat-card:not([hidden]) strong').forEach((node,i)=>node.textContent=[12,8,0,5][i]);document.getElementById('ordersBody').innerHTML=['Создан','Собран','Ожидает оплаты','Одобрен на отгрузку клиенту'].map((label,i)=>'<tr><td><a class="order-number">№ '+(3188-i)+'</a><span class="client-sub">создал Евген</span></td><td><b class="client-name">'+['Андрей Петренко','ТОВ Автосервис Плюс','Виктор Коваленко','Денис Мельник'][i]+'</b><span class="client-sub">Сегодня, 12:40</span></td><td><span class="status-pill '+['status-neutral','status-assembled','status-payment','status-ready'][i]+'">'+label+'</span></td><td><span class="delivery-type-pill">Самовывоз</span></td><td>2</td><td>18 ноября</td><td>···</td></tr>').join('');});
   const inspect=()=>page.evaluate(()=>{
    const bad=[];for(const node of document.querySelectorAll('body *')){
-    const box=node.getBoundingClientRect();if(!box.width||!box.height||getComputedStyle(node).visibility==='hidden'||node.closest('.stat-card')||node.closest('#siteLoader,#imageViewer,.staff-presence-backdrop,.modal-backdrop')===node)continue;
+    const box=node.getBoundingClientRect();if(!box.width||!box.height||!node.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true})||node.closest('.stat-card')||node.closest('#siteLoader,#imageViewer,.staff-presence-backdrop,.modal-backdrop')===node)continue;
     const style=getComputedStyle(node),c=style.backgroundColor.match(/[\d.]+/g)?.map(Number);if(!c||c.length>3&&c[3]<.8)continue;
     if(Math.max(...c.slice(0,3))<85&&box.width*box.height>600)bad.push({tag:node.tagName,class:node.className,color:style.backgroundColor});
    }return bad;
@@ -43,7 +44,7 @@ async function run(){
     if(!node.getClientRects().length||getComputedStyle(node).visibility==='hidden')continue;
     let surface=node,bg;while(surface){bg=rgb(getComputedStyle(surface).backgroundColor);if(bg.length===3||bg[3]>.95)break;surface=surface.parentElement;}
     if(!surface)continue;const a=luma(rgb(getComputedStyle(node).color)),b=luma(bg),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
-    if(ratio<4.5)failures.push({class:node.className,text:node.textContent.trim().slice(0,60),ratio:ratio.toFixed(2)});
+    if(ratio<4.5)failures.push({class:node.className,text:node.textContent.trim().slice(0,60),ratio:ratio.toFixed(2),foreground:getComputedStyle(node).color,background:getComputedStyle(surface).backgroundColor,surface:surface.className});
    }return failures;
   },selector);
   const dashboardText='.topbar button,.stat-card .stat-label,.stat-card strong,.stat-card small';
@@ -59,31 +60,31 @@ async function run(){
    const metrics=await page.locator('.stat-card:visible').evaluateAll(nodes=>nodes.map(node=>{
     const badge=node.querySelector('.stat-icon'),icon=badge.querySelector('svg'),count=node.querySelector('strong');
     const box=node.getBoundingClientRect(),badgeBox=badge.getBoundingClientRect(),numberBox=count.getBoundingClientRect();
-    return {height:box.height,left:box.left,right:box.right,badgeWidth:badgeBox.width,badgeHeight:badgeBox.height,
-     numberInset:numberBox.left-box.left,numberBottom:box.bottom-numberBox.bottom,iconGap:numberBox.left-badgeBox.right,
+    return {width:box.width,height:box.height,top:box.top,left:box.left,right:box.right,badgeWidth:badgeBox.width,badgeHeight:badgeBox.height,
+     badgeLeft:badgeBox.left,badgeRight:badgeBox.right,counterLeft:numberBox.left,counterRight:numberBox.right,
      backgroundImage:getComputedStyle(node).backgroundImage,overflow:node.scrollWidth>node.clientWidth+1,
      fill:getComputedStyle(icon.querySelector('path')).fill,stroke:getComputedStyle(icon).stroke,font:parseFloat(getComputedStyle(count).fontSize)};
    }));
-   assert.equal(metrics.length,8);
-   for(const m of metrics){
+   assert.equal(metrics.length,4);
+   for(const [index,m] of metrics.entries()){
     assert.equal(m.backgroundImage,'none');assert.equal(m.fill,'none');assert.notEqual(m.stroke,'rgb(0, 0, 0)');
-    assert.ok(m.font>=(width<=720?23:26));assert.ok(m.height<=(width<=720?104:118),'dashboard card is too tall: '+m.height);
     assert.equal(m.overflow,false);assert.ok(m.left>=0&&m.right<=width+1);
-    assert.equal(m.badgeWidth,m.badgeHeight);assert.equal(m.badgeWidth,metrics[0].badgeWidth);
-    assert.ok(Math.abs(m.numberInset-metrics[0].numberInset)<1&&m.iconGap>=8,'counter columns are misaligned');
-    if(width<=720){assert.equal(m.height,metrics[0].height);assert.ok(Math.abs(m.numberBottom-metrics[0].numberBottom)<1);}
+    assert.equal(m.badgeWidth,m.badgeHeight);
+    if(index<2)assert.ok(m.badgeLeft-m.counterRight>=8,'assembly icons sit to the right of the count');
+    else assert.ok(m.counterLeft-m.badgeRight>=8,'supporting cards keep the icon beside the count');
    }
-   const palette=await page.locator('.stat-card:visible,.topbar button:visible').evaluateAll(nodes=>nodes.map(node=>{
-    const style=getComputedStyle(node);
-    return [style.backgroundColor,style.borderTopColor,style.color].join(' / ');
-   }));
-   assert.deepEqual([...new Set(palette)],[palette[0]],'header buttons and counters share a palette');
-   const ordersPanelPalette=await page.locator('.orders-panel').evaluate(panel=>{
-    const style=getComputedStyle(panel);
-    return [style.backgroundColor,style.borderTopColor];
-   });
-   assert.deepEqual(palette[0].split(' / ').slice(0,2),ordersPanelPalette,'control fill and border match the orders panel');
-   assert.equal(new Set(metrics.map(metric=>metric.stroke)).size,8,'counter icons retain status colors');
+   assert.ok(metrics[0].font>metrics[2].font&&metrics[1].font>metrics[3].font);
+   assert.ok(metrics[0].height>metrics[2].height&&metrics[1].height>metrics[3].height);
+   assert.ok(Math.abs(metrics[0].top-metrics[1].top)<1,'assembly cards align at '+width+'px');
+   if(width<=720){
+    assert.ok(metrics[2].top>=metrics[0].top+metrics[0].height);
+    assert.equal(metrics[0].left,metrics[2].left);
+    assert.equal(metrics[1].left,metrics[3].left);
+   }else{
+    assert.ok(metrics[0].width>metrics[2].width);
+    assert.ok(metrics[2].left>=metrics[1].right);
+   }
+   assert.equal(new Set(metrics.map(metric=>metric.stroke)).size,4,'counter icons retain status colors');
    assert.deepEqual(await readable(dashboardText),[],'dashboard text contrast');
    assert.deepEqual(await page.locator('.app-shell button').evaluateAll(nodes=>nodes.filter(node=>getComputedStyle(node).backgroundImage.includes('gradient')).map(node=>node.id||node.className)),[],'buttons must have flat fills in both themes');
    if(!dark){const bad=await inspect();assert.deepEqual(bad,[],'dark surfaces on light dashboard');assert.deepEqual(await readable(lightThemeText),[],'light dashboard text contrast');const bg=await page.locator('body').evaluate(node=>getComputedStyle(node).backgroundColor);assert.notEqual(bg,'rgb(255, 255, 255)');}
@@ -136,6 +137,7 @@ async function run(){
     ${orderWindowModule}
     ${orderSearchModule}
     ${hasPendingDefect}
+    ${statOrderMatches}
     ${renderOrders}
     const esc=String,fmtDate=String,fmtDateTime=String,statusPill=String,assemblyIndicator=()=>'',entriesCount=()=>0;
     window.setStatusOrders=(status,count,filter='all')=>{
@@ -143,7 +145,7 @@ async function run(){
      state.orders=Array.from({length:count},(_,id)=>({id,status,createdAt:'2026-12-02'}));
      renderOrdersUI();
     };
-    window.setOrderDefects=entries=>{state.orders=[{status:'Камянское',entries}];renderOrdersUI();};
+    window.setOrderDefects=(entries,status='Камянское')=>{state.orders=[{id:'1',status,entries}];renderOrdersUI();};
    })();`});
   for(const width of [390,1440]){
    await page.setViewportSize({width,height:1000});
@@ -162,27 +164,32 @@ async function run(){
   const defectsCard=page.locator('.stats-grid > [data-stat-key="order-defects"]');
   assert.equal(await page.locator('[data-stat-key="order-defects"]').count(),1);
   assert.equal(await page.locator('[data-stat-key="attention"]').count(),0);
-  const inactiveDefectStyle=await defectsCard.evaluate(node=>{
-   const style=getComputedStyle(node);return {border:style.borderTopColor,shadow:style.boxShadow};
+  const readDefectStyle=()=>defectsCard.evaluate(async node=>{
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   const transitions=node.getAnimations({subtree:true}).filter(animation=>animation instanceof CSSTransition);
+   await Promise.allSettled(transitions.map(transition=>transition.finished));
+   const style=getComputedStyle(node);
+   return {border:style.borderTopColor,background:style.backgroundColor,shadow:style.boxShadow};
   });
-  await page.evaluate(()=>window.setOrderDefects([{kind:'defect'},{kind:'defect',decision:'Подтверждён'},{kind:'defect'},{kind:'comment'}]));
-  assert.equal(await page.locator('#statOrderDefects').textContent(),'1');
-  assert.equal(await page.locator('#statOrderDefects').getAttribute('data-active'),'');
-  assert.equal(await page.locator('[data-defect-summary]').count(),0);
-  for(const width of [320,390,1440]){
-   await page.setViewportSize({width,height:1000});
-   await page.waitForFunction(width=>window.innerWidth===width,width);
-   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-   const box=await defectsCard.boundingBox();
-   assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,'defect card fits at '+width+'px');
-   const activeDefectStyle=await defectsCard.evaluate(node=>{
-    const style=getComputedStyle(node);return {border:style.borderTopColor,shadow:style.boxShadow};
-   });
-   assert.notEqual(activeDefectStyle.border,inactiveDefectStyle.border,'pending defects must change the counter outline');
-   assert.notEqual(activeDefectStyle.shadow,inactiveDefectStyle.shadow,'pending defects must change the card highlight');
+  for(const dark of [false,true]){
+   await page.evaluate(dark=>document.body.classList.toggle('dark-theme',dark),dark);
+   const inactiveStyle=await readDefectStyle();
+   await page.evaluate(()=>window.setOrderDefects([], 'Дефект'));
+   assert.equal(await page.locator('#statOrderDefects').textContent(),'1','the defect status is counted before history loads');
+   await page.evaluate(()=>window.setOrderDefects([{kind:'defect'},{kind:'defect',decision:'Подтверждён'},{kind:'defect'}]));
+   assert.equal(await page.locator('#statOrderDefects').textContent(),'1','multiple pending defects count as one order');
+   assert.equal(await page.locator('#statOrderDefects').getAttribute('data-active'),'');
+   const activeStyle=await readDefectStyle();
+   assert.equal(activeStyle.border,dark?'rgb(201, 83, 96)':'rgb(183, 72, 84)');
+   assert.equal(activeStyle.background,dark?'rgb(58, 35, 40)':'rgb(249, 230, 232)');
+   assert.notEqual(activeStyle.shadow,inactiveStyle.shadow);
+   assert.deepEqual(await readable('.stat-order-defects :is(.stat-label,strong,small)'),[],'active defect card text contrast');
+   await page.evaluate(()=>window.setOrderDefects([{kind:'defect',decision:'Подтверждён'}]));
+   assert.equal(await page.locator('#statOrderDefects').textContent(),'0');
+   assert.equal(await page.locator('#statOrderDefects').getAttribute('data-active'),null);
+   assert.deepEqual(await readDefectStyle(),inactiveStyle);
   }
   await page.evaluate(()=>window.setStatusOrders('Камянское',0));
-  assert.equal(await page.locator('#statOrderDefects').textContent(),'0');
   await page.setViewportSize({width:1280,height:1000});await page.evaluate(()=>document.body.classList.remove('dark-theme'));await page.waitForTimeout(320);
   for(const [title,content,kind] of [['Новый заказ',form,''],['Заказ № 3188',order,''],['Клиенты',directory,'directory-modal'],['Личный чат','<div class="direct-chat-shell">'+chatBody+'</div>','chat-dialog direct-chat-dialog']]){
    await page.evaluate(({title,content,kind})=>{document.getElementById('modalTitle').textContent=title;document.getElementById('modalBody').innerHTML=content;document.querySelector('#modalBackdrop>.modal').className='modal '+kind;document.getElementById('modalFoot').innerHTML='<button class="secondary-button">Закрыть</button><button class="primary-button">Сохранить</button>';document.getElementById('modalBackdrop').hidden=false;},{title,content,kind});
@@ -191,6 +198,6 @@ async function run(){
   }
   await page.evaluate(markup=>{document.getElementById('modalBackdrop').hidden=true;const overlay=document.createElement('div');overlay.className='buyback-overlay';overlay.innerHTML=markup;document.body.append(overlay);document.getElementById('buybackSummary').innerHTML='<button class="buyback-chip"><span>В работе</span><b>8</b></button>';document.getElementById('buybackList').innerHTML='<div class="buyback-supplier-groups"><section class="buyback-supplier-group"><button class="buyback-supplier-toggle">Автодетали Плюс <small>2 товара</small></button><div class="buyback-supplier-items"><div class="buyback-card"><div><b class="buyback-article">APMA2506 × 2</b><p class="buyback-meta">Бампер передний · Принят 16.11.2026</p><div class="buyback-progress"><span style="width:25%"></span></div><span class="buyback-status">В работе</span></div><div class="buyback-actions"><button>Продан</button><button class="danger">Отменить</button></div></div></div></section></div>';},buybackMarkup);
   await page.waitForTimeout(350);for(const width of [1280,390]){await page.setViewportSize({width,height:1000});assert.deepEqual(await inspect(),[],'dark surfaces in buyback '+width);await page.screenshot({path:path.join(os.tmpdir(),'warehouse-theme-buyback-'+width+'.png')});}
-  assert.deepEqual(errors,[]);console.log('PASS dashboard in both themes at 1440/390/320, AMP divider behind mobile navigation, conditional status cards, and light dialogs');
+  assert.deepEqual(errors,[]);console.log('PASS dashboard in both themes at 1440/390/320, AMP divider behind mobile navigation, four status cards, red defect highlight, and light dialogs');
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
 }run().catch(error=>{console.error(error);process.exitCode=1;});

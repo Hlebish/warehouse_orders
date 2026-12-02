@@ -8492,9 +8492,6 @@ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-ca
 .stat-card:is(.stat-payment,.stat-inspection-pending){--stat-icon-ink:#ceaf73;--stat-icon-fill:#ceaf731c;--stat-icon-line:#ceaf7342}
 .stat-card.stat-ready{--stat-icon-ink:#8fc787;--stat-icon-fill:#8fc7871c;--stat-icon-line:#8fc78742}
 .stat-card.stat-order-defects{--stat-icon-ink:#e2a079;--stat-icon-fill:#e2a0791c;--stat-icon-line:#e2a07942}
-html body .app-shell .content .stats-grid>.stat-order-defects:has(#statOrderDefects[data-active]){
- border-color:var(--stat-icon-ink)!important;box-shadow:0 0 0 1px var(--stat-icon-line)!important;
-}
 .stat-card.stat-approval{--stat-icon-ink:#b5a1dd;--stat-icon-fill:#b5a1dd1c;--stat-icon-line:#b5a1dd42}
 .stat-card.stat-transferred{--stat-icon-ink:#9daec7;--stat-icon-fill:#9daec71c;--stat-icon-line:#9daec742}
 .stat-card.stat-pickup{--stat-icon-ink:#7ebdc4;--stat-icon-fill:#7ebdc41c;--stat-icon-line:#7ebdc442}
@@ -8539,6 +8536,62 @@ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-ca
  }
 }
 @media(prefers-reduced-motion:reduce){html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card{transition:none!important}}
+
+/* Give the two assembly stages more space than the supporting statuses. */
+html body .app-shell .content>.stats-grid{
+ grid-template-columns:repeat(2,minmax(0,1.22fr)) repeat(2,minmax(0,1fr))!important;
+ grid-auto-rows:auto;align-items:stretch;
+}
+html body .app-shell .content>.stats-grid>.stat-card{
+ --metric-icon-size:34px;
+ min-height:76px!important;padding-block:10px!important;align-self:center;
+}
+html body .app-shell .content>.stats-grid>.stat-card strong{font-size:24px!important}
+html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled){
+ --metric-icon-size:40px;
+ grid-template-columns:minmax(0,1fr) var(--metric-icon-size)!important;
+ min-height:108px!important;padding-block:14px!important;align-self:stretch;
+ background-color:var(--assembly-stage-surface)!important;
+ border-color:var(--stat-icon-line)!important;
+}
+.stats-grid>.stat-created{--assembly-stage-surface:#222b36}
+.stats-grid>.stat-assembled{--assembly-stage-surface:#21312d}
+body:not(.dark-theme) .stats-grid>.stat-created{--assembly-stage-surface:#e9f0f8}
+body:not(.dark-theme) .stats-grid>.stat-assembled{--assembly-stage-surface:#e8f2ec}
+html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled):hover{
+ border-color:var(--stat-icon-ink)!important;
+}
+html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) .stat-icon{grid-column:2;grid-row:1}
+html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) .stat-copy{grid-column:1;grid-row:1;align-self:center}
+html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) .stat-label{font-size:14px!important}
+html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) strong{font-size:34px!important}
+html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) small,
+html body .app-shell .content>.stats-grid>.stat-order-defects:has(#statOrderDefects[data-active]) small{color:var(--dashboard-control-text)!important}
+
+html body .app-shell .content>.stats-grid>.stat-order-defects:has(#statOrderDefects[data-active]){
+ --defect-border:#c95360;--defect-surface:#3a2328;--defect-ink:#ffb6bd;--defect-glow:#e9697742;
+ --stat-icon-ink:var(--defect-ink);--stat-icon-fill:#562c35;--stat-icon-line:var(--defect-border);
+ background-color:var(--defect-surface)!important;border-color:var(--defect-border)!important;
+ box-shadow:0 0 0 1px var(--defect-glow),0 0 12px var(--defect-glow)!important;
+}
+html body:not(.dark-theme) .app-shell .content>.stats-grid>.stat-order-defects:has(#statOrderDefects[data-active]){
+ --defect-border:#b74854;--defect-surface:#f9e6e8;--defect-ink:#922d3b;--defect-glow:#bb45542c;
+ --stat-icon-fill:#f5d1d6;
+}
+html body .app-shell .content>.stats-grid>.stat-order-defects:has(#statOrderDefects[data-active])::before{background:var(--defect-border)!important}
+html body .app-shell .content>.stats-grid>.stat-order-defects #statOrderDefects[data-active]{color:var(--defect-ink)!important}
+
+@media(max-width:1180px){
+ html body .app-shell .content>.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+@media(max-width:720px){
+ html body .app-shell .content>.stats-grid>.stat-card{--metric-icon-size:28px;min-height:68px!important;align-self:stretch}
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled){
+  --metric-icon-size:36px;min-height:94px!important;padding-block:10px!important;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) small{display:block!important}
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) strong{font-size:30px!important}
+}
 
 /* Keep interactive surfaces flat in both palettes. */
 html body :is(.app-shell,#modalBackdrop,.buyback-overlay) :is(button,[role="button"]){background-image:none!important}

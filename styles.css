@@ -7440,13 +7440,6 @@ button:active:not(:disabled){
 
 
 /* Separate compact dashboard tile for Kamyanske orders. */
-.kamenskoye-stat-section{margin:14px 0 24px;display:flex;justify-content:flex-start}
-.kamenskoye-stat-card{width:min(100%,360px);min-height:76px;padding:12px 15px;grid-template-columns:auto minmax(0,1fr);gap:12px;border-color:var(--border-color,#30363d)}
-.kamenskoye-stat-card .stat-icon{width:34px;height:34px}
-.kamenskoye-stat-card .stat-label{font-size:12px}
-.kamenskoye-stat-card strong{font-size:20px}
-.kamenskoye-stat-card small{font-size:10px}
-@media(max-width:720px){.kamenskoye-stat-section{margin:10px 0 18px}.kamenskoye-stat-card{width:100%;min-height:70px}}
 
 
 /* All dialog content scrolls in its own area; headers and actions stay visible. */
@@ -8470,7 +8463,7 @@ html body .app-shell>.main-area>.topbar :is(.top-history-button,#mobileMenu,#sta
 }
 
 /* Status dashboard: the same composition and outline icons in both themes. */
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card{
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card{
  --metric-icon-size:42px;
  position:relative;display:grid!important;grid-template-columns:var(--metric-icon-size) minmax(0,1fr)!important;
  align-items:center!important;gap:12px!important;min-height:102px!important;padding:12px 15px!important;
@@ -8479,14 +8472,14 @@ html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-ca
  color:var(--dashboard-control-text)!important;box-shadow:0 4px 14px #00000012!important;
  transition:transform .18s ease,background-color .18s ease,border-color .18s ease,box-shadow .18s ease;
 }
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card:before{content:''!important;position:absolute;inset:50% auto auto 0!important;width:3px!important;height:var(--metric-icon-size)!important;transform:translateY(-50%);border-radius:0 3px 3px 0;background:var(--dashboard-control-accent)!important;opacity:.9!important}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card:after{display:none!important}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card:hover{
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card:before{content:''!important;position:absolute;inset:50% auto auto 0!important;width:3px!important;height:var(--metric-icon-size)!important;transform:translateY(-50%);border-radius:0 3px 3px 0;background:var(--dashboard-control-accent)!important;opacity:.9!important}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card:after{display:none!important}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card:hover{
  transform:translateY(-2px);background:var(--dashboard-control-hover)!important;
  border-color:var(--dashboard-control-accent)!important;box-shadow:0 8px 22px #162a2420!important;
 }
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card:focus-visible{outline:2px solid var(--dashboard-control-accent)!important;outline-offset:3px}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card .stat-icon{
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card:focus-visible{outline:2px solid var(--dashboard-control-accent)!important;outline-offset:3px}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card .stat-icon{
  display:grid!important;place-items:center!important;flex:none!important;margin:0!important;
  width:var(--metric-icon-size)!important;min-width:var(--metric-icon-size)!important;height:var(--metric-icon-size)!important;
  color:var(--stat-icon-ink,var(--dashboard-control-accent))!important;
@@ -8505,7 +8498,6 @@ html body .app-shell .content .stats-grid>.stat-order-defects:has(#statOrderDefe
 .stat-card.stat-approval{--stat-icon-ink:#b5a1dd;--stat-icon-fill:#b5a1dd1c;--stat-icon-line:#b5a1dd42}
 .stat-card.stat-transferred{--stat-icon-ink:#9daec7;--stat-icon-fill:#9daec71c;--stat-icon-line:#9daec742}
 .stat-card.stat-pickup{--stat-icon-ink:#7ebdc4;--stat-icon-fill:#7ebdc41c;--stat-icon-line:#7ebdc442}
-.stat-card.kamenskoye-stat-card{--stat-icon-ink:#b4c095;--stat-icon-fill:#b4c0951c;--stat-icon-line:#b4c09542}
 body:not(.dark-theme) .stat-card.stat-created{--stat-icon-ink:#507da1;--stat-icon-fill:#d9e5ef;--stat-icon-line:#b4cbdc}
 body:not(.dark-theme) .stat-card.stat-assembled{--stat-icon-ink:#47866c;--stat-icon-fill:#d6e8db;--stat-icon-line:#abcdb9}
 body:not(.dark-theme) .stat-card.stat-payment{--stat-icon-ink:#937337;--stat-icon-fill:#eee2c3;--stat-icon-line:#d6c193}
@@ -8514,40 +8506,39 @@ body:not(.dark-theme) .stat-card.stat-order-defects{--stat-icon-ink:#a66b41;--st
 body:not(.dark-theme) .stat-card.stat-approval{--stat-icon-ink:#8267a3;--stat-icon-fill:#e5ddef;--stat-icon-line:#c8b8dd}
 body:not(.dark-theme) .stat-card.stat-transferred{--stat-icon-ink:#657d97;--stat-icon-fill:#dee5ec;--stat-icon-line:#bdcbd8}
 body:not(.dark-theme) .stat-card.stat-pickup{--stat-icon-ink:#43868b;--stat-icon-fill:#d3e8e6;--stat-icon-line:#abd0cd}
-body:not(.dark-theme) .stat-card.kamenskoye-stat-card{--stat-icon-ink:#778749;--stat-icon-fill:#e3e7cf;--stat-icon-line:#c6ceab}
 body:not(.dark-theme) .stat-card.stat-inspection-pending{--stat-icon-ink:#937337;--stat-icon-fill:#e6d8b2;--stat-icon-line:#d6c193}
 body:not(.dark-theme) .stat-card.stat-inspection-checked{--stat-icon-ink:#47866c;--stat-icon-fill:#cfe1cd;--stat-icon-line:#abcdb9}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card .stat-icon:before,
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card .stat-icon:after{display:none!important}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card .stat-icon:before,
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card .stat-icon:after{display:none!important}
 html body .app-shell .content .stat-card .stat-icon svg{width:24px!important;height:24px!important;overflow:visible}
 html body .app-shell .content .stat-card .stat-icon svg,
 html body .app-shell .content .stat-card .stat-icon svg *{color:inherit!important;fill:none!important;stroke:currentColor!important;stroke-width:1.7!important;stroke-linecap:round;stroke-linejoin:round}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card .stat-copy{display:grid;gap:4px;min-width:0;color:var(--dashboard-control-text)!important}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card .stat-label{color:var(--dashboard-control-text)!important;font-size:12px!important;font-weight:650!important;line-height:1.25!important;overflow-wrap:anywhere;text-wrap:balance}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card strong{display:block!important;color:var(--dashboard-control-text)!important;font-size:27px!important;font-weight:750!important;line-height:1.05!important;letter-spacing:-1px;margin:0!important;font-variant-numeric:tabular-nums}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card small{display:block!important;color:var(--dashboard-control-muted)!important;font-size:10px!important;font-weight:450!important;line-height:1.45!important;margin:0!important}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card .stat-copy{display:grid;gap:4px;min-width:0;color:var(--dashboard-control-text)!important}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card .stat-label{color:var(--dashboard-control-text)!important;font-size:12px!important;font-weight:650!important;line-height:1.25!important;overflow-wrap:anywhere;text-wrap:balance}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card strong{display:block!important;color:var(--dashboard-control-text)!important;font-size:27px!important;font-weight:750!important;line-height:1.05!important;letter-spacing:-1px;margin:0!important;font-variant-numeric:tabular-nums}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card small{display:block!important;color:var(--dashboard-control-muted)!important;font-size:10px!important;font-weight:450!important;line-height:1.45!important;margin:0!important}
 @media(max-width:1100px){
- html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card{padding-inline:12px!important}
+ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card{padding-inline:12px!important}
 }
 @media(max-width:720px){
  html body .app-shell .content>.stats-grid{grid-auto-rows:1fr;gap:10px!important;margin-bottom:10px!important}
- html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card{
+ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card{
   --metric-icon-size:32px;
   grid-template-rows:1fr;gap:10px!important;min-height:82px!important;padding:9px 11px 11px!important;
  }
- html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card .stat-icon{border-radius:9px!important}
+ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card .stat-icon{border-radius:9px!important}
  html body .app-shell .content .stat-card .stat-icon svg{width:20px!important;height:20px!important}
- html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card .stat-copy{align-self:end}
- html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card strong{font-size:24px!important}
- html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card small{display:none!important}
+ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card .stat-copy{align-self:end}
+ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card strong{font-size:24px!important}
+ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card small{display:none!important}
 }
 @media(max-width:360px){
- html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card{
+ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card{
   --metric-icon-size:30px;
   column-gap:8px!important;padding-inline:8px!important;
  }
 }
-@media(prefers-reduced-motion:reduce){html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card{transition:none!important}}
+@media(prefers-reduced-motion:reduce){html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card{transition:none!important}}
 
 /* Keep interactive surfaces flat in both palettes. */
 html body :is(.app-shell,#modalBackdrop,.buyback-overlay) :is(button,[role="button"]){background-image:none!important}
@@ -8575,14 +8566,11 @@ body:not(.dark-theme) .defect-counter:has(.defect-counter-value[data-active]) sv
  .defect-counter svg{width:14px;height:14px}
 }
 
-/* Separate warehouse flows share the secondary dashboard row. */
-.kamenskoye-stat-section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.kamenskoye-stat-section:has(>.kamenskoye-stat-card:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}
-html body .app-shell .content .kamenskoye-stat-section>.stat-card{width:100%!important}
-html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-card[hidden]{display:none!important}
-.kamenskoye-stat-section:not(:has(>.stat-card:not([hidden]))){display:none}
-.kamenskoye-stat-section:has(>#inspectionPendingCard[hidden]):has(>#inspectionCheckedCard[hidden]):has(>.kamenskoye-stat-card:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
-@media(max-width:720px){.kamenskoye-stat-section:has(>#inspectionPendingCard[hidden]):has(>#inspectionCheckedCard[hidden]):has(>.kamenskoye-stat-card:not([hidden])){grid-template-columns:minmax(0,1fr)}}
+/* Product inspection cards below order statuses. */
+.inspection-stat-section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0 24px}
+html body .app-shell .content .inspection-stat-section>.stat-card{width:100%!important}
+html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card[hidden]{display:none!important}
+.inspection-stat-section:not(:has(>.stat-card:not([hidden]))){display:none}
 .inspection-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px}
 .inspection-toolbar>p{max-width:500px;margin:0;color:var(--muted,#96aba0);font-size:12px;line-height:1.6}
 .inspection-toolbar>button{flex:none}
@@ -8637,11 +8625,9 @@ html body:not(.dark-theme) .inspection-column h3>span{background:#d4e3cf;color:#
 html body:not(.dark-theme) .inspection-item.has-defect{border-color:#c48c91}
 html body:not(.dark-theme) .inspection-defect{background:#eddcd6;color:#7e4348;border-color:#cb9fa3}
 html body:not(.dark-theme) .inspection-defect.resolved{background:#d8e7d6;color:#42674a;border-color:#adc7b1}
-@media(max-width:900px){.kamenskoye-stat-section{gap:10px}.inspection-columns{grid-template-columns:1fr}.inspection-toolbar{align-items:flex-start;flex-wrap:wrap}}
+@media(max-width:900px){.inspection-stat-section{gap:10px}.inspection-columns{grid-template-columns:1fr}.inspection-toolbar{align-items:flex-start;flex-wrap:wrap}}
 @media(max-width:720px){
- .kamenskoye-stat-section{margin-top:0}
- .kamenskoye-stat-section:has(>.kamenskoye-stat-card:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
- .kamenskoye-stat-card{grid-column:1/-1}
+ .inspection-stat-section{margin:0 0 18px}
  .inspection-item{padding:13px}
  .inspection-toolbar>button{width:100%}
 }

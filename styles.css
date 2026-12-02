@@ -1323,7 +1323,7 @@ body.dark-theme .stats-grid .stat-card:after{
 }
 .stats-grid .stat-card.stat-assembled{--status-accent:#aeb4bc;--status-soft:#303338;--status-ink:#d1d5da;--status-border:#50545a}
 .stats-grid .stat-card.stat-created{--status-accent:#777f89;--status-soft:#292d32;--status-ink:#aeb5bd;--status-border:#464c53}
-.stats-grid .stat-card.stat-attention{--status-accent:#d5a34c;--status-soft:#382f1b;--status-ink:#e4bb65;--status-border:#594823}
+.stats-grid .stat-card.stat-order-defects{--status-accent:#d5a34c;--status-soft:#382f1b;--status-ink:#e4bb65;--status-border:#594823}
 .stats-grid .stat-card.stat-approval{--status-accent:#d18a35;--status-soft:#39291b;--status-ink:#e5a75b;--status-border:#624326}
 .stats-grid .stat-card.stat-ready{--status-accent:#78b89a;--status-soft:#20372b;--status-ink:#8dc8a7;--status-border:#345541}
 .stats-grid .stat-card.stat-payment{--status-accent:#d5d8dc;--status-soft:#303030;--status-ink:#f0f0f0;--status-border:#515151}
@@ -2002,7 +2002,7 @@ body.dark-theme .order-action-menu-list .small-button.shipped:hover {
 .stat-card small{margin-top:5px;font-size:10px;line-height:1.4;color:var(--text-muted,#89919d)}
 .stat-assembled{--status-accent:#7ba687;--status-soft:#edf6ee;--status-ink:#5b8a69;--status-border:#d8e9dc}
 .stat-created{--status-accent:#8aa5d8;--status-soft:#eef3ff;--status-ink:#4975d3;--status-border:#dce5fb}
-.stat-attention{--status-accent:#d5a34c;--status-soft:#fff5e5;--status-ink:#b47a19;--status-border:#f0dfbe}
+.stat-order-defects{--status-accent:#d5a34c;--status-soft:#fff5e5;--status-ink:#b47a19;--status-border:#f0dfbe}
 .stat-approval{--status-accent:#a59ad7;--status-soft:#f2efff;--status-ink:#8069c7;--status-border:#e3dcfa}
 .stat-ready{--status-accent:#78b89a;--status-soft:#eaf7f1;--status-ink:#20865f;--status-border:#d5eee2}
 .stat-payment{--status-accent:#d5d8dc;--status-soft:#f4f4f4;--status-ink:#666;--status-border:#e3e3e3}
@@ -2015,7 +2015,7 @@ body.dark-theme .stat-card small{color:#a6a6a6}
 body.dark-theme .stat-icon{background:var(--status-soft);color:var(--status-ink);border-color:var(--status-border)}
 body.dark-theme .stat-assembled{--status-accent:#73957c;--status-soft:#26352b;--status-ink:#a8c7af;--status-border:#344c3a}
 body.dark-theme .stat-created{--status-accent:#7896ce;--status-soft:#202d43;--status-ink:#9bb8f4;--status-border:#344967}
-body.dark-theme .stat-attention{--status-accent:#b58b3f;--status-soft:#3a2d15;--status-ink:#e0b65e;--status-border:#554322}
+body.dark-theme .stat-order-defects{--status-accent:#b58b3f;--status-soft:#3a2d15;--status-ink:#e0b65e;--status-border:#554322}
 body.dark-theme .stat-approval{--status-accent:#8975bd;--status-soft:#302743;--status-ink:#b6a2ee;--status-border:#4a3a67}
 body.dark-theme .stat-ready{--status-accent:#5e9b7b;--status-soft:#20372b;--status-ink:#8dc8a7;--status-border:#345541}
 body.dark-theme .stat-payment{--status-accent:#c7c7c7;--status-soft:#303030;--status-ink:#f0f0f0;--status-border:#515151}
@@ -2028,7 +2028,7 @@ body.dark-theme .stat-transferred{--status-accent:#c7c7c7;--status-soft:#303030;
 /* Dashboard left-edge accents follow the existing order-status palette */
 .stat-assembled{--status-accent:#aeb4bc}
 .stat-created{--status-accent:#777f89}
-.stat-attention{--status-accent:#d5a34c}
+.stat-order-defects{--status-accent:#d5a34c}
 .stat-approval{--status-accent:#d18a35}
 .stat-ready{--status-accent:#78b89a}
 .stat-payment{--status-accent:#d5d8dc}
@@ -2036,7 +2036,7 @@ body.dark-theme .stat-transferred{--status-accent:#c7c7c7;--status-soft:#303030;
 .stat-transferred{--status-accent:#d5d8dc}
 body.dark-theme .stat-assembled{--status-accent:#aeb4bc}
 body.dark-theme .stat-created{--status-accent:#777f89}
-body.dark-theme .stat-attention{--status-accent:#b58b3f}
+body.dark-theme .stat-order-defects{--status-accent:#b58b3f}
 body.dark-theme .stat-approval{--status-accent:#d18a35}
 body.dark-theme .stat-ready{--status-accent:#5e9b7b}
 body.dark-theme .stat-payment{--status-accent:#c7c7c7}
@@ -2048,7 +2048,7 @@ body.dark-theme .stat-transferred{--status-accent:#c7c7c7}
    including dark mode rules that otherwise reset the full border color. */
 .stats-grid .stat-card.stat-assembled{border-left-color:#aeb4bc!important}
 .stats-grid .stat-card.stat-created{border-left-color:#777f89!important}
-.stats-grid .stat-card.stat-attention{border-left-color:#d5a34c!important}
+.stats-grid .stat-card.stat-order-defects{border-left-color:#d5a34c!important}
 .stats-grid .stat-card.stat-approval{border-left-color:#d18a35!important}
 .stats-grid .stat-card.stat-ready{border-left-color:#78b89a!important}
 .stats-grid .stat-card.stat-payment{border-left-color:#d5d8dc!important}
@@ -2118,7 +2118,7 @@ body.dark-theme .stats-grid .stat-card small{
 }
 .stats-grid .stat-card.stat-assembled{--status-accent:#b7c4d2;--status-soft:#20262c;--status-ink:#d8e2ec;--status-border:#3c4853}
 .stats-grid .stat-card.stat-created{--status-accent:#8495a7;--status-soft:#20252a;--status-ink:#bdc9d5;--status-border:#3d4852}
-.stats-grid .stat-card.stat-attention{--status-accent:#e1bb60;--status-soft:#302817;--status-ink:#f0c967;--status-border:#594923}
+.stats-grid .stat-card.stat-order-defects{--status-accent:#e1bb60;--status-soft:#302817;--status-ink:#f0c967;--status-border:#594923}
 .stats-grid .stat-card.stat-approval{--status-accent:#f09a4a;--status-soft:#302318;--status-ink:#ffb366;--status-border:#624123}
 .stats-grid .stat-card.stat-ready{--status-accent:#55d2a2;--status-soft:#142b25;--status-ink:#69e0b1;--status-border:#245543}
 .stats-grid .stat-card.stat-payment{--status-accent:#e3e6e9;--status-soft:#292c30;--status-ink:#f1f3f5;--status-border:#4b5056}
@@ -3466,7 +3466,7 @@ body.dark-theme .stats-grid .stat-card.stat-assembled .stat-icon,
 body.dark-theme .stats-grid .stat-card.stat-ready .stat-icon{background:#19362b!important;border-color:#285b45!important;color:#72d9a5!important}
 body.dark-theme .stats-grid .stat-card.stat-payment .stat-icon,
 body.dark-theme .stats-grid .stat-card.stat-transferred .stat-icon{background:#242a2e!important;border-color:#3a4449!important;color:#c5d0d5!important}
-body.dark-theme .stats-grid .stat-card.stat-attention .stat-icon{background:#332c1a!important;border-color:#5b4b27!important;color:#e6c36d!important}
+body.dark-theme .stats-grid .stat-card.stat-order-defects .stat-icon{background:#332c1a!important;border-color:#5b4b27!important;color:#e6c36d!important}
 body.dark-theme .stats-grid .stat-card.stat-approval .stat-icon{background:#2d2840!important;border-color:#4b416a!important;color:#c1b1ff!important}
 body.dark-theme .stats-grid .stat-card.stat-pickup .stat-icon{background:#19343a!important;border-color:#2b5861!important;color:#7bd5df!important}
 body.dark-theme .stats-grid .stat-card .stat-top{gap:10px!important}
@@ -3656,7 +3656,7 @@ body.dark-theme .stats-grid .stat-card.stat-created::before{background:#91a5ba!i
 body.dark-theme .stats-grid .stat-card.stat-assembled::before{background:#55c994!important}
 body.dark-theme .stats-grid .stat-card.stat-payment::before{background:#aab4bb!important}
 body.dark-theme .stats-grid .stat-card.stat-ready::before{background:#55c994!important}
-body.dark-theme .stats-grid .stat-card.stat-attention::before{background:#d6ad54!important}
+body.dark-theme .stats-grid .stat-card.stat-order-defects::before{background:#d6ad54!important}
 body.dark-theme .stats-grid .stat-card.stat-approval::before{background:#a994f2!important}
 body.dark-theme .stats-grid .stat-card.stat-transferred::before{background:#aab4bb!important}
 body.dark-theme .stats-grid .stat-card.stat-pickup::before{background:#63c6d4!important}
@@ -3677,7 +3677,7 @@ body.dark-theme .stats-grid .stat-card.stat-created{border-left:3px solid #91a5b
 body.dark-theme .stats-grid .stat-card.stat-assembled{border-left:3px solid #55c994!important}
 body.dark-theme .stats-grid .stat-card.stat-payment{border-left:3px solid #aab4bb!important}
 body.dark-theme .stats-grid .stat-card.stat-ready{border-left:3px solid #55c994!important}
-body.dark-theme .stats-grid .stat-card.stat-attention{border-left:3px solid #d6ad54!important}
+body.dark-theme .stats-grid .stat-card.stat-order-defects{border-left:3px solid #d6ad54!important}
 body.dark-theme .stats-grid .stat-card.stat-approval{border-left:3px solid #a994f2!important}
 body.dark-theme .stats-grid .stat-card.stat-transferred{border-left:3px solid #aab4bb!important}
 body.dark-theme .stats-grid .stat-card.stat-pickup{border-left:3px solid #63c6d4!important}
@@ -3728,7 +3728,7 @@ body.dark-theme .stats-grid .stat-card.stat-created::before{background:#91a5ba!i
 body.dark-theme .stats-grid .stat-card.stat-assembled::before{background:#55c994!important}
 body.dark-theme .stats-grid .stat-card.stat-payment::before{background:#aab4bb!important}
 body.dark-theme .stats-grid .stat-card.stat-ready::before{background:#55c994!important}
-body.dark-theme .stats-grid .stat-card.stat-attention::before{background:#d6ad54!important}
+body.dark-theme .stats-grid .stat-card.stat-order-defects::before{background:#d6ad54!important}
 body.dark-theme .stats-grid .stat-card.stat-approval::before{background:#a994f2!important}
 body.dark-theme .stats-grid .stat-card.stat-transferred::before{background:#aab4bb!important}
 body.dark-theme .stats-grid .stat-card.stat-pickup::before{background:#63c6d4!important}
@@ -4609,7 +4609,7 @@ body:not(.dark-theme) .stats-grid .stat-card.stat-created,
 body:not(.dark-theme) .stats-grid .stat-card.stat-assembled,
 body:not(.dark-theme) .stats-grid .stat-card.stat-payment,
 body:not(.dark-theme) .stats-grid .stat-card.stat-ready,
-body:not(.dark-theme) .stats-grid .stat-card.stat-attention,
+body:not(.dark-theme) .stats-grid .stat-card.stat-order-defects,
 body:not(.dark-theme) .stats-grid .stat-card.stat-approval,
 body:not(.dark-theme) .stats-grid .stat-card.stat-transferred,
 body:not(.dark-theme) .stats-grid .stat-card.stat-pickup {
@@ -4646,7 +4646,7 @@ body:not(.dark-theme) .stats-grid .stat-card.stat-payment,
 body:not(.dark-theme) .stats-grid .stat-card.stat-transferred {
   --status-accent: #94a3b8; --status-soft: #f1f5f9; --status-ink: #475569; --status-border: #dbe3ef;
 }
-body:not(.dark-theme) .stats-grid .stat-card.stat-attention {
+body:not(.dark-theme) .stats-grid .stat-card.stat-order-defects {
   --status-accent: #d6a23b; --status-soft: #fff7e6; --status-ink: #946200; --status-border: #f2dfb0;
 }
 body:not(.dark-theme) .stats-grid .stat-card.stat-approval {
@@ -8498,7 +8498,10 @@ html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-ca
 .stat-card:is(.stat-assembled,.stat-inspection-checked){--stat-icon-ink:#79bea4;--stat-icon-fill:#79bea41c;--stat-icon-line:#79bea442}
 .stat-card:is(.stat-payment,.stat-inspection-pending){--stat-icon-ink:#ceaf73;--stat-icon-fill:#ceaf731c;--stat-icon-line:#ceaf7342}
 .stat-card.stat-ready{--stat-icon-ink:#8fc787;--stat-icon-fill:#8fc7871c;--stat-icon-line:#8fc78742}
-.stat-card.stat-attention{--stat-icon-ink:#e2a079;--stat-icon-fill:#e2a0791c;--stat-icon-line:#e2a07942}
+.stat-card.stat-order-defects{--stat-icon-ink:#e2a079;--stat-icon-fill:#e2a0791c;--stat-icon-line:#e2a07942}
+html body .app-shell .content .stats-grid>.stat-order-defects:has(#statOrderDefects[data-active]){
+ border-color:var(--stat-icon-ink)!important;box-shadow:0 0 0 1px var(--stat-icon-line)!important;
+}
 .stat-card.stat-approval{--stat-icon-ink:#b5a1dd;--stat-icon-fill:#b5a1dd1c;--stat-icon-line:#b5a1dd42}
 .stat-card.stat-transferred{--stat-icon-ink:#9daec7;--stat-icon-fill:#9daec71c;--stat-icon-line:#9daec742}
 .stat-card.stat-pickup{--stat-icon-ink:#7ebdc4;--stat-icon-fill:#7ebdc41c;--stat-icon-line:#7ebdc442}
@@ -8507,7 +8510,7 @@ body:not(.dark-theme) .stat-card.stat-created{--stat-icon-ink:#507da1;--stat-ico
 body:not(.dark-theme) .stat-card.stat-assembled{--stat-icon-ink:#47866c;--stat-icon-fill:#d6e8db;--stat-icon-line:#abcdb9}
 body:not(.dark-theme) .stat-card.stat-payment{--stat-icon-ink:#937337;--stat-icon-fill:#eee2c3;--stat-icon-line:#d6c193}
 body:not(.dark-theme) .stat-card.stat-ready{--stat-icon-ink:#568344;--stat-icon-fill:#dbe8cd;--stat-icon-line:#bbd1a7}
-body:not(.dark-theme) .stat-card.stat-attention{--stat-icon-ink:#a66b41;--stat-icon-fill:#efddc9;--stat-icon-line:#dabb9b}
+body:not(.dark-theme) .stat-card.stat-order-defects{--stat-icon-ink:#a66b41;--stat-icon-fill:#efddc9;--stat-icon-line:#dabb9b}
 body:not(.dark-theme) .stat-card.stat-approval{--stat-icon-ink:#8267a3;--stat-icon-fill:#e5ddef;--stat-icon-line:#c8b8dd}
 body:not(.dark-theme) .stat-card.stat-transferred{--stat-icon-ink:#657d97;--stat-icon-fill:#dee5ec;--stat-icon-line:#bdcbd8}
 body:not(.dark-theme) .stat-card.stat-pickup{--stat-icon-ink:#43868b;--stat-icon-fill:#d3e8e6;--stat-icon-line:#abd0cd}
@@ -8549,18 +8552,15 @@ html body .app-shell .content :is(.stats-grid,.kamenskoye-stat-section)>.stat-ca
 /* Keep interactive surfaces flat in both palettes. */
 html body :is(.app-shell,#modalBackdrop,.buyback-overlay) :is(button,[role="button"]){background-image:none!important}
 
-/* Compact defect counters above the dashboard metrics. */
-.defect-counters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:480px;margin:0 0 12px}
+/* Inspection defects above the order metrics. */
+.defect-counters{max-width:280px;margin:0 0 12px}
 .defect-counter{
- display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:7px;min-width:0;min-height:40px;
+ width:100%;display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:7px;min-width:0;min-height:40px;
  padding:6px 9px;border:1px solid var(--dashboard-control-border);border-radius:9px;background:var(--dashboard-control-surface);
  color:var(--dashboard-control-text);font-size:12px;font-weight:650;line-height:1.2;text-align:left;
 }
-.defect-counters:not(:has(>#inspectionDefectsCard:not([hidden]))){grid-template-columns:minmax(0,1fr);max-width:280px}
+.defect-counters:has(>#inspectionDefectsCard[hidden]){display:none}
 #inspectionDefectsCard[hidden]{display:none!important}
-.defect-counter[data-stat-key="order-defects"]{transition:border-color .18s ease,box-shadow .18s ease}
-.defect-counter[data-stat-key="order-defects"]:has(.defect-counter-value[data-active]){border-color:#c65b65;box-shadow:0 0 0 1px #c65b65,0 0 9px rgba(198,91,101,.22);font-weight:750}
-body:not(.dark-theme) .defect-counter[data-stat-key="order-defects"]:has(.defect-counter-value[data-active]){border-color:#a83e4c;box-shadow:0 0 0 1px #a83e4c,0 0 8px rgba(168,62,76,.14)}
 .defect-counter:hover{background:var(--dashboard-control-hover)}
 .defect-counter:focus-visible{outline:2px solid var(--dashboard-control-muted);outline-offset:2px}
 .defect-counter svg{width:16px;height:16px;color:var(--dashboard-control-muted)}

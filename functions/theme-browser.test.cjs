@@ -8,7 +8,7 @@ const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
 const orderWindowModule=fs.readFileSync(path.join(root,'orders-window.mjs'),'utf8').replace(/^export /gm,'');
 const orderSearchModule=fs.readFileSync(path.join(root,'order-search.mjs'),'utf8').replace(/^export /gm,'');
 const renderOrders=app.slice(app.indexOf('function renderOrdersUI('),app.indexOf('\nfunction render(){'));
-const unresolvedOrderDefects=app.match(/^function unresolvedOrderDefects.*$/m)[0];
+const hasPendingDefect=app.match(/^const hasPendingDefect=.*$/m)[0];
 const buyback=fs.readFileSync(path.join(root,'buyback.js'),'utf8');
 const injectedStyles=[...buyback.matchAll(/style\.textContent\s*(?:=|\+=)\s*`([\s\S]*?)`/g)].map(match=>match[1]).join('\n');
 const buybackMarkup=buyback.match(/overlay\.innerHTML=`([\s\S]*?)`;/)?.[1];assert.ok(buybackMarkup);
@@ -138,7 +138,7 @@ async function run(){
     const orderDisplayDate=o=>o.createdAt,localDateKey=()=>'',orderSearchText=()=>'',isDateInRange=()=>true,asDate=value=>new Date(value);
     ${orderWindowModule}
     ${orderSearchModule}
-    ${unresolvedOrderDefects}
+    ${hasPendingDefect}
     ${renderOrders}
     const esc=String,fmtDate=String,fmtDateTime=String,statusPill=String,assemblyIndicator=()=>'',entriesCount=()=>0;
     window.setStatusOrders=(status,count)=>{
@@ -163,7 +163,10 @@ async function run(){
    assert.equal(await page.locator('.kamenskoye-stat-section').isHidden(),true);
    for(const id of ['inspectionPendingCard','inspectionCheckedCard','inspectionDefectsCard'])assert.equal(await page.locator('#'+id).isHidden(),true);
   }
-  const inactiveDefectStyle=await page.locator('[data-stat-key="order-defects"]').evaluate(node=>{
+  const defectsCard=page.locator('.stats-grid > [data-stat-key="order-defects"]');
+  assert.equal(await page.locator('[data-stat-key="order-defects"]').count(),1);
+  assert.equal(await page.locator('[data-stat-key="attention"]').count(),0);
+  const inactiveDefectStyle=await defectsCard.evaluate(node=>{
    const style=getComputedStyle(node);return {border:style.borderTopColor,shadow:style.boxShadow};
   });
   await page.evaluate(()=>window.setOrderDefects([{kind:'defect'},{kind:'defect',decision:'Подтверждён'},{kind:'defect'},{kind:'comment'}]));
@@ -174,16 +177,13 @@ async function run(){
    await page.setViewportSize({width,height:1000});
    await page.waitForFunction(width=>window.innerWidth===width,width);
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-   const boxes=await page.locator('.defect-counter:visible').evaluateAll(nodes=>nodes.map(node=>{
-    const box=node.getBoundingClientRect();return {left:box.left,right:box.right,top:box.top,height:box.height};
-   }));
-   assert.equal(boxes.length,1);
-   const activeDefectStyle=await page.locator('[data-stat-key="order-defects"]').evaluate(node=>{
+   const box=await defectsCard.boundingBox();
+   assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,'defect card fits at '+width+'px');
+   const activeDefectStyle=await defectsCard.evaluate(node=>{
     const style=getComputedStyle(node);return {border:style.borderTopColor,shadow:style.boxShadow};
    });
    assert.notEqual(activeDefectStyle.border,inactiveDefectStyle.border,'pending defects must change the counter outline');
-   assert.notEqual(activeDefectStyle.shadow,'none','pending defects must retain their visible highlight');
-   assert.ok(boxes.every(box=>box.left>=0&&box.right<=width+1&&box.height<=50),'defect counters must fit on one compact row at '+width+'px: '+JSON.stringify(boxes));
+   assert.notEqual(activeDefectStyle.shadow,inactiveDefectStyle.shadow,'pending defects must change the card highlight');
   }
   await page.evaluate(()=>window.setStatusOrders('Камянское',0));
   assert.equal(await page.locator('#statOrderDefects').textContent(),'0');

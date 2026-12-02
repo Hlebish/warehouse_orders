@@ -49,7 +49,7 @@ async function run(){
   },selector);
   const dashboardText='.topbar button,.stat-card .stat-label,.stat-card strong,.stat-card small';
   const lightThemeText='.page-heading p,.panel-heading p,.field label,.buyback-supplier-filter label,.buyback-head p,.buyback-meta,.timeline-text,.chat-composer-hint';
-  for(const width of [1440,390,320])for(const dark of [false,true]){
+  for(const width of [1920,1440,1181,1024,390,320])for(const dark of [false,true]){
    await page.setViewportSize({width,height:1000});
    await page.evaluate(async dark=>{
     document.body.classList.toggle('dark-theme',dark);
@@ -58,37 +58,43 @@ async function run(){
     await Promise.allSettled(transitions.map(transition=>transition.finished));
    },dark);
    const metrics=await page.locator('.stat-card:visible').evaluateAll(nodes=>nodes.map(node=>{
-    const badge=node.querySelector('.stat-icon'),icon=badge.querySelector('svg'),count=node.querySelector('strong');
-    const box=node.getBoundingClientRect(),badgeBox=badge.getBoundingClientRect(),numberBox=count.getBoundingClientRect();
+    const badge=node.querySelector('.stat-icon'),icon=badge.querySelector('svg'),count=node.querySelector('strong'),label=node.querySelector('.stat-label');
+    const box=node.getBoundingClientRect(),badgeBox=badge.getBoundingClientRect(),numberBox=count.getBoundingClientRect(),labelBox=label.getBoundingClientRect();
     return {width:box.width,height:box.height,top:box.top,left:box.left,right:box.right,badgeWidth:badgeBox.width,badgeHeight:badgeBox.height,
-     badgeLeft:badgeBox.left,badgeRight:badgeBox.right,counterLeft:numberBox.left,counterRight:numberBox.right,
+     badgeLeft:badgeBox.left,badgeRight:badgeBox.right,badgeBottom:badgeBox.bottom,counterLeft:numberBox.left,counterBottom:numberBox.bottom,labelLeft:labelBox.left,labelRight:labelBox.right,labelTop:labelBox.top,
      backgroundImage:getComputedStyle(node).backgroundImage,overflow:node.scrollWidth>node.clientWidth+1,
      fill:getComputedStyle(icon.querySelector('path')).fill,stroke:getComputedStyle(icon).stroke,font:parseFloat(getComputedStyle(count).fontSize)};
    }));
    assert.equal(metrics.length,4);
-   for(const [index,m] of metrics.entries()){
+   for(const m of metrics){
     assert.equal(m.backgroundImage,'none');assert.equal(m.fill,'none');assert.notEqual(m.stroke,'rgb(0, 0, 0)');
     assert.equal(m.overflow,false);assert.ok(m.left>=0&&m.right<=width+1);
     assert.equal(m.badgeWidth,m.badgeHeight);
-    if(index<2)assert.ok(m.badgeLeft-m.counterRight>=8,'assembly icons sit to the right of the count');
-    else assert.ok(m.counterLeft-m.badgeRight>=8,'supporting cards keep the icon beside the count');
+    if(width>720){
+     assert.ok(m.labelLeft-m.badgeRight>=9&&m.counterLeft-m.labelRight>=9,'desktop order is icon, label, count');
+     assert.equal(m.height,metrics[0].height);
+     assert.ok(Math.abs(m.width-metrics[0].width)<1);
+    }else{
+     assert.ok(m.counterLeft-m.badgeRight>=7,'mobile icons and counts occupy the first row');
+     assert.ok(m.labelTop>=Math.max(m.badgeBottom,m.counterBottom)&&Math.abs(m.labelLeft-m.badgeLeft)<1,'mobile labels start below the icon and count');
+    }
    }
    assert.ok(metrics[0].font>metrics[2].font&&metrics[1].font>metrics[3].font);
-   assert.ok(metrics[0].height>metrics[2].height&&metrics[1].height>metrics[3].height);
    assert.ok(Math.abs(metrics[0].top-metrics[1].top)<1,'assembly cards align at '+width+'px');
-   if(width<=720){
+   if(width<=1180){
     assert.ok(metrics[2].top>=metrics[0].top+metrics[0].height);
     assert.equal(metrics[0].left,metrics[2].left);
     assert.equal(metrics[1].left,metrics[3].left);
+    if(width<=720)assert.ok(metrics[0].height>metrics[2].height);
    }else{
-    assert.ok(metrics[0].width>metrics[2].width);
+    assert.ok(metrics.every(metric=>Math.abs(metric.top-metrics[0].top)<1));
     assert.ok(metrics[2].left>=metrics[1].right);
    }
    assert.equal(new Set(metrics.map(metric=>metric.stroke)).size,4,'counter icons retain status colors');
    assert.deepEqual(await readable(dashboardText),[],'dashboard text contrast');
    assert.deepEqual(await page.locator('.app-shell button').evaluateAll(nodes=>nodes.filter(node=>getComputedStyle(node).backgroundImage.includes('gradient')).map(node=>node.id||node.className)),[],'buttons must have flat fills in both themes');
    if(!dark){const bad=await inspect();assert.deepEqual(bad,[],'dark surfaces on light dashboard');assert.deepEqual(await readable(lightThemeText),[],'light dashboard text contrast');const bg=await page.locator('body').evaluate(node=>getComputedStyle(node).backgroundColor);assert.notEqual(bg,'rgb(255, 255, 255)');}
-   if(width!==320)await page.screenshot({path:path.join(os.tmpdir(),'warehouse-theme-'+(dark?'dark':'light')+'-'+width+'.png'),fullPage:true});
+   if([1920,1440,390].includes(width))await page.screenshot({path:path.join(os.tmpdir(),'warehouse-theme-'+(dark?'dark':'light')+'-'+width+'.png'),fullPage:true});
   }
   await page.setViewportSize({width:390,height:1000});
   await page.locator('#ordersBody').evaluate(body=>{
@@ -171,7 +177,8 @@ async function run(){
    const style=getComputedStyle(node);
    return {border:style.borderTopColor,background:style.backgroundColor,shadow:style.boxShadow};
   });
-  for(const dark of [false,true]){
+  for(const width of [390,1440])for(const dark of [false,true]){
+   await page.setViewportSize({width,height:1000});
    await page.evaluate(dark=>document.body.classList.toggle('dark-theme',dark),dark);
    const inactiveStyle=await readDefectStyle();
    await page.evaluate(()=>window.setOrderDefects([], 'Дефект'));
@@ -198,6 +205,6 @@ async function run(){
   }
   await page.evaluate(markup=>{document.getElementById('modalBackdrop').hidden=true;const overlay=document.createElement('div');overlay.className='buyback-overlay';overlay.innerHTML=markup;document.body.append(overlay);document.getElementById('buybackSummary').innerHTML='<button class="buyback-chip"><span>В работе</span><b>8</b></button>';document.getElementById('buybackList').innerHTML='<div class="buyback-supplier-groups"><section class="buyback-supplier-group"><button class="buyback-supplier-toggle">Автодетали Плюс <small>2 товара</small></button><div class="buyback-supplier-items"><div class="buyback-card"><div><b class="buyback-article">APMA2506 × 2</b><p class="buyback-meta">Бампер передний · Принят 16.11.2026</p><div class="buyback-progress"><span style="width:25%"></span></div><span class="buyback-status">В работе</span></div><div class="buyback-actions"><button>Продан</button><button class="danger">Отменить</button></div></div></div></section></div>';},buybackMarkup);
   await page.waitForTimeout(350);for(const width of [1280,390]){await page.setViewportSize({width,height:1000});assert.deepEqual(await inspect(),[],'dark surfaces in buyback '+width);await page.screenshot({path:path.join(os.tmpdir(),'warehouse-theme-buyback-'+width+'.png')});}
-  assert.deepEqual(errors,[]);console.log('PASS dashboard in both themes at 1440/390/320, AMP divider behind mobile navigation, four status cards, red defect highlight, and light dialogs');
+  assert.deepEqual(errors,[]);console.log('PASS dashboard in both themes from 320px to 1920px, AMP divider behind mobile navigation, four status cards, red defect highlight, and light dialogs');
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
 }run().catch(error=>{console.error(error);process.exitCode=1;});

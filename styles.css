@@ -8537,37 +8537,79 @@ html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-ca
 }
 @media(prefers-reduced-motion:reduce){html body .app-shell .content :is(.stats-grid,.inspection-stat-section)>.stat-card{transition:none!important}}
 
-/* Give the two assembly stages more space than the supporting statuses. */
-html body .app-shell .content>.stats-grid{
- grid-template-columns:repeat(2,minmax(0,1.22fr)) repeat(2,minmax(0,1fr))!important;
- grid-auto-rows:auto;align-items:stretch;
+/* Keep desktop statuses on one visual baseline, with a common reading order. */
+@media(min-width:721px){
+ html body .app-shell .content>.stats-grid{
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  grid-auto-rows:1fr;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card{
+  --metric-icon-size:32px;
+  grid-template-columns:var(--metric-icon-size) minmax(0,1fr) auto!important;
+  grid-template-rows:repeat(2,minmax(min-content,1fr));
+  min-height:76px!important;padding:11px 14px!important;
+  gap:3px 10px!important;border-radius:12px!important;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card .stat-icon{grid-area:1 / 1 / 3 / 2;border-radius:9px!important}
+ html body .app-shell .content>.stats-grid>.stat-card .stat-icon svg{width:19px!important;height:19px!important}
+ html body .app-shell .content>.stats-grid>.stat-card .stat-copy{display:contents!important}
+ html body .app-shell .content>.stats-grid>.stat-card .stat-label{
+  grid-area:1 / 2;align-self:end;text-align:left;text-wrap:initial;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card small{
+  grid-area:2 / 2;align-self:start;text-align:left;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card strong{
+  grid-area:1 / 3 / 3 / 4;font-size:26px!important;text-align:right;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card::before{display:none!important}
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled)::before{
+  display:block!important;width:2px!important;background:var(--stat-icon-ink)!important;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) strong{font-size:30px!important}
 }
-html body .app-shell .content>.stats-grid>.stat-card{
- --metric-icon-size:34px;
- min-height:76px!important;padding-block:10px!important;align-self:center;
+@media(min-width:1181px){
+ html body .app-shell .content>.stats-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
 }
-html body .app-shell .content>.stats-grid>.stat-card strong{font-size:24px!important}
-html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled){
- --metric-icon-size:40px;
- grid-template-columns:minmax(0,1fr) var(--metric-icon-size)!important;
- min-height:108px!important;padding-block:14px!important;align-self:stretch;
- background-color:var(--assembly-stage-surface)!important;
- border-color:var(--stat-icon-line)!important;
-}
-.stats-grid>.stat-created{--assembly-stage-surface:#222b36}
-.stats-grid>.stat-assembled{--assembly-stage-surface:#21312d}
-body:not(.dark-theme) .stats-grid>.stat-created{--assembly-stage-surface:#e9f0f8}
-body:not(.dark-theme) .stats-grid>.stat-assembled{--assembly-stage-surface:#e8f2ec}
-html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled):hover{
- border-color:var(--stat-icon-ink)!important;
-}
-html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) .stat-icon{grid-column:2;grid-row:1}
-html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) .stat-copy{grid-column:1;grid-row:1;align-self:center}
-html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) .stat-label{font-size:14px!important}
-html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) strong{font-size:34px!important}
-html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) small,
-html body .app-shell .content>.stats-grid>.stat-order-defects:has(#statOrderDefects[data-active]) small{color:var(--dashboard-control-text)!important}
 
+@media(max-width:720px){
+ html body .app-shell .content>.stats-grid{
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-auto-rows:auto;align-items:stretch;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card{
+  --metric-icon-size:28px;
+  grid-template-rows:auto auto;align-content:start;
+  min-height:68px!important;padding-block:10px!important;gap:5px 8px!important;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card .stat-copy{display:contents!important}
+ html body .app-shell .content>.stats-grid>.stat-card .stat-icon{grid-area:1 / 1}
+ html body .app-shell .content>.stats-grid>.stat-card strong{
+  grid-area:1 / 2;justify-self:end;font-size:24px!important;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card .stat-label{
+  grid-area:2 / 1 / 3 / -1;text-align:left;text-wrap:initial;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled){
+  --metric-icon-size:32px;
+  grid-template-rows:auto auto auto;min-height:94px!important;
+  background-color:var(--assembly-stage-surface)!important;
+  border-color:var(--stat-icon-line)!important;
+ }
+ .stats-grid>.stat-created{--assembly-stage-surface:#222b36}
+ .stats-grid>.stat-assembled{--assembly-stage-surface:#21312d}
+ body:not(.dark-theme) .stats-grid>.stat-created{--assembly-stage-surface:#e9f0f8}
+ body:not(.dark-theme) .stats-grid>.stat-assembled{--assembly-stage-surface:#e8f2ec}
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled):hover{
+  border-color:var(--stat-icon-ink)!important;
+ }
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) .stat-label{font-size:14px!important}
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) strong{font-size:30px!important}
+ html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) small{
+  grid-area:3 / 1 / 4 / -1;display:block!important;color:var(--dashboard-control-text)!important;
+ }
+}
+
+html body .app-shell .content>.stats-grid>.stat-order-defects:has(#statOrderDefects[data-active]) small{color:var(--dashboard-control-text)!important}
 html body .app-shell .content>.stats-grid>.stat-order-defects:has(#statOrderDefects[data-active]){
  --defect-border:#c95360;--defect-surface:#3a2328;--defect-ink:#ffb6bd;--defect-glow:#e9697742;
  --stat-icon-ink:var(--defect-ink);--stat-icon-fill:#562c35;--stat-icon-line:var(--defect-border);
@@ -8580,18 +8622,6 @@ html body:not(.dark-theme) .app-shell .content>.stats-grid>.stat-order-defects:h
 }
 html body .app-shell .content>.stats-grid>.stat-order-defects:has(#statOrderDefects[data-active])::before{background:var(--defect-border)!important}
 html body .app-shell .content>.stats-grid>.stat-order-defects #statOrderDefects[data-active]{color:var(--defect-ink)!important}
-
-@media(max-width:1180px){
- html body .app-shell .content>.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
-}
-@media(max-width:720px){
- html body .app-shell .content>.stats-grid>.stat-card{--metric-icon-size:28px;min-height:68px!important;align-self:stretch}
- html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled){
-  --metric-icon-size:36px;min-height:94px!important;padding-block:10px!important;
- }
- html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) small{display:block!important}
- html body .app-shell .content>.stats-grid>.stat-card:is(.stat-created,.stat-assembled) strong{font-size:30px!important}
-}
 
 /* Keep interactive surfaces flat in both palettes. */
 html body :is(.app-shell,#modalBackdrop,.buyback-overlay) :is(button,[role="button"]){background-image:none!important}

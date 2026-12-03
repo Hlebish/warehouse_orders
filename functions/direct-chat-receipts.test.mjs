@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {createDirectChatReceipts} from '../direct-chat-receipts.mjs';
+import {directReactionControls} from '../direct-chat-reactions.mjs';
 import {createDirectChatNoticeSync} from '../direct-chat-notices.mjs';
 
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
@@ -158,10 +159,10 @@ test('a rejected notification update leaves the local notice unread until a succ
 
 function senderView(){
  const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
- const start=source.indexOf('function renderDirectChatMessages('),end=source.indexOf('async function commitDirectChatMessage(',start);
+ const start=source.indexOf('function directQuoteHtml('),end=source.indexOf('async function commitDirectChatMessage(',start);
  assert.ok(start>=0&&end>start);
  const box={dataset:{},scrollHeight:100,clientHeight:100,scrollTop:0,innerHTML:'',querySelectorAll:()=>[]};
- const context={$:()=>box,signedInUser:{uid:'alice'},directChatTarget:{uid:'bob'},
+ const context={$:()=>box,signedInUser:{uid:'alice'},directChatTarget:{uid:'bob'},directReactionControls,
   esc:value=>String(value??''),chatDay:()=> 'Сегодня',chatTime:()=> '12:00',fmtDateTime:()=> '16.11.2026 12:00',
   renderChatText:value=>value,shownDirectUrgentAlerts:new Set(),showDirectUrgentAlert(){},loadDirectPhoto(){}};
  vm.createContext(context);vm.runInContext(source.slice(start,end),context);

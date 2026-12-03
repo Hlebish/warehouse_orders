@@ -205,6 +205,22 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/directChats/$(threadId)).data.participants is list
             && request.auth.uid in get(/databases/$(database)/documents/directChats/$(threadId)).data.participants;
         }
+        // Quotes reference the original in this conversation. Its content stays there.
+        function validDirectReply(data) {
+          return !('replyToId' in data) || (data.replyToId is string
+            && data.replyToId.size() <= 1500 && data.replyToId.matches('[^/]+')
+            && data.replyToId != messageId
+            && exists(/databases/$(database)/documents/directChats/$(threadId)/messages/$(data.replyToId)));
+        }
+        // Messages created before reactions have no map. Each participant may
+        // add, replace or remove only their own choice, independent of receipts.
+        function validDirectReaction(data) {
+          let uid = request.auth.uid;
+          return data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+            && 'reactions' in data && data.reactions is map
+            && data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([uid])
+            && (!(uid in data.reactions) || data.reactions[uid] in ['👍','❤️','😂','🎉','👀','✅']);
+        }
         // A read receipt changes only readBy. Validate that field independently
         // of immutable legacy message content, just as in the general chat.
         // The recipient may add their UID and backfill the author's missing UID,
@@ -224,8 +240,9 @@ service cloud.firestore {
         allow read: if directChatParticipant();
         allow create: if directChatParticipant()
           && validDirectMessage(request.resource.data)
+          && validDirectReply(request.resource.data)
           && request.resource.data.authorId == request.auth.uid
-          && request.resource.data.keys().hasOnly(['text','photos','authorId','authorName','createdAt','mentionUserIds','notificationRecipientIds','isUrgent','urgentAckBy','readBy'])
+          && request.resource.data.keys().hasOnly(['text','photos','authorId','authorName','createdAt','mentionUserIds','notificationRecipientIds','isUrgent','urgentAckBy','readBy','replyToId'])
           && (!request.resource.data.keys().hasAny(['readBy'])
             || (request.resource.data.readBy is list
               && request.resource.data.readBy.size() == 1
@@ -233,6 +250,7 @@ service cloud.firestore {
         allow update: if directChatParticipant()
           && (
             validDirectReadReceipt(request.resource.data)
+            || validDirectReaction(request.resource.data)
             ||
             (validDirectMessage(request.resource.data)
               && resource.data.authorId != request.auth.uid

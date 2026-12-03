@@ -25,9 +25,38 @@ try{
   for(const uid of ['alice','bob','outsider','disabled','admin'])await setDoc(doc(c.firestore(),'users',uid),{active:uid!=='disabled',role:uid==='admin'?'director':'warehouse'});
   await setDoc(doc(c.firestore(),'directChats','alice__bob'),{participants:['alice','bob'],lastSenderId:'alice',lastMessage:'',createdAt:serverTimestamp()});
   await setDoc(doc(c.firestore(),'directChats','bob__outsider'),{participants:['bob','outsider'],lastSenderId:'bob',lastMessage:'',createdAt:serverTimestamp()});
+  await setDoc(doc(c.firestore(),'directChats','bob__outsider','messages','other-thread-message'),{text:'Другой диалог',authorId:'bob'});
+  await setDoc(messageRef(c,'forwarded'),{authorId:'alice',text:'Из общего чата',forwardedContext:{kind:'chat',messageId:'group-original'}});
  });
  await check('legacy text-only message',create('legacy'),true);
  await check('photo without caption',create('photo',{text:'',photos:[path('photo')]}),true);
+ await check('reply to a photo in the same conversation',create('reply',{replyToId:'photo'}),true);
+ await check('reply to a forwarded card in the same conversation',create('reply-forwarded',{replyToId:'forwarded'}),true);
+ for(const [name,target] of [['missing','absent'],['other conversation','other-thread-message'],['full path','directChats/bob__outsider/messages/other-thread-message'],['empty',''],['self','bad-reply'],['invalid type',42]]){
+  await check('invalid reply reference: '+name,create('bad-reply',{replyToId:target}),false);
+ }
+ await check('sent reply keeps its original reference',updateDoc(messageRef(alice,'reply'),{replyToId:'legacy'}),false);
+ await check('new message starts without reactions',create('pre-reacted',{reactions:{bob:'👍'}}),false);
+ await check('author can react to own message',updateDoc(messageRef(alice,'legacy'),{'reactions.alice':'👍'}),true);
+ await check('peer can add same reaction independently',updateDoc(messageRef(bob,'legacy'),{'reactions.bob':'👍'}),true);
+ for(const emoji of ['❤️','😂','🎉','👀','✅']){
+  await check('peer may change own reaction to '+emoji,updateDoc(messageRef(bob,'legacy'),{'reactions.bob':emoji}),true);
+ }
+ await check('peer can remove only own reaction',updateDoc(messageRef(bob,'legacy'),{'reactions.bob':deleteField()}),true);
+ const ownReaction=(await getDoc(messageRef(bob,'legacy'))).data().reactions;
+ if(ownReaction.alice!=='👍'||'bob' in ownReaction)throw new Error('Removing a reaction changed the other participant’s choice.');
+ await check('forwarded card accepts local reactions',updateDoc(messageRef(bob,'forwarded'),{'reactions.bob':'👀'}),true);
+ for(const [name,patch] of [
+  ['other participant',{'reactions.alice':'😂'}],['remove other participant',{'reactions.alice':deleteField()}],
+  ['nonparticipant',{'reactions.outsider':'✅'}],['unknown emoji',{'reactions.bob':'x'}],
+  ['non-string',{'reactions.bob':42}],['wrong map type',{reactions:['✅']}],
+  ['remove whole map',{reactions:deleteField()}],['message update',{'reactions.bob':'👍',text:'Изменено'}]
+ ]){
+  await check('invalid reaction update: '+name,updateDoc(messageRef(bob,'legacy'),patch),false);
+ }
+ for(const uid of ['outsider','admin','disabled',null]){
+  await check('only active participants may react: '+uid,updateDoc(messageRef(context(uid),'legacy'),{['reactions.'+(uid||'anonymous')]:'👍'}),false);
+ }
  await check('caption and five private photos',create('five',{photos:Array.from({length:5},(_,i)=>path('five',i))}),true);
  await check('reject sixth photo',create('six',{photos:Array.from({length:6},(_,i)=>path('six',i))}),false);
  await check('reject empty message',create('empty',{text:'',photos:[]}),false);

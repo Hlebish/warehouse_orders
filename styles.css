@@ -7726,6 +7726,28 @@ button:active:not(:disabled){transform:scale(.992)}
 .staff-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
 .staff-avatar i{position:absolute;right:-1px;bottom:0;width:12px;height:12px;border:2px solid #151a20;border-radius:50%;background:#68747c}
 .staff-avatar i.is-online{background:#58c58a}
+.direct-message-quote,.direct-reply-preview{
+  min-width:0;
+  padding:5px 9px;
+  border:0;
+  border-inline-start:3px solid var(--chat-accent);
+  border-radius:5px;
+  background:var(--chat-panel);
+  color:var(--chat-text);
+  text-align:start;
+}
+.direct-message-quote{display:grid;gap:2px;max-width:100%;margin:0 0 5px;cursor:pointer}
+.direct-message-quote:hover,.direct-message-quote:focus-visible{background:var(--chat-bg)}
+.direct-message-quote b,.direct-reply-preview b{font-size:.78rem}
+.direct-message-quote span,.direct-reply-preview span{font-size:.8rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.direct-reply-preview{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;background:var(--chat-bg)}
+.direct-reply-preview[hidden]{display:none}
+.direct-reply-preview>div{display:grid;gap:2px;flex:1;min-width:0}
+.direct-reply-preview button,.direct-reply-button{color:var(--chat-muted);background:transparent;border:0;cursor:pointer;font:inherit}
+.direct-reply-preview button{width:36px;min-height:36px;font-size:1.25rem}
+.direct-reply-button{margin-inline-end:auto;padding:4px 2px;font-size:.76rem}
+.direct-reply-button:hover,.direct-reply-button:focus-visible{color:var(--chat-text);text-decoration:underline}
+@media(pointer:coarse){.direct-reply-button{min-height:32px}}
 .modal:has(.direct-chat-shell){display:flex;flex-direction:column;overflow:hidden}
 .modal:has(.direct-chat-shell) .modal-body{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
 .modal:has(.direct-chat-shell) .modal-foot{flex-shrink:0}
@@ -8779,3 +8801,21 @@ body.dark-theme #directChatMessages .direct-forwarded-label{color:#b1bac3}
 .staff-rail-expand.has-direct-unread,.staff-presence-toggle.has-direct-unread{outline:2px solid #ed5367!important;box-shadow:0 0 12px 3px #ef526b88!important}
 .staff-conversation-row.has-unread{border-color:#e45b6b!important;box-shadow:inset 0 0 0 1px #e45b6b80,0 0 10px #e45b6b44!important}
 .staff-rail-unread-count,.staff-conversation-unread{box-shadow:0 0 9px 2px #ef526b88}
+
+#directChatMessages .direct-message-meta{flex-wrap:wrap}
+#directChatMessages .direct-reactions{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-inline-end:auto;min-width:0}
+#directChatMessages .direct-reactions button{
+ display:inline-flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;
+ min-width:30px;min-height:30px;margin:0;padding:2px 6px;border:1px solid var(--chat-line);border-radius:12px;
+ background:var(--chat-panel);color:var(--chat-text);font:inherit;font-size:16px;line-height:1.15;cursor:pointer
+}
+#directChatMessages .direct-reactions [data-direct-reaction-toggle]{padding:2px;background:transparent;color:var(--chat-muted);border-color:transparent}
+#directChatMessages .direct-reactions button:hover,#directChatMessages .direct-reactions [aria-expanded="true"]{border-color:var(--chat-accent);color:var(--chat-text)}
+#directChatMessages .direct-reactions [aria-pressed="true"]{border-color:var(--chat-accent);box-shadow:inset 0 0 0 1px var(--chat-accent)}
+#directChatMessages .direct-reactions button:focus-visible{outline:2px solid var(--chat-accent);outline-offset:2px}
+#directChatMessages .direct-reactions button span{font-size:12px;font-weight:650}
+#directChatMessages .direct-reaction-picker{display:flex;flex-wrap:wrap;gap:4px;flex-basis:100%;padding:3px 0}
+#directChatMessages .direct-reactions[aria-busy="true"] button{cursor:progress}
+@media(pointer:coarse){
+ #directChatMessages .direct-reactions button{min-width:40px;min-height:40px}
+}

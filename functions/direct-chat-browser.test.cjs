@@ -15,12 +15,10 @@ const application=[
  between('function photoProgressText(', 'let entrySending='),
  between('let directChatTarget=', 'const ADMIN_TEST_CASES=')
 ].join('\n');
+// Use the same chat module versions and exports as the application.
+const chatImports=source.split('\n').filter(line=>/^import .* from ['"]\.\/(?:direct-chat-[\w-]+|chat-ui)\.mjs/.test(line)).join('\n');
 const fixture=`
-import {composerHtml,bindChatComposer,chatDay,chatTime} from '/chat-ui.mjs?v=2026.11.16.04';
-import {bindDirectChatDraft} from '/direct-chat-draft.mjs?v=2026.11.16.04';
-import {createDirectChatHistory} from '/direct-chat-history.mjs?v=2026.11.16.04';
-import {createDirectChatReceipts,observeVisibleChatMessages} from '/direct-chat-receipts.mjs';
-import {createDirectChatNoticeSync} from '/direct-chat-notices.mjs?v=2026.11.16.02';
+${chatImports}
 import {drafts,draftKey} from '/draft-store.mjs?v=2026.11.16.04';
 import {createPhotoTransfer} from '/photo-transfer.mjs?v=2026.11.27.01';
 const $=id=>document.getElementById(id),modal=$('modalBackdrop');
@@ -45,6 +43,7 @@ const directChatNoticeSync=createDirectChatNoticeSync({viewerId:'me',isCurrentAc
 const threads=new Map(),listeners=new Set(),photos=new Map(),groupMessages=new Map(),unread=new Set();
 const mainThread='me__peer';
 const seed=Array.from({length:240},(_,i)=>({id:'m'+String(i).padStart(3,'0'),authorId:i%2?'me':'peer',authorName:'Сотрудник',text:i===5?'Артикул ARTICLE-OLD-42 найден в начале':'Сообщение '+i,photos:[],createdAt:new Date(Date.UTC(2026,10,16,0,i)).toISOString(),readBy:['me','peer'],urgentAckBy:[],isUrgent:false}));
+seed[5].reactions={peer:'👍'};
 threads.set(mainThread,seed);threads.set('me__other',[]);
 const doc=(_db,...segments)=>segments.join('/'),collection=doc;
 const orderBy=(field,direction)=>({kind:'order',field,direction}),limit=count=>({kind:'limit',count}),startAfter=cursor=>({kind:'cursor',id:cursor.id});
@@ -53,10 +52,37 @@ const serverTimestamp=()=>new Date().toISOString(),arrayUnion=(...values)=>({uni
 function record(ref){const parts=ref.split('/');if(parts[0]==='chatMessages')return groupMessages.get(parts[1]);if(parts.length===2)return {participants:parts[1].split('__')};return threads.get(parts[1])?.find(m=>m.id===parts[3]);}
 function snapDoc(ref,value){return {id:ref.split('/').at(-1),metadata:{hasPendingWrites:false},exists:()=>!!value,data:()=>structuredClone(value)};}
 function snapshot(q){const thread=q.ref.split('/')[1],list=[...(threads.get(thread)||[])].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));const cursor=q.constraints.find(x=>x.kind==='cursor'),count=q.constraints.find(x=>x.kind==='limit')?.count||list.length;const from=cursor?list.findIndex(m=>m.id===cursor.id)+1:0;const rows=list.slice(from,from+count);return {docs:rows.map(m=>snapDoc(q.ref+'/'+m.id,m)),size:rows.length,metadata:{fromCache:false,hasPendingWrites:false}};}
-function emit(){for(const listener of listeners)queueMicrotask(()=>{if(listeners.has(listener))listener.callback(snapshot(listener.q));});}
-function onSnapshot(q,_options,callback){const listener={q,callback};listeners.add(listener);queueMicrotask(()=>{if(listeners.has(listener))callback(snapshot(q));});return ()=>listeners.delete(listener);}
+function notifyListener(listener){
+ queueMicrotask(()=>{
+  if(!listeners.has(listener))return;
+  const ref=listener.ref;
+  listener.callback(typeof ref==='string'?snapDoc(ref,record(ref)):snapshot(ref));
+ });
+}
+function emit(onlyDocument){for(const listener of listeners)if(!onlyDocument||onlyDocument===listener.ref)notifyListener(listener);}
+function onSnapshot(ref,optionsOrCallback,callback){
+ const listener={ref,callback:typeof optionsOrCallback==='function'?optionsOrCallback:callback};
+ listeners.add(listener);notifyListener(listener);
+ return ()=>listeners.delete(listener);
+}
 async function getDocsFromServer(q){window.qa.pageReads++;if(window.qa.delayNextPage){window.qa.delayNextPage=false;await new Promise(resolve=>{window.qa.releasePage=resolve;});window.qa.releasePage=null;}return snapshot(q);}
-async function runTransaction(_db,callback){const changes=[];const result=await callback({get:async ref=>snapDoc(ref,record(ref)),set:(ref,value)=>changes.push([ref,value]),update:()=>{}});if(window.qa.failSend&&changes.some(([ref])=>ref.split('/').length===4))throw Error('Тест: нет связи');for(const [ref,value]of changes){const p=ref.split('/');if(p.length===4){const list=threads.get(p[1])||[];list.push({...value,id:p[3]});threads.set(p[1],list);}}if(changes.length)emit();return result;}
+async function runTransaction(_db,callback){
+ const sets=[],updates=[];
+ const result=await callback({
+  get:async ref=>snapDoc(ref,record(ref)),
+  set:(ref,value)=>sets.push([ref,value]),
+  update:(ref,patch)=>updates.push([ref,patch])
+ });
+ if(window.qa.failReaction&&updates.length)throw Error('Тест: нет связи');
+ if(window.qa.failSend&&sets.some(([ref])=>ref.split('/').length===4))throw Error('Тест: нет связи');
+ for(const [ref,value] of sets){
+  const parts=ref.split('/');
+  if(parts.length===4){const list=threads.get(parts[1])||[];list.push({...value,id:parts[3]});threads.set(parts[1],list);}
+ }
+ for(const [ref,patch] of updates)await updateDoc(ref,patch);
+ if(sets.length)emit();
+ return result;
+}
 async function updateDoc(ref,patch){const value=record(ref);if(!value)throw Error('missing message');for(const[key,next]of Object.entries(patch))value[key]=next?.union?[...new Set([...(value[key]||[]),...next.union])]:next;emit();}
 const getDocFromServer=async ref=>snapDoc(ref,record(ref));
 const getDoc=getDocFromServer,deleteDoc=async ref=>unread.delete(ref);
@@ -73,6 +99,13 @@ ${application}
 Object.assign(window.qa,{
  ready:true,open:(peer='peer',message='')=>openDirectChat({uid:peer,displayName:peer==='peer'?'Галина':'Другой сотрудник',roleLabel:'Бухгалтер'},'',message),
  close:()=>closeModal(true),emit,listenerCount:()=>listeners.size,
+ subscribedMessageIds:()=>[...listeners].filter(listener=>typeof listener.ref==='string').map(listener=>listener.ref.split('/').at(-1)),
+ peerReaction(id,emoji){
+  const ref=doc(db,'directChats',mainThread,'messages',id),message=record(ref);
+  if(emoji)message.reactions.peer=emoji;
+  else delete message.reactions.peer;
+  emit(ref);
+ },
  sendCount:()=>[...threads.values()].reduce((sum,list)=>sum+list.filter(m=>!m.id.startsWith('m')).length,0),
  message:(id)=>threads.get(mainThread).find(m=>m.id===id),
  seedGroupMention(id){
@@ -194,6 +227,112 @@ async function run(){
   await page.waitForFunction(()=>window.qa.mentionState('m188').notice&&window.qa.mentionState('m188').source);
   assert.deepEqual(await page.evaluate(()=>window.qa.mentionState('m188')),seen);
   console.log('PASS viewing a group mention in the private chat reads exactly that source and its notification');
+  await page.setViewportSize({width:390,height:844});
+  const recent=page.locator('[data-direct-message-id="m236"]');
+  const recentToggle=recent.locator('[data-direct-reaction-toggle]');
+  await recentToggle.click();
+  const focusedChoice=recent.locator('[data-direct-reaction-picker] [data-direct-reaction="🎉"]');
+  await focusedChoice.focus();
+  await page.evaluate(()=>{window.qa.message('m236').reactions={peer:'🎉'};window.qa.emit();});
+  await recent.locator('[data-direct-reaction-chip][data-direct-reaction="🎉"]').waitFor();
+  assert.equal(await focusedChoice.evaluate(button=>button===document.activeElement),true,'a live update replaced the focused reaction picker');
+  await page.keyboard.press('Enter');
+  await recent.locator('[data-direct-reaction-chip][aria-pressed="true"]').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.qa.message('m236').reactions),{peer:'🎉',me:'🎉'});
+  console.log('PASS live peer reactions preserve the open picker and keyboard focus');
+
+  await page.locator('#directChatSearch').fill('article-old-42');
+  const original=page.locator('[data-direct-message-id="m005"]');
+  await original.waitFor();
+  const reactionChip=emoji=>original.locator('[data-direct-reaction-chip][data-direct-reaction="'+emoji+'"]');
+  const reactionToggle=original.locator('[data-direct-reaction-toggle]');
+  const picker=original.locator('[data-direct-reaction-picker]');
+  const choose=async emoji=>{
+   await reactionToggle.click();
+   await picker.locator('[data-direct-reaction="'+emoji+'"]').click();
+  };
+  assert.equal(await reactionChip('👍').getAttribute('aria-pressed'),'false');
+  await reactionChip('👍').click();
+  await page.waitForFunction(()=>window.qa.message('m005').reactions.me==='👍');
+  await original.locator('[data-direct-reaction-chip][aria-pressed="true"]').waitFor();
+  assert.match(await reactionChip('👍').textContent(),/2/);
+  await choose('✅');
+  await original.locator('[data-direct-reaction="✅"][data-direct-reaction-chip][aria-pressed="true"]').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.qa.message('m005').reactions),{peer:'👍',me:'✅'});
+  assert.match(await reactionChip('👍').textContent(),/1/);
+  await reactionChip('✅').click();
+  await reactionChip('✅').waitFor({state:'detached'});
+  assert.deepEqual(await page.evaluate(()=>window.qa.message('m005').reactions),{peer:'👍'});
+  await page.evaluate(()=>{window.qa.failReaction=true;});
+  await choose('❤️');
+  await page.waitForFunction(()=>window.qa.toasts.some(text=>/реакци/i.test(text)));
+  assert.deepEqual(await page.evaluate(()=>window.qa.message('m005').reactions),{peer:'👍'});
+  await page.evaluate(()=>{window.qa.failReaction=false;});
+  await reactionToggle.focus();
+  await page.keyboard.press('Enter');
+  await picker.waitFor();
+  await page.keyboard.press('Escape');
+  await picker.waitFor({state:'detached'});
+  assert.equal(await reactionToggle.evaluate(button=>button===document.activeElement),true);
+  await page.waitForFunction(()=>window.qa.subscribedMessageIds().includes('m005'));
+  assert.deepEqual(await page.evaluate(()=>window.qa.subscribedMessageIds()),['m005'],'only the visible archive search result needs a document listener');
+  await page.evaluate(()=>window.qa.peerReaction('m005','👀'));
+  await reactionChip('👀').waitFor();
+  assert.equal(await reactionChip('👀').getAttribute('aria-pressed'),'false');
+  assert.equal(await reactionChip('👍').count(),0);
+  await page.evaluate(()=>window.qa.peerReaction('m005',null));
+  await reactionChip('👀').waitFor({state:'detached'});
+  console.log('PASS a visible archived search result updates when the peer changes and removes a reaction');
+  console.log('PASS mobile reaction controls add, replace and remove only the viewer’s reaction on an older message');
+
+  const reply=original.locator('[data-direct-reply]');
+  const replyPreview=page.locator('#directChatReplyPreview');
+  await reply.click();
+  assert.match(await replyPreview.textContent(),/ARTICLE-OLD-42/);
+  await page.locator('[data-cancel-direct-reply]').click();
+  await replyPreview.waitFor({state:'hidden'});
+  await reply.click();
+  await page.locator('#directChatInput').fill('Ответ по старому артикулу');
+  await page.evaluate(()=>window.qa.close());
+  assert.equal(await page.evaluate(()=>window.qa.listenerCount()),0,'close must release all archive and recent listeners');
+  await page.evaluate(()=>window.qa.open('other'));
+  await replyPreview.waitFor({state:'hidden'});
+  await page.evaluate(()=>window.qa.close());await page.evaluate(()=>window.qa.open());
+  await replyPreview.waitFor();
+  assert.match(await replyPreview.textContent(),/ARTICLE-OLD-42/);
+  assert.equal(await page.locator('#directChatInput').inputValue(),'Ответ по старому артикулу');
+  await page.evaluate(()=>{window.qa.failSend=true;});
+  await page.locator('#directChatSend').click();
+  await page.waitForFunction(()=>document.querySelector('#directChatStatus').classList.contains('is-error')&&!document.querySelector('#directChatInput').disabled);
+  assert.match(await replyPreview.textContent(),/ARTICLE-OLD-42/);
+  await page.evaluate(()=>{window.qa.failSend=false;});
+  await page.locator('#directChatSend').click();
+  const quote=page.locator('[data-direct-quote="m005"]');
+  await quote.waitFor();
+  await replyPreview.waitFor({state:'hidden'});
+  const sent=page.locator('[data-direct-message-id]').filter({has:quote});
+  assert.match(await sent.locator('.chat-message-text').textContent(),/Ответ по старому артикулу/);
+  const sentId=await sent.getAttribute('data-direct-message-id');
+  assert.equal(await page.evaluate(id=>window.qa.message(id).replyToId,sentId),'m005');
+  await page.evaluate(()=>window.qa.close());await page.evaluate(()=>window.qa.open());
+  await quote.waitFor();
+  assert.match(await quote.textContent(),/ARTICLE-OLD-42/);
+  assert.equal(await original.count(),0,'a quote should not require loading the entire thread');
+  await sent.locator('[data-direct-reaction-toggle]').click();
+  const lastPicker=sent.locator('[data-direct-reaction-picker]');
+  const pickerInside=await lastPicker.evaluate(el=>{
+   const picker=el.getBoundingClientRect(),list=document.getElementById('directChatMessages').getBoundingClientRect();
+   return picker.bottom<=list.bottom+1&&picker.top>=list.top-1;
+  });
+  assert.ok(pickerInside,'picker at the bottom of the thread must be fully visible');
+  await quote.click();
+  await page.locator('[data-direct-message-id="m005"].direct-message-focus').waitFor();
+  await page.waitForFunction(()=>window.qa.subscribedMessageIds().includes('m005'));
+  assert.equal(await page.evaluate(()=>window.qa.subscribedMessageIds().includes('m099')),false,'an offscreen history message needs no listener');
+  await page.locator('#directChatMessages').evaluate(list=>list.scrollTop=list.scrollHeight);
+  await page.waitForFunction(()=>window.qa.subscribedMessageIds().length===0);
+  assert.equal(await page.evaluate(()=>window.qa.listenerCount()),1,'only the recent messages query remains when viewing the end of the thread');
+  console.log('PASS reply cancellation, conversation-specific draft, retry, and navigation to an old quoted message');
   assert.deepEqual(errors,[],'browser exceptions');
   console.log('PASS desktop/mobile layout and no browser exceptions');
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

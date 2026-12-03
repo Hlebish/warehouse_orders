@@ -1,5 +1,5 @@
 import {drafts,draftKey} from './draft-store.mjs?v=2026.11.16.04';
-import {validChatPhotos} from './chat-ui.mjs?v=2026.11.16.04';
+import {validChatPhotos} from './chat-ui.mjs?v=2026.12.03.direct-chat';
 
 const owners=new Map(),sentRevisions=new Map(),pendingByKey=new Map();
 let nextSession=0;
@@ -17,8 +17,8 @@ export function bindDirectChatDraft({form,composer,userId,threadId,store=drafts,
  let revision=0,changed=false,loaded=false,disposed=false,suppressed=false,timer=null,operations=Promise.resolve(),lastStoredRevision;
  const current=()=>owners.get(key)===owner;
  const report=(message,error)=>{if(!disposed&&form.isConnected)composer.setStatus(message+(error?.message?' '+error.message:''),true);};
- const value=()=>({text:String(input.value||''),files:composer.getFiles(),urgent:urgent?.checked===true});
- const empty=data=>!data.text&&!data.files.length&&!data.urgent;
+ const value=()=>({text:String(input.value||''),files:composer.getFiles(),urgent:urgent?.checked===true,reply:composer.getReply()});
+ const empty=data=>!data.text&&!data.files.length&&!data.urgent&&!data.reply;
  const recordRevision=at=>owner+':'+at;
  const cancelTimer=()=>{if(timer!==null){clearTimeout(timer);timer=null;}};
  const enqueue=operation=>{
@@ -71,6 +71,7 @@ export function bindDirectChatDraft({form,composer,userId,threadId,store=drafts,
    try{
     input.value=saved.text;composer.setFiles(saved.files||[]);
     if(urgent)urgent.checked=saved.urgent===true;
+    if(saved.reply)composer.setReply(saved.reply);
     composer.resize?.();
    }finally{suppressed=false;}
    if(!empty(value()))composer.setStatus('Черновик восстановлен.');

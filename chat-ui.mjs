@@ -4,7 +4,7 @@ const ids=direct=>direct?{form:'directChatForm',input:'directChatInput',photos:'
 export function composerHtml(direct=false){
  const id=ids(direct);
  return `<form id="${id.form}" class="${direct?'direct-chat-form':'chat-form'} chat-composer">
- ${direct?'':'<div id="chatReplyPreview" class="chat-reply-preview" hidden></div>'}
+ ${direct?'<div id="directChatReplyPreview" class="direct-reply-preview" hidden><div aria-live="polite"><b></b><span></span></div><button type="button" data-cancel-direct-reply aria-label="Отменить ответ" title="Отменить ответ">×</button></div>':'<div id="chatReplyPreview" class="chat-reply-preview" hidden></div>'}
  <div id="${id.preview}" class="chat-photo-preview" hidden></div>
  <div class="chat-composer-row"><button type="button" class="chat-photo-button" data-composer-photo aria-label="Прикрепить фото" title="Прикрепить фото">${PHOTO_ICON}</button><input id="${id.photos}" type="file" accept="image/*" multiple hidden>
  <div class="chat-input-wrap"><textarea id="${id.input}" maxlength="1000" rows="1" placeholder="${direct?'Личное сообщение…':'Сообщение в общий чат…'}" aria-label="Текст сообщения" autocomplete="off"></textarea>${direct?'':'<div id="chatMentionSuggestions" class="chat-mention-suggestions" hidden></div>'}</div>
@@ -22,7 +22,7 @@ export function chatTime(value){const date=value?.toDate?.()||new Date(value||0)
 export function chatDay(value){const date=value?.toDate?.()||new Date(value||0);return Number.isFinite(date.getTime())&&date.getTime()>0?date.toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}):'Сегодня';}
 export function bindChatComposer(form,direct=false){
  const id=ids(direct),input=form.querySelector('textarea'),picker=form.querySelector('input[type="file"]'),preview=form.querySelector('#'+id.preview),status=form.querySelector('#'+id.status);
- let files=[],urls=[],busy=false;
+ let files=[],urls=[],busy=false,reply=null;
  const changeListeners=new Set(),changed=()=>{for(const listener of changeListeners)listener();};
  const release=()=>{urls.forEach(url=>URL.revokeObjectURL(url));urls=[];};
  const resize=()=>{input.style.height='auto';input.style.height=Math.min(112,Math.max(40,input.scrollHeight))+'px';};
@@ -37,6 +37,16 @@ export function bindChatComposer(form,direct=false){
   });
  };
  const setFiles=next=>{const error=validChatPhotos(next);if(error){setStatus(error,true);return false;}files=[...next];paint();setStatus('');changed();return true;};
+ const replyPreview=direct?form.querySelector('#directChatReplyPreview'):null;
+ const setReply=next=>{
+  if(!replyPreview)return;
+  reply=next&&typeof next.id==='string'&&next.id&&!next.id.includes('/')?{id:next.id,author:String(next.author||'Сотрудник'),excerpt:String(next.excerpt||'Фото')}:null;
+  replyPreview.hidden=!reply;
+  replyPreview.querySelector('b').textContent=reply?'Ответ на сообщение · '+reply.author:'';
+  replyPreview.querySelector('span').textContent=reply?.excerpt||'';
+  changed();
+ };
+ replyPreview?.querySelector('[data-cancel-direct-reply]').addEventListener('click',()=>{setReply(null);input.focus();});
  const add=next=>setFiles([...files,...next]);
  picker.addEventListener('change',()=>{if(!busy)add([...picker.files]);picker.value='';});
  form.querySelector('[data-composer-photo]').addEventListener('click',()=>picker.click());
@@ -44,5 +54,5 @@ export function bindChatComposer(form,direct=false){
  input.addEventListener('input',()=>{resize();changed();});
  form.querySelector('#'+id.urgent)?.addEventListener('change',changed);resize();
  const observer=new MutationObserver(()=>{if(!form.isConnected){release();changeListeners.clear();observer.disconnect();}});observer.observe(document.body,{childList:true,subtree:true});
- return {getFiles:()=>[...files],setFiles,resize,onChange(listener){changeListeners.add(listener);return ()=>changeListeners.delete(listener);},setStatus,setBusy(value){busy=value;form.querySelectorAll('button,input,textarea').forEach(node=>node.disabled=value);form.setAttribute('aria-busy',String(value));},clear(){files=[];input.value='';paint();resize();changed();},isBusy:()=>busy};
+ return {getFiles:()=>[...files],setFiles,getReply:()=>reply,setReply,resize,onChange(listener){changeListeners.add(listener);return ()=>changeListeners.delete(listener);},setStatus,setBusy(value){busy=value;form.querySelectorAll('button,input,textarea').forEach(node=>node.disabled=value);form.setAttribute('aria-busy',String(value));},clear(){files=[];input.value='';paint();resize();if(reply)setReply(null);else changed();},isBusy:()=>busy};
 }

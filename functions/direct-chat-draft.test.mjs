@@ -15,10 +15,10 @@ function memoryStore(){
  }};
 }
 function composerHarness(){
- const input={value:''},urgent={checked:false},statuses=[],listeners=new Set();let files=[];
+ const input={value:''},urgent={checked:false},statuses=[],listeners=new Set();let files=[],reply=null;
  const emit=()=>{for(const listener of listeners)listener();};
  const form={isConnected:true,querySelector:selector=>selector==='textarea'?input:urgent};
- const composer={getFiles:()=>[...files],setFiles:next=>{files=[...next];emit();return true;},onChange:listener=>{listeners.add(listener);return()=>listeners.delete(listener);},resize(){},setStatus:(...args)=>statuses.push(args),clear(){files=[];input.value='';emit();}};
+ const composer={getFiles:()=>[...files],setFiles:next=>{files=[...next];emit();return true;},getReply:()=>reply,setReply:next=>{reply=next;emit();},onChange:listener=>{listeners.add(listener);return()=>listeners.delete(listener);},resize(){},setStatus:(...args)=>statuses.push(args),clear(){files=[];reply=null;input.value='';emit();}};
  return {form,composer,input,urgent,statuses,type(text){input.value=text;emit();},toggle(value){urgent.checked=value;emit();},emit};
 }
 function bind(t,{store=memoryStore(),userId='alice',threadId='alice__bob',...options}={}){
@@ -42,6 +42,16 @@ test('a slow restore cannot overwrite typing, newly attached photos or changed u
  loading.resolve({text:'Старый текст',files:[],urgent:false,revision:'old'});await h.session.ready;
  assert.equal(h.input.value,'Новый текст');assert.deepEqual(h.composer.getFiles(),[file]);assert.equal(h.urgent.checked,true);
  await h.session.flush();assert.equal(store.values.get(h.session.key).text,'Новый текст');
+});
+
+test('a selected quote restores even before typing and cancelling it clears the empty draft',async t=>{
+ const store=memoryStore(),first=bind(t,{store});await first.session.ready;
+ const quote={id:'older',author:'Ирина',excerpt:'📷 Фото'};first.composer.setReply(quote);
+ await first.session.dispose();first.form.isConnected=false;
+ const reopened=bind(t,{store});await reopened.session.ready;
+ assert.deepEqual(reopened.composer.getReply(),quote);
+ reopened.composer.setReply(null);await reopened.session.flush();
+ assert.equal(store.values.has(reopened.session.key),false);
 });
 
 test('every composer change persists a full draft and removing all content clears it',async t=>{

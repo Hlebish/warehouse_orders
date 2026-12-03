@@ -79,3 +79,32 @@ export function groupNotifications(notices, { search = '', category = '', unread
     unreadCount: entries.filter(notice => !notice.read).length
   }));
 }
+
+// Older addressed messages were delivered with their private mirror as the target.
+export function normalizeChatNotice(notice) {
+  const groupMessageId = notice.groupMessageId || (notice.forwardedContext?.kind === 'chat' && notice.forwardedContext.messageId);
+  if (!groupMessageId) return notice;
+  return {...notice, groupMessageId, target: 'chat', category: 'chat', directChatThreadId: '', directMessageId: ''};
+}
+
+export function isChatReminder(notice) {
+  return String(notice.eventId || notice.id || '').startsWith('chat-reminder-');
+}
+
+export function notificationLink(notice, siteUrl) {
+  const url = new URL(siteUrl);
+  if (notice.groupMessageId) {
+    url.searchParams.set('chat', '1');
+    url.searchParams.set('groupMessage', notice.groupMessageId);
+  } else if (notice.directChatThreadId && notice.authorId) {
+    url.searchParams.set('directChat', notice.directChatThreadId);
+    url.searchParams.set('peer', notice.authorId);
+    if (notice.directMessageId) url.searchParams.set('directMessage', notice.directMessageId);
+  } else if (notice.target === 'chat') {
+    url.searchParams.set('chat', '1');
+  } else if (notice.orderId) {
+    url.searchParams.set('order', notice.orderId);
+    if (notice.entryId) url.searchParams.set('entry', notice.entryId);
+  }
+  return url.href;
+}

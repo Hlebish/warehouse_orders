@@ -67,10 +67,11 @@ const messaging = firebase.messaging();
 
 const shownPushEvents=new Map();
 
-function showPushNotification(data={}){
+async function showPushNotification(data={}){
   const title=String(data.title||'Заказы · Склад');
   const body=String(data.body||'Новое изменение в заказе.');
   const eventId=String(data.eventId||'');
+  if(eventId.startsWith('chat-reminder-'))return;
   const notificationTag=String(data.notificationTag||eventId||'warehouse-push').slice(0,64);
   const link=String(data.link||SITE_URL);
   const now=Date.now();
@@ -80,25 +81,37 @@ function showPushNotification(data={}){
   if(Number.isFinite(expiresAt)&&expiresAt>0){if(now>expiresAt)return;}
   else if(!Number.isFinite(createdAt)||createdAt>now+30000||now-createdAt>90000)return;
 
-  for(const [key,time] of shownPushEvents){
-    if(now-time>15000)shownPushEvents.delete(key);
+  for(const [key,expiry] of shownPushEvents){
+    if(expiry<=now)shownPushEvents.delete(key);
+  }
+  if(eventId){
+    if(shownPushEvents.has(eventId))return;
+    shownPushEvents.set(eventId,expiresAt>0?expiresAt:createdAt+90000);
+    // The worker may have restarted since the first delivery of the same event.
+    if(self.registration.getNotifications){
+      try{
+        const displayed=await self.registration.getNotifications({tag:notificationTag});
+        if(displayed.some(item=>item.data?.eventId===eventId))return;
+      }catch{}
+    }
   }
 
-  if(eventId&&shownPushEvents.has(eventId))return;
-  if(eventId)shownPushEvents.set(eventId,now);
-
-  return self.registration.showNotification(title,{
-    body,
-    icon:'./assets/notification-amp.png?v=20261112-amp',
-    badge:'./assets/notification-amp.png?v=20261112-amp',
-    tag:notificationTag,
-    renotify:data.silent!==true,
-    // Foreground pages play the bundled site sound themselves; background
-    // push notifications keep the normal Windows/browser notification sound.
-    silent:data.silent===true,
-    ...(data.silent===true?{}:{vibrate:[200,100,200]}),
-    data:{link,eventId,notificationTag}
-  });
+  try {
+    await self.registration.showNotification(title,{
+      body,
+      icon:'./assets/notification-amp.png?v=20261112-amp',
+      badge:'./assets/notification-amp.png?v=20261112-amp',
+      tag:notificationTag,
+      renotify:data.silent!==true,
+      // Foreground pages play the bundled site sound themselves.
+      silent:data.silent===true,
+      ...(data.silent===true?{}:{vibrate:[200,100,200]}),
+      data:{link,eventId,notificationTag}
+    });
+  } catch(error) {
+    shownPushEvents.delete(eventId);
+    throw error;
+  }
 }
 
 messaging.onBackgroundMessage(payload=>{

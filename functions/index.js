@@ -195,6 +195,7 @@ async function createNotificationHistory(data, eventId) {
       authorId: String(data.authorId || ''),
       directChatThreadId: String(data.directChatThreadId || ''),
       directMessageId: String(data.directMessageId || ''),
+      ...(data.groupMessageId ? { groupMessageId: data.groupMessageId } : {}),
       isUrgent: data.isUrgent === true,
       notificationTag: notificationTagFor(data, eventId, category, data.target === 'chat' ? 'chat' : 'site', recipientUserId),
       expiresAt: Number(data.expiresAt) || null,
@@ -638,8 +639,11 @@ exports.enqueueWarehousePush = onCall(async request => {
     if (category==='comments' && Array.isArray(entry.data().mentionUserIds)) excludedRecipientIds=entry.data().mentionUserIds.filter(id=>typeof id==='string').slice(0,20);
   }
 
-  // Older clients may still request a push for a persisted order event. The trigger
-  // owns these events; accepting the request without enqueueing prevents duplicates.
+  // Older clients also enqueue after writing chat and order messages. Their
+  // creation triggers now own delivery and have deterministic event IDs.
+  if (!forceAll && target === 'chat' && (category === 'chat' || (category === 'replies' && !directChatThreadId))) {
+    return { ok: true, serverManaged: true };
+  }
   if (serverManagedPush(input)) return { ok: true, serverManaged: true };
   const ref = directMessageId
     ? db.collection('pushQueue').doc(directPushEventId(directChatThreadId,directMessageId,uid,recipientUserId))
@@ -694,6 +698,22 @@ exports.getWarehousePushDiagnostic=onCall(async request=>{
  return {protocol:2,status:String(data.deliveryStatus||(data.processingAt?'processing':'pending')),done:!!data.sentAt,acceptedCount:Number(data.acceptedCount)||0,failedCount:Number(data.failedCount)||0,platformDelivery:data.platformDelivery?{web:counts(data.platformDelivery.web),android:counts(data.platformDelivery.android)}:null};
 });
 
+function forwardedMessageRefs(sourceRef, authorId, uid) {
+  const participants = [authorId, uid].sort();
+  const threadRef = db.collection('directChats').doc(participants.join('__'));
+  const digest = createHash('sha256').update(JSON.stringify([sourceRef.path, uid])).digest('hex');
+  const messageRef = threadRef.collection('messages').doc('forwarded-' + digest);
+  const eventId = directPushEventId(threadRef.id, messageRef.id, authorId, uid);
+  const noticeRef = db.collection('users').doc(uid).collection('notifications').doc(eventId);
+  return { participants, threadRef, messageRef, eventId, noticeRef };
+}
+
+function groupReaders(message) {
+  const readers = Array.isArray(message?.readBy) ? message.readBy : [];
+  const acknowledged = Array.isArray(message?.urgentAckBy) ? message.urgentAckBy : [];
+  return new Set([...readers, ...acknowledged]);
+}
+
 async function forwardAddressedMessage(snapshot,kind,orderId=''){
  if(!snapshot)return;
  const source=snapshot.data()||{},authorId=source.authorId;
@@ -709,33 +729,78 @@ async function forwardAddressedMessage(snapshot,kind,orderId=''){
  const orderNumber=String(order?.data()?.number||'').slice(0,80);
  // Do not use untrusted source IDs in document paths beyond their existing snapshot path.
  for(const recipient of recipients){
-  const uid=recipient.uid,participants=[authorId,uid].sort(),threadId=participants.join('__');
-  const threadRef=db.collection('directChats').doc(threadId);
-  const messageId='forwarded-'+createHash('sha256').update(JSON.stringify([snapshot.ref.path,uid])).digest('hex');
-  const messageRef=threadRef.collection('messages').doc(messageId);
-  const eventId=directPushEventId(threadId,messageId,authorId,uid);
-  const noticeRef=db.collection('users').doc(uid).collection('notifications').doc(eventId);
-  const queueRef=db.collection('pushQueue').doc(eventId);
+  const uid=recipient.uid;
+  const {participants,threadRef,messageRef,eventId,noticeRef}=forwardedMessageRefs(snapshot.ref,authorId,uid);
+  const group=kind==='chat';
   const forwardedContext={kind,messageId:snapshot.id,orderId,orderNumber,isReply:recipient.isReply,isMention:recipient.isMention,isUrgent:source.isUrgent===true};
   const label=(recipient.isReply?'Ответ':'Упоминание')+' · '+(kind==='order'?'Заказ № '+orderNumber:'Общий чат');
   const body=(name+': '+text).slice(0,500);
   await db.runTransaction(async tx=>{
-   const [profile,thread,existing]=await Promise.all([tx.get(db.collection('users').doc(uid)),tx.get(threadRef),tx.get(messageRef)]);
-   if(!profile.exists||profile.data()?.active!==true||existing.exists)return;
+   const [profile,thread,existing,live]=await Promise.all([
+    tx.get(db.collection('users').doc(uid)),tx.get(threadRef),tx.get(messageRef),group?tx.get(snapshot.ref):null
+   ]);
+   if(!profile.exists||profile.data()?.active!==true||existing.exists||(group&&!live.exists))return;
+   const read=group&&groupReaders(live.data()).has(uid);
    if(thread.exists&&JSON.stringify([...(thread.data()?.participants||[])].sort())!==JSON.stringify(participants))return;
    const at=Number.isFinite(sourceTime)?Timestamp.fromMillis(sourceTime):createdAt;
-   tx.create(messageRef,{text,photos:[],authorId,authorName:name,createdAt:at,readBy:[authorId],isUrgent:false,urgentAckBy:[],forwardedContext});
+   tx.create(messageRef,{text,photos:[],authorId,authorName:name,createdAt:at,readBy:read?[authorId,uid]:[authorId],isUrgent:false,urgentAckBy:[],forwardedContext});
    const previousAt=thread.data()?.lastMessageAt;
    const threadData={updatedAt:createdAt,lastMessage:(label+': '+text).slice(0,180),lastMessageAt:at,lastSenderId:authorId};
    if(!thread.exists)tx.create(threadRef,{participants,createdAt,...threadData});
    else if(!previousAt||!(previousAt instanceof Timestamp)||previousAt.toMillis()<=at.toMillis())tx.update(threadRef,threadData);
    const title=((source.isUrgent===true?'🚨 СРОЧНО · ':'')+label).slice(0,120);
-   const notice={title,message:body,body,authorId,orderId:'',target:'chat',category:'replies',isMention:recipient.isMention,isReply:recipient.isReply,isUrgent:false,directChatThreadId:threadId,directMessageId:messageId,forwardedContext,eventId,notificationTag:'event-'+eventId,createdAt,expiresAt:Date.now()+60000,read:false};
-   tx.create(noticeRef,notice);
-   tx.create(queueRef,{title,body,authorId,orderId:'',target:'chat',category:'replies',recipientUserId:uid,mentionRecipientIds:[],isMention:recipient.isMention,isReply:recipient.isReply,isUrgent:false,directChatThreadId:threadId,directMessageId:messageId,forwardedContext,createdAt:new Date().toISOString(),expiresAt:Date.now()+60000,sentAt:null});
+   const route=group
+    ? {category:'chat',groupMessageId:snapshot.id}
+    : {category:'replies',directChatThreadId:threadRef.id,directMessageId:messageRef.id,forwardedContext};
+   const notification={title,body,authorId,orderId:'',target:'chat',...route,isMention:recipient.isMention,isReply:recipient.isReply,isUrgent:group&&source.isUrgent===true,expiresAt:Date.now()+60000};
+   tx.create(noticeRef,{...notification,message:body,eventId,notificationTag:'event-'+eventId,createdAt,read});
+   if(!read)tx.create(db.collection('pushQueue').doc(eventId),{...notification,recipientUserId:uid,mentionRecipientIds:[],createdAt:new Date().toISOString(),sentAt:null});
   });
  }
 }
+// Read status is monotonic. All paths share the same ids, including cards and
+// notifications created by older clients. No update recreates missing history.
+async function syncGroupReader(sourceRef, authorId, uid, expectedCardPath = '') {
+  const { messageRef, noticeRef } = forwardedMessageRefs(sourceRef, authorId, uid);
+  if (expectedCardPath && expectedCardPath !== messageRef.path) return;
+
+  await db.runTransaction(async tx => {
+    const [source, card, notice] = await Promise.all([tx.get(sourceRef), tx.get(messageRef), tx.get(noticeRef)]);
+    const original = source.data(), mirror = card.data();
+    if (original?.authorId !== authorId || !forwardedRecipients(original).some(recipient => recipient.uid === uid)) return;
+    const matches = mirror?.authorId === authorId && mirror.forwardedContext?.kind === 'chat'
+      && mirror.forwardedContext.messageId === sourceRef.id;
+    const cardRead = matches && Array.isArray(mirror.readBy) && mirror.readBy.includes(uid);
+    if (!cardRead && !groupReaders(original).has(uid)) return;
+
+    if (!Array.isArray(original.readBy) || !original.readBy.includes(uid)) {
+      tx.update(sourceRef, { readBy: FieldValue.arrayUnion(uid) });
+    }
+    if (matches && !cardRead) tx.update(messageRef, { readBy: FieldValue.arrayUnion(uid) });
+    if (notice.exists && !notice.data().read) tx.update(noticeRef, { read: true });
+    tx.delete(db.collection('chatUnread').doc(uid + '_' + sourceRef.id));
+  });
+}
+
+exports.syncGroupChatReads = onDocumentUpdated({ document: 'chatMessages/{messageId}', retry: true }, async event => {
+  const before = groupReaders(event.data.before.data());
+  const after = event.data.after, original = after.data();
+  const readers = groupReaders(original);
+  const newlyRead = forwardedRecipients(original).filter(({ uid }) => !before.has(uid) && readers.has(uid));
+  await Promise.all(newlyRead.map(({ uid }) => syncGroupReader(after.ref, original.authorId, uid)));
+});
+
+exports.syncForwardedChatReads = onDocumentUpdated({ document: 'directChats/{threadId}/messages/{messageId}', retry: true }, async event => {
+  const after = event.data.after, card = after.data();
+  const context = card.forwardedContext;
+  if (context?.kind !== 'chat' || !context.messageId) return;
+
+  const before = new Set(event.data.before.data().readBy || []);
+  const readers = (card.readBy || []).filter(uid => uid !== card.authorId && !before.has(uid));
+  const sourceRef = db.collection('chatMessages').doc(context.messageId);
+  await Promise.all(readers.map(uid => syncGroupReader(sourceRef, card.authorId, uid, after.ref.path)));
+});
+
 // Notifications follow the saved message, not the lifetime of the sender's browser.
 async function createChatPushOnce(id,payload){
  const now=Date.now();
@@ -749,7 +814,7 @@ async function queueGroupChatPush(snapshot){
  const name=String(message.authorName||'Сотрудник').slice(0,100);
  const text=String(message.text||'').trim()||'📷 Фото';
  const id='group-'+createHash('sha256').update(snapshot.ref.path).digest('hex');
- // Addressed recipients already get a personal forwarded card and its push.
+ // Addressed employees receive one targeted notification for this group message.
  // Other employees get the general-chat notification, subject to their settings.
  const excludedRecipientIds=forwardedRecipients(message).map(recipient=>recipient.uid);
  await createChatPushOnce(id,{title:'Общий чат · '+name,body:text.slice(0,500),authorId,orderId:'',target:'chat',category:'chat',recipientUserId:'',mentionRecipientIds:[],excludedRecipientIds,groupMessageId:snapshot.id,isMention:false,isReply:false,isUrgent:false});
@@ -821,6 +886,17 @@ exports.sendWarehousePush = onDocumentCreated({ document: 'pushQueue/{eventId}',
 
   // Use the current queue document, not the original creation snapshot on retry.
   const data = claimed;
+  // Discard any five-minute reminder queued by an older deployment.
+  if (data.reminderForMessageId || event.params.eventId.startsWith('chat-reminder-')) {
+    await markDone(snapshot.ref,{deliveryStatus:'suppressed'});
+    return;
+  }
+  if (data.forwardedContext?.kind === 'chat') {
+    data.groupMessageId=data.forwardedContext.messageId;
+    data.directChatThreadId='';
+    data.directMessageId='';
+    data.category='chat';
+  }
   const acceptedDeviceHashes=new Set(Array.isArray(data.acceptedDeviceHashes)?data.acceptedDeviceHashes:[]);
   const deviceHash=item=>createHash('sha256').update(String(item.token)).digest('hex');
   const eventId = event.params.eventId;
@@ -834,7 +910,19 @@ exports.sendWarehousePush = onDocumentCreated({ document: 'pushQueue/{eventId}',
   const expiresAt = Number(data.expiresAt) || (Date.parse(String(data.createdAt || '')) + 60000);
   // Persist the inbox even if the push TTL has passed. Retrying an existing
   // history document must never reset its read state.
-  try { if (!data.forwardedContext) await createNotificationHistory(data,eventId); }
+  try {
+    if (data.groupMessageId && recipientUserId) {
+      // The targeted history row was created with the card. A reader may have
+      // opened either chat while this notification was waiting in the queue.
+      const sourceRef=db.collection('chatMessages').doc(data.groupMessageId);
+      const {messageRef,noticeRef}=forwardedMessageRefs(sourceRef,data.authorId,recipientUserId);
+      const [source,card,notice]=await Promise.all([sourceRef.get(),messageRef.get(),noticeRef.get()]);
+      if (!source.exists || groupReaders(source.data()).has(recipientUserId) || card.data()?.readBy?.includes(recipientUserId) || notice.data()?.read) {
+        await markDone(snapshot.ref,{deliveryStatus:'read',acceptedCount:acceptedDeviceHashes.size,failedCount:0});
+        return;
+      }
+    } else if (!data.forwardedContext) await createNotificationHistory(data,eventId);
+  }
   catch(error){
     await snapshot.ref.update({deliveryStatus:'retrying',processingAt:FieldValue.delete(),processingStartedAt:FieldValue.delete()});
     throw error;
@@ -860,11 +948,11 @@ exports.sendWarehousePush = onDocumentCreated({ document: 'pushQueue/{eventId}',
   const link = directChatThreadId && senderId
     ? `${siteUrl}?directChat=${encodeURIComponent(directChatThreadId)}&peer=${encodeURIComponent(senderId)}${data.directMessageId ? '&directMessage=' + encodeURIComponent(String(data.directMessageId)) : ''}`
     : (target === 'chat'
-      ? `${siteUrl}?chat=1`
+      ? `${siteUrl}?chat=1${data.groupMessageId ? '&groupMessage=' + encodeURIComponent(data.groupMessageId) : ''}`
       : (orderId ? `${siteUrl}?order=${encodeURIComponent(orderId)}${data.entryId ? '&entry=' + encodeURIComponent(String(data.entryId)) : ''}` : siteUrl));
 
   try {
-    const eligibleTokenDocs = await collectTokens(category, recipientUserId, String(data.authorId || ''), data.forceAll === true, Boolean(data.buybackItemId), Boolean(directChatThreadId), mentionRecipientIds, Array.isArray(data.excludedRecipientIds)?data.excludedRecipientIds:[]);
+    const eligibleTokenDocs = await collectTokens(category, recipientUserId, String(data.authorId || ''), data.forceAll === true, Boolean(data.buybackItemId), Boolean(directChatThreadId || (data.groupMessageId && recipientUserId)), mentionRecipientIds, Array.isArray(data.excludedRecipientIds)?data.excludedRecipientIds:[]);
     const tokenDocs=eligibleTokenDocs.filter(item=>!acceptedDeviceHashes.has(deviceHash(item)));
 
     if (!tokenDocs.length) {
@@ -909,6 +997,7 @@ exports.sendWarehousePush = onDocumentCreated({ document: 'pushQueue/{eventId}',
             category,
             directChatThreadId,
             directMessageId: String(data.directMessageId || ''),
+            groupMessageId: String(data.groupMessageId || ''),
             authorId: senderId,
             notificationTag,
             isMention: String(isMentionRecipient || data.isMention === true || data.isMention === 'true'),
@@ -1281,7 +1370,6 @@ exports.createChatUnreadReceipts = onDocumentCreated({
     .filter(uid => uid && uid !== authorId);
   if (!recipientIds.length) return;
   const createdAt = initial.createdAt instanceof Timestamp ? initial.createdAt : Timestamp.now();
-  const nextReminderAt = Timestamp.fromMillis(Date.now() + 5 * 60 * 1000);
   const preview = String(initial.text || '').trim().slice(0, 240) || '📷 Фото';
   const candidates = recipientIds.map(uid => ({ id: uid }));
   await db.runTransaction(async tx => {
@@ -1289,8 +1377,8 @@ exports.createChatUnreadReceipts = onDocumentCreated({
     // before this trigger ran, the updated readBy value prevents a stale receipt.
     const messageSnap = await tx.get(event.data.ref);
     if (!messageSnap.exists) return;
-    const currentReadBy = Array.isArray(messageSnap.data()?.readBy) ? messageSnap.data().readBy : [];
-    const pending = candidates.filter(user => !currentReadBy.includes(user.id));
+    const readers = groupReaders(messageSnap.data());
+    const pending = candidates.filter(user => !readers.has(user.id));
     const refs = pending.map(user => db.collection('chatUnread').doc(user.id + '_' + event.params.messageId));
     const existing = await Promise.all(refs.map(ref => tx.get(ref)));
     pending.forEach((user, index) => {
@@ -1302,8 +1390,6 @@ exports.createChatUnreadReceipts = onDocumentCreated({
         authorName: String(initial.authorName || 'Сотрудник').slice(0, 100),
         preview,
         createdAt,
-        nextReminderAt,
-        reminderCount: 0,
         status: 'unread',
         isReply: Boolean(initial.replyToId)
       });
@@ -1349,14 +1435,13 @@ exports.backfillLegacyChatUnreadReceipts = onSchedule({
       : (original.createdAt instanceof Date
         ? Timestamp.fromDate(original.createdAt)
         : Timestamp.now());
-    const nextReminderAt = Timestamp.fromMillis(Date.now() + 5 * 60 * 1000);
     const preview = String(original.text || original.message || original.content || '').trim().slice(0, 240) || '📷 Фото';
     await db.runTransaction(async tx => {
       const live = await tx.get(messageDoc.ref);
       if (!live.exists) return;
       const liveData = live.data() || {};
-      const readBy = Array.isArray(liveData.readBy) ? liveData.readBy : [];
-      const candidates = pendingUsers.filter(user => !readBy.includes(user.id));
+      const readers = groupReaders(liveData);
+      const candidates = pendingUsers.filter(user => !readers.has(user.id));
       const refs = candidates.map(user => db.collection('chatUnread').doc(user.id + '_' + messageDoc.id));
       const existing = await Promise.all(refs.map(ref => tx.get(ref)));
       candidates.forEach((user, index) => {
@@ -1368,8 +1453,6 @@ exports.backfillLegacyChatUnreadReceipts = onSchedule({
           authorName: String(original.authorName || original.author || 'Сотрудник').slice(0, 100),
           preview,
           createdAt: createdDate,
-          nextReminderAt,
-          reminderCount: 0,
           status: 'unread',
           isReply: Boolean(original.replyToId)
         });
@@ -1382,75 +1465,6 @@ exports.backfillLegacyChatUnreadReceipts = onSchedule({
   }, { merge: true });
   if (page.size < 25) {
     await stateRef.set({ completed: true, completedAt: FieldValue.serverTimestamp() }, { merge: true });
-  }
-});
-
-exports.repeatUnreadChatNotifications = onSchedule({
-  schedule: 'every 1 minutes',
-  timeZone: 'Europe/Kyiv',
-  retryCount: 2
-}, async () => {
-  const due = await db.collection('chatUnread')
-    .where('nextReminderAt', '<=', Timestamp.now())
-    .limit(300)
-    .get();
-  for (const receipt of due.docs) {
-    const data = receipt.data() || {};
-    // Legacy receipts were previously created for every active employee.
-    // Stop reminders unless this message explicitly addresses this recipient.
-    if (data.messageId && data.recipientUserId) {
-      const messageSnap = await db.collection('chatMessages').doc(String(data.messageId)).get();
-      const recipients = messageSnap.exists && Array.isArray(messageSnap.data()?.notificationRecipientIds)
-        ? messageSnap.data().notificationRecipientIds.map(String) : [];
-      if (!recipients.includes(String(data.recipientUserId))) {
-        await receipt.ref.update({ status: 'ignored', nextReminderAt: null });
-        continue;
-      }
-    } else {
-      await receipt.ref.update({ status: 'ignored', nextReminderAt: null });
-      continue;
-    }
-    const nextCount = (Number(data.reminderCount) || 0) + 1;
-    const claimed = await db.runTransaction(async tx => {
-      const fresh = await tx.get(receipt.ref);
-      if (!fresh.exists) return false;
-      const current = fresh.data() || {};
-      const dueAt = current.nextReminderAt instanceof Timestamp
-        ? current.nextReminderAt.toMillis()
-        : 0;
-      if (current.status !== 'unread' || dueAt > Date.now()) return false;
-      tx.update(receipt.ref, {
-        reminderCount: nextCount,
-        lastReminderAt: FieldValue.serverTimestamp(),
-        nextReminderAt: Timestamp.fromMillis(Date.now() + 5 * 60 * 1000)
-      });
-      return true;
-    });
-    if (!claimed) continue;
-    const eventId = 'chat-reminder-' + receipt.id + '-' + nextCount;
-    const queueRef = db.collection('pushQueue').doc(eventId);
-    try {
-      await queueRef.create({
-        title: String(data.authorName || 'Новое сообщение'),
-        body: String(data.preview || 'В общем чате есть непрочитанное сообщение.'),
-        authorId: String(data.authorId || ''),
-        orderId: '',
-        target: 'chat',
-        category: 'chat',
-        recipientUserId: String(data.recipientUserId || ''),
-        isMention: false,
-        isReply: data.isReply === true,
-        forceAll: false,
-        orderVersion: '',
-        createdAt: new Date().toISOString(),
-        expiresAt: Date.now() + 60000,
-        sentAt: null,
-        reminderForMessageId: String(data.messageId || '')
-      });
-    } catch (error) {
-      if (error.code !== 6 && error.code !== 'already-exists') throw error;
-      logger.info('Chat reminder queue event already exists', { eventId });
-    }
   }
 });
 

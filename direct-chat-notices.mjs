@@ -5,7 +5,7 @@ const messageKey=(threadId,messageId)=>JSON.stringify([threadId,messageId]);
 // notification history can arrive after the message and its read receipt.
 export function createDirectChatNoticeSync({viewerId,isCurrentAccount,markRead,onError=()=>{}}){
  let notices=[],disposed=false;
- const proofs=new Map(),pending=new Set(),confirmed=new Set(),failed=new Set();
+ const proofs=new Map(),groupAuthors=new Map(),pending=new Set(),confirmed=new Set(),failed=new Set();
  const current=()=>!disposed&&isCurrentAccount();
  function proofFor(threadId,message){
   if(!threadId||!message?.id||!message.authorId||message.authorId===viewerId)return null;
@@ -17,7 +17,10 @@ export function createDirectChatNoticeSync({viewerId,isCurrentAccount,markRead,o
   return proof;
  }
  function eligible(notice){
-  if(!notice?.id||notice.read||!notice.directChatThreadId||!notice.directMessageId||!notice.authorId||notice.authorId===viewerId)return false;
+  if(!notice?.id||notice.read||!notice.authorId||notice.authorId===viewerId)return false;
+  const groupId=notice.groupMessageId||(notice.forwardedContext?.kind==='chat'&&notice.forwardedContext.messageId);
+  if(groupId)return groupAuthors.get(groupId)===notice.authorId;
+  if(!notice.directChatThreadId||!notice.directMessageId)return false;
   const proof=proofs.get(messageKey(notice.directChatThreadId,notice.directMessageId));
   return !!proof&&proof.authorId===notice.authorId&&(urgent(notice)?proof.urgent:proof.read);
  }
@@ -53,6 +56,13 @@ export function createDirectChatNoticeSync({viewerId,isCurrentAccount,markRead,o
    const proof=proofFor(threadId,message);if(proof)proof.read=true;
    flush();
   },
+  hasGroupRead(messageId,authorId){
+   return !!messageId&&!!authorId&&current()&&groupAuthors.get(messageId)===authorId;
+  },
+  confirmGroupRead(messageId,authorId){
+   if(!current()||!messageId||!authorId||authorId===viewerId)return;
+   groupAuthors.set(messageId,authorId);flush();
+  },
   confirmUrgentRead(threadId,messageId){
    if(!current())return;
    const proof=proofs.get(messageKey(threadId,messageId));
@@ -61,6 +71,6 @@ export function createDirectChatNoticeSync({viewerId,isCurrentAccount,markRead,o
   },
   updateNotices(nextNotices=[]){if(!current())return;notices=nextNotices;flush();},
   retry(){if(!current())return;failed.clear();flush();},
-  dispose(){disposed=true;notices=[];proofs.clear();pending.clear();confirmed.clear();failed.clear();}
+  dispose(){disposed=true;notices=[];proofs.clear();groupAuthors.clear();pending.clear();confirmed.clear();failed.clear();}
  };
 }

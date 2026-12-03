@@ -97,3 +97,43 @@ test('concurrent employee return transactions preserve both records and their hi
     await env.cleanup();
   }
 });
+
+test('a manager can complete assembly only while recording a pending defect decision', async () => {
+  const env = await initializeTestEnvironment({ projectId: 'demo-warehouse-defect-assembly', firestore: { rules: readFileSync(join(__dirname, '../firestore.rules'), 'utf8') } });
+  const at = '2026-12-03T12:00:00Z';
+  try {
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'users', 'manager'), { role: 'manager', active: true, admin: false });
+      for (const id of ['pending', 'resolved', 'created']) {
+        await setDoc(doc(db, 'orders', id), {
+          status: id === 'created' ? 'Создан' : 'Дефект', deliveryType: 'city',
+          articles: [{ article: 'A', quantity: 1 }], assemblyInProgress: true
+        });
+        await setDoc(doc(db, 'orders', id, 'entries', 'defect'), {
+          kind: 'defect', article: 'A', ...(id === 'resolved' ? { decision: 'Подтверждён' } : {})
+        });
+      }
+    });
+    const db = env.authenticatedContext('manager').firestore();
+    const patch = {
+      status: 'Собран', assembledAt: at, assemblyInProgress: false, defectResolutionEntryId: 'defect',
+      updatedAt: at, updatedBy: 'manager', updatedByName: 'Менеджер'
+    };
+    const resolve = (id, decision = 'Подтверждён') => {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'orders', id), patch);
+      batch.update(doc(db, 'orders', id, 'entries', 'defect'), { decision, decisionText: 'Проверено', decidedAt: at });
+      return batch.commit();
+    };
+    const order = doc(db, 'orders', 'pending');
+    await assertFails(updateDoc(order, patch));
+    await assertFails(resolve('resolved'));
+    await assertFails(resolve('created'));
+    await assertFails(resolve('pending', 'Отменён'));
+    await assertSucceeds(resolve('pending'));
+    assert.equal((await getDoc(order)).data().status, 'Собран');
+  } finally {
+    await env.cleanup();
+  }
+});

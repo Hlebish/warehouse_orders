@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {orderEditSnapshot,assertOrderUnchanged} from '../editing-state.mjs';
+import {areOrderArticlesReady} from '../order-workflow.mjs';
 
 const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const between=(start,end)=>{
@@ -23,6 +24,7 @@ function harness(order=base(),options={}){
   let sequence=0,tick=0;
   for(const entry of order.entries||[])store.set(`orders/${order.id}/entries/${entry.id}`,clone(entry));
   const context={
+    areOrderArticlesReady,
     state:{role:'warehouse',orders:[clone(order)]},selectedId:order.id,
     signedInUser:{uid:'warehouse-worker'},canManageUsers:false,profileName:'Анна',roles:{warehouse:'Кладовщик'},
     db:{},auth:{currentUser:{uid:'warehouse-worker'}},serverCache:new Map(),pendingOrderData:new Map(),
@@ -112,6 +114,16 @@ test('uncollecting and assembling again retain both milestone cycles',async()=>{
   assert.equal(h.entries().filter(event=>/^Заказ собран\./.test(event.text)).length,2);
   assert.equal(h.entries().filter(event=>/^Заказ возвращён в сборку\./.test(event.text)).length,1);
   assert.equal(h.entries()[0].authorId,'previous-worker');
+});
+
+test('the remaining position completes assembly after a defect was approved',async()=>{
+  const order=base();
+  order.articles[0].collected=false;
+  order.entries=[{id:'defect',kind:'defect',articleIndex:0,decision:'Подтверждён'}];
+  const h=harness(order);
+  await h.context.toggleArticleCollected(1);
+  assert.equal(h.remote().status,'Собран');
+  assert.equal(h.remote().articles[0].collected,false);
 });
 
 test('denied history write rolls back collection and leaves local state untouched',async()=>{

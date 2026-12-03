@@ -26,7 +26,7 @@ import { createInspectionItems } from './inspection-items.mjs?v=2026.11.20.06';
 import { createDirectChatReceipts, observeVisibleChatMessages } from './direct-chat-receipts.mjs?v=2026.12.03.direct-chat';
 import { createDirectChatNoticeSync } from './direct-chat-notices.mjs?v=2026.12.03.01';
 import { createPhotoSharing, decoratePhotoSharing, decorateDefectPhotoActions, deliverSharedPhoto, photoDataUrl } from './photo-sharing.mjs?v=2026.11.19.04';
-import { canTransitionOrderStatus, statusAfterDefectDecision } from './order-workflow.mjs?v=2026.11.12.03';
+import { areOrderArticlesReady, canTransitionOrderStatus, statusAfterDefectDecision } from './order-workflow.mjs?v=2026.12.03.defect-assembly';
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_KEYS, normalizeNotificationSettings, groupNotifications, NOTIFICATION_SECTIONS, normalizeChatNotice, isChatReminder, notificationLink } from './notification-settings.mjs?v=2026.12.03.mentions';
 import { searchClients, searchProducts, findClientCandidates, clientPhone, clientAddress, clientComment } from './client-directory.mjs?v=2026.11.12.07';
 import { shipmentOrderDateKey as getShipmentOrderDateKey, shipmentItemsForDate as buildShipmentItemsForDate } from './warehouse-operations.mjs';
@@ -2857,8 +2857,7 @@ async function toggleArticleCollected(index){
       const articles=normalizeArticles(current.articles||[]);
       if((articles[index].collected===true)===nextCollected)return null;
       articles[index].collected=nextCollected;
-      const active=articles.filter((article,i)=>!isArticleRemovedByDefect(o,i,article));
-      const allCollected=active.length>0&&active.every(article=>article.collected===true);
+      const allCollected=areOrderArticlesReady(articles,o.entries);
       const now=isoNow();
       const patch={articles,updatedAt:now,updatedBy:actorId,updatedByName:actorName};
       const entries=[{id:collectionEntryId,kind:'system',article:articles[index].article,articleIndex:index,text:`Артикул ${articles[index].article}: ${nextCollected?'собран':'снята отметка сборки'}.`,authorId:actorId,author:actorName,createdAt:now,photos:[]}];
@@ -3354,11 +3353,12 @@ async function persistDefectDecision(o,e,snapshot){
  if(!signedInUser||!o?.id||!e?.id){restoreDefectDecision(o,e,snapshot);toast('Не удалось сохранить решение: заказ или сотрудник не определён.');return false;}
  const action=e.decision==='Подтверждён'?'defect-confirm:'+e.id:e.decision==='Удалена из заказа'?'confirm-defect-remove':'confirm-defect-cancel';
  const feedback=startModalSave(action);if(!feedback){restoreDefectDecision(o,e,snapshot);return false;}
- const updatedAt=isoNow(),updatedByName=profileName||roles[state.role]||'Сотрудник';
+ const updatedAt=e.decidedAt,updatedByName=profileName||roles[state.role]||'Сотрудник';
  pendingWrites.add(o.id);
  pendingOrderData.set(o.id,{...o});
  try{
   const patch={status:o.status,updatedAt,updatedBy:signedInUser.uid,updatedByName};
+  if(o.status==='Собран')Object.assign(patch,{assembledAt:updatedAt,assemblyInProgress:false,defectResolutionEntryId:e.id});
   await runTransaction(db,async transaction=>{
    const ref=doc(db,'orders',o.id),entryRef=doc(db,'orders',o.id,'entries',e.id);
    const current=await transaction.get(ref),currentEntry=await transaction.get(entryRef);

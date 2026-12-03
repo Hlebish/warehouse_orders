@@ -27,15 +27,21 @@ export function canTransitionOrderStatus({ role, isAdmin = false, currentStatus,
   return false;
 }
 
-// A manager's defect decision also approves that position for shipment.
+// A confirmed defect satisfies the assembly check for that position.
+export function areOrderArticlesReady(articles, entries = []) {
+  const defects = entries.filter(entry => entry.kind === 'defect');
+  const matching = (entry, line, index) => Number.isInteger(entry.articleIndex)
+    ? entry.articleIndex === index : entry.article === line.article;
+  const active = articles.map((line, index) => ({ line, index }))
+    .filter(({ line, index }) => !defects.some(entry => entry.decision === 'Удалена из заказа' && matching(entry, line, index)));
+  return active.length > 0 && active.every(({ line, index }) => line.collected === true
+    || defects.some(entry => entry.decision === 'Подтверждён' && matching(entry, line, index)));
+}
+
 export function statusAfterDefectDecision(order) {
   const defects = (order.entries || []).filter(entry => entry.kind === 'defect');
   if (defects.some(entry => !entry.decision)) return 'Дефект';
-  const matching = (entry, line, index) => Number.isInteger(entry.articleIndex)
-    ? entry.articleIndex === index : entry.article === line.article;
-  const active = (order.articles || []).map((line, index) => ({ line, index }))
-    .filter(({ line, index }) => !defects.some(entry => entry.decision === 'Удалена из заказа' && matching(entry, line, index)));
-  const ready = active.length > 0 && active.every(({ line, index }) => line.collected === true
-    || defects.some(entry => entry.decision === 'Подтверждён' && matching(entry, line, index)));
-  return ready ? 'Одобрен на отгрузку клиенту' : 'Создан';
+  if (!areOrderArticlesReady(order.articles || [], defects)) return 'Создан';
+  return defects.some(entry => entry.decision === 'Подтверждён')
+    ? 'Собран' : 'Одобрен на отгрузку клиенту';
 }

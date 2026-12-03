@@ -181,23 +181,25 @@ test('urgent requests and mentions stay separate from ordinary messages', () => 
   assert.equal(groups.find(g => g.latest.id === 'mention').section, 'attention');
 });
 
-test('confirmed defect approves shipment when other positions are collected', () => {
+test('confirmed defect completes assembly when other positions are collected', () => {
   const order={articles:[{article:'A',collected:true},{article:'B',collected:false}],entries:[{kind:'defect',articleIndex:1,decision:'Подтверждён'}]};
-  assert.equal(statusAfterDefectDecision(order),'Одобрен на отгрузку клиенту');
+  assert.equal(statusAfterDefectDecision(order),'Собран');
   order.entries[0].decision='Удалена из заказа';
   assert.equal(statusAfterDefectDecision(order),'Одобрен на отгрузку клиенту');
   order.articles[0].collected=false;
   assert.equal(statusAfterDefectDecision(order),'Создан');
 });
 
-test('each defect needs its own decision before shipment approval', () => {
+test('assembly requires a decision on every defect', () => {
   const order={articles:[{article:'A',collected:false},{article:'B',collected:false}],entries:[
     {kind:'defect',articleIndex:0,decision:'Подтверждён'},
     {kind:'defect',articleIndex:1}
   ]};
   assert.equal(statusAfterDefectDecision(order),'Дефект');
   order.entries[1].decision='Подтверждён';
-  assert.equal(statusAfterDefectDecision(order),'Одобрен на отгрузку клиенту');
+  assert.equal(statusAfterDefectDecision(order),'Собран');
+  order.entries[1].decision='Удалена из заказа';
+  assert.equal(statusAfterDefectDecision(order),'Собран');
   order.entries.forEach(entry=>entry.decision='Удалена из заказа');
   assert.equal(statusAfterDefectDecision(order),'Создан');
 });
@@ -206,7 +208,7 @@ test('defect decisions apply to one position even if article codes repeat', () =
   const order={articles:[{article:'A',collected:false},{article:'A',collected:false}],entries:[{kind:'defect',articleIndex:0,decision:'Подтверждён'}]};
   assert.equal(statusAfterDefectDecision(order),'Создан');
   order.articles[1].collected=true;
-  assert.equal(statusAfterDefectDecision(order),'Одобрен на отгрузку клиенту');
+  assert.equal(statusAfterDefectDecision(order),'Собран');
 });
 
 test('hidden clients do not reappear in autocomplete', () => {

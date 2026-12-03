@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {orderEditSnapshot,assertOrderUnchanged} from '../editing-state.mjs';
-import { canTransitionOrderStatus, statusAfterDefectDecision } from '../order-workflow.mjs';
+import { areOrderArticlesReady, canTransitionOrderStatus, statusAfterDefectDecision } from '../order-workflow.mjs';
 import { deliveryAddressLimit, isOrderPaymentType, mainCommentLimit, orderPaymentLabel, storedOrderDeliveryDetails } from '../order-delivery.mjs';
 import {mapLimited} from '../client-reliability.mjs';
 const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
@@ -20,7 +20,7 @@ function harness(order,overrides={}){
    render(){},saveOrdersCache(){},openOrder(){},notify:(...args)=>events.push(['notify',...args]),
    toast:message=>events.push(['toast',message]),queuePush:async(...args)=>events.push(['push',...args]),
    writeAudit:async(...args)=>events.push(['audit',...args]),$:()=>null,
-   entryToCloud:entry=>({...entry}),canTransitionOrderStatus,statusAfterDefectDecision,orderEditSnapshot,assertOrderUnchanged,mapLimited,
+   entryToCloud:entry=>({...entry}),areOrderArticlesReady,canTransitionOrderStatus,statusAfterDefectDecision,orderEditSnapshot,assertOrderUnchanged,mapLimited,
    filesForInput:input=>[...(input?.files||[])],activeOrderFormDraft:null,persistOrderFormDraft(){},clearOrderFormDraft(){},activeEntryDraft:null,persistOpenEntryDraft(){},clearSubmittedDraft:async()=>{},startModalSave:()=>({success(){},fail(){},finish(){},isCurrent:()=>false}),
    ...overrides
  };
@@ -139,17 +139,23 @@ test('a failed history deletion preserves the entry and does not write audit suc
  assert.equal(events.some(event=>event[0]==='audit'),false);
 });
 
-test('manager confirmation and removal use readiness rather than blindly resetting Created',async()=>{
+test('a ready order becomes assembled after confirmation and keeps the existing removal flow',async()=>{
  for(const decision of ['Подтверждён','Удалена из заказа']){
    const order=base();order.status='Дефект';order.entries=[{id:'defect',kind:'defect',article:'B',articleIndex:1}];
-   const {context}=harness(order);context.state.role='manager';context.isManagerRole=()=>true;
+   const {context,data}=harness(order);context.state.role='manager';context.isManagerRole=()=>true;
    context.$=()=>({value:''});context.pendingDefectId='defect';
+   vm.runInContext(between('function applyCommittedOrder(', 'let modalHistoryEntry='),context);
    vm.runInContext(between('const defectDecisionFields=', 'function deleteOrder(){'),context);
-   context.persistDefectDecision=async()=>true;
    if(decision==='Подтверждён')await context.decideDefect('defect',decision);
    else await context.confirmDefectRemove();
-   assert.equal(context.state.orders[0].status,'Одобрен на отгрузку клиенту');
-   assert.equal(context.state.orders[0].entries[0].decision,decision);
+   assert.equal(data.status,decision==='Подтверждён'?'Собран':'Одобрен на отгрузку клиенту');
+   assert.equal(data.decision,decision);
+   assert.equal(context.state.orders[0].status,data.status);
+   if(decision==='Подтверждён'){
+     assert.equal(data.assembledAt,data.decidedAt);
+     assert.equal(data.assemblyInProgress,false);
+     assert.equal(data.defectResolutionEntryId,'defect');
+   }
  }
 });
 

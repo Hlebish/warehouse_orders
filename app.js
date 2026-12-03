@@ -22,11 +22,11 @@ import { buildOrderHistory, getOrderCreator, getLatestOrderEvent } from './order
 import { buildStaffConversations } from './staff-conversations.mjs?v=2026.11.16.05';
 import { createForegroundSync } from './foreground-sync.mjs?v=2026.11.18.01';
 import { createInspectionItems } from './inspection-items.mjs?v=2026.11.20.06';
-import { createDirectChatReceipts } from './direct-chat-receipts.mjs?v=2026.11.16.02';
-import { createDirectChatNoticeSync } from './direct-chat-notices.mjs?v=2026.11.16.02';
+import { createDirectChatReceipts, observeVisibleChatMessages } from './direct-chat-receipts.mjs?v=2026.12.03.01';
+import { createDirectChatNoticeSync } from './direct-chat-notices.mjs?v=2026.12.03.01';
 import { createPhotoSharing, decoratePhotoSharing, decorateDefectPhotoActions, deliverSharedPhoto, photoDataUrl } from './photo-sharing.mjs?v=2026.11.19.04';
 import { canTransitionOrderStatus, statusAfterDefectDecision } from './order-workflow.mjs?v=2026.11.12.03';
-import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_KEYS, normalizeNotificationSettings, groupNotifications, NOTIFICATION_SECTIONS } from './notification-settings.mjs?v=2026.11.12.02';
+import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_KEYS, normalizeNotificationSettings, groupNotifications, NOTIFICATION_SECTIONS, normalizeChatNotice, isChatReminder, notificationLink } from './notification-settings.mjs?v=2026.12.03.mentions';
 import { searchClients, searchProducts, findClientCandidates, clientPhone, clientAddress, clientComment } from './client-directory.mjs?v=2026.11.12.07';
 import { shipmentOrderDateKey as getShipmentOrderDateKey, shipmentItemsForDate as buildShipmentItemsForDate } from './warehouse-operations.mjs';
 document.documentElement.classList.toggle('warehouse-desktop-app',window.warehouseDesktop?.isDesktopApp===true);
@@ -94,16 +94,18 @@ const fmtDate=d=>{const date=asDate(d);return date?dateFormatter.format(date):'�
 const fmtDateTime=d=>{const date=asDate(d);return date?dateTimeFormatter.format(date):'—'};
 let state={orders:[],notices:[],role:'warehouse',seen:{},extraPhoneNotifications:false,notificationSettings:normalizeNotificationSettings()};
 let profileAvatarUrl='',selectedAvatarFile=null,avatarPreviewUrl='',staffDirectoryUnsubscribe=null;
-let activeFilter='all', selectedId=null, pendingDefectId=null, pendingNotificationOrderId='', pendingNotificationChat=false, pendingDirectChatThreadId='', pendingDirectChatPeerId='', pendingDirectMessageId='', chatReplyTo=null, chatUnread=false, chatUnreadReceiptCount=0, chatLegacyUnread=false, chatFilterText='', chatFilterMode='all', currentOrdersPage=1;
-let pendingNotificationLoadId='';
+let activeFilter='all', selectedId=null, pendingDefectId=null, pendingNotificationOrderId='', pendingNotificationChat=false, pendingGroupMessageId='', pendingDirectChatThreadId='', pendingDirectChatPeerId='', pendingDirectMessageId='', chatReplyTo=null, chatUnread=false, chatUnreadReceiptCount=0, chatLegacyUnread=false, chatFilterText='', chatFilterMode='all', currentOrdersPage=1;
+let pendingNotificationLoadId='',skipRestoredModal=false;
 const pendingOrderCreateDrafts=new Map();
 const ordersPageSize=50;
 const notificationParams=new URLSearchParams(location.search);
 pendingNotificationOrderId=notificationParams.get('order')||'';
 pendingNotificationChat=notificationParams.get('chat')==='1';
+pendingGroupMessageId=notificationParams.get('groupMessage')||'';
 pendingDirectChatThreadId=notificationParams.get('directChat')||'';
 pendingDirectChatPeerId=notificationParams.get('peer')||'';
 pendingDirectMessageId=notificationParams.get('directMessage')||'';
+skipRestoredModal=!!(pendingNotificationChat||pendingDirectChatThreadId||pendingNotificationOrderId);
 const $=id=>document.getElementById(id), modal=$('modalBackdrop');
 const generatorScreen=createGeneratorScreen({
  db,doc,collection,query,orderBy,onSnapshot,
@@ -230,6 +232,7 @@ function restoreUiState(){
     render();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       window.scrollTo(Number(saved.scrollX)||0,Number(saved.scrollY)||0);
+      if(skipRestoredModal)return;
       if(saved.modalType==='order'&&saved.orderId){
         openOrder(saved.orderId);
       }else if(saved.modalType==='chat'){
@@ -299,31 +302,17 @@ function watchNotifications(){
   const q=query(collection(db,'users',signedInUser.uid,'notifications'),orderBy('createdAt','desc'),limit(100));
   const unsubscribeNotices=onSnapshot(q,snap=>{
     const next=snap.docs.map(d=>({id:d.id,...d.data(),at:d.data().createdAt||d.data().at||isoNow()}))
-      .filter(n=>!n.authorId||String(n.authorId)!==String(signedInUser.uid));
+      .filter(n=>!isChatReminder(n)&&(!n.authorId||String(n.authorId)!==String(signedInUser.uid))).map(normalizeChatNotice);
     if(!initialSnapshot){
       const freshNotices=next.filter(n=>!knownNoticeIds.has(n.id)&&!n.read&&isFreshLiveNotice(n));
       const attentionNotices=freshNotices.filter(shouldShowAttentionToast);
       freshNotices.filter(n=>!isInboxNotice(n)).forEach(showInAppNoticePopup);
       if(attentionNotices.length===1)showAttentionToast(attentionNotices[0]);
       else if(attentionNotices.length>1)showAttentionToastBatch(attentionNotices);
-      if(window.warehouseDesktop?.isDesktopApp){
-        freshNotices.forEach(n=>{
-          if(shouldPlayPushSound(n))playNotificationSound();
-          const target=n.target==='chat'?'chat':'site';
-          const link=n.directChatThreadId&&n.authorId
-            ?'https://hlebish.github.io/warehouse_orders/?directChat='+encodeURIComponent(String(n.directChatThreadId))+'&peer='+encodeURIComponent(String(n.authorId))+(n.directMessageId?'&directMessage='+encodeURIComponent(String(n.directMessageId)):'')
-            :target==='chat'
-            ? 'https://hlebish.github.io/warehouse_orders/?chat=1'
-            : (n.orderId?'https://hlebish.github.io/warehouse_orders/?order='+encodeURIComponent(String(n.orderId))+(n.entryId?'&entry='+encodeURIComponent(String(n.entryId)):''):'https://hlebish.github.io/warehouse_orders/');
-          showForegroundPushNotification({
-            title:String(n.title||'Заказы · Склад'),
-            body:String(n.message||n.body||'Новое изменение.'),
-            link,
-            eventId:String(n.eventId||n.id||''),
-            notificationTag:String(n.notificationTag||''),
-            expiresAt:String(n.expiresAt||'')
-          });
-        });
+      for(const n of freshNotices){
+        if(window.warehouseDesktop?.isDesktopApp||usesGroupMentionPopup(n)){
+          void presentForegroundNotification({...n,body:n.message||n.body,link:notificationLink(n,'https://hlebish.github.io/warehouse_orders/')});
+        }
       }
     }
     initialSnapshot=false;
@@ -375,11 +364,14 @@ function playNotificationSound(){
   return false;
 }
 const activeInAppPopups=new Set();
+function usesGroupMentionPopup(notice){
+ return !!notice.groupMessageId&&shouldShowAttentionToast(notice)&&!window.warehouseDesktop?.isDesktopApp&&!window.AndroidWarehouse&&
+   (!('Notification' in window)||Notification.permission!=='granted');
+}
 function showInAppNoticePopup(n){
  if(!n)return;
  const isDirectChat=!!n.directChatThreadId;
- if(!isDirectChat&&!window.matchMedia?.('(min-width: 900px)').matches)return;
- if(isInboxNotice(n)&&!isDirectChat)return;
+ if(!isDirectChat&&!usesGroupMentionPopup(n)&&(isInboxNotice(n)||!window.matchMedia?.('(min-width: 900px)').matches))return;
  const key=String(n.eventId||n.id||'');if(!key||activeInAppPopups.has(key))return;
  activeInAppPopups.add(key);
  const stack=$('toastStack');if(!stack)return;
@@ -410,6 +402,12 @@ function showAttentionToastBatch(items){
  items.filter(n=>n?.directChatThreadId&&!flagOn(n,'isUrgent')).forEach(showInAppNoticePopup);
  renderStaffPanel();
 }
+function openPendingGroupChat(){
+ if(!signedInUser||!pendingNotificationChat)return;
+ const id=pendingGroupMessageId;
+ pendingNotificationChat=false;pendingGroupMessageId='';
+ openChat(id);
+}
 async function openPendingDirectChat(){
  const threadId=String(pendingDirectChatThreadId||''),peerId=String(pendingDirectChatPeerId||''),messageId=String(pendingDirectMessageId||'');
  if(!threadId||!peerId||!signedInUser)return;
@@ -419,6 +417,16 @@ async function openPendingDirectChat(){
 async function openDirectChatByIds(threadId,peerId,messageId=''){
  const requestedThreadId=String(threadId||''),id=String(peerId||'');
  if(!requestedThreadId||!id||!signedInUser)return;
+ // Already delivered links can still point at the private copy of a group message.
+ if(String(messageId).startsWith('forwarded-')){
+  const viewer=signedInUser.uid;
+  try{
+   const copy=await getDoc(doc(db,'directChats',requestedThreadId,'messages',messageId));
+   if(signedInUser?.uid!==viewer)return;
+   const context=copy.data()?.forwardedContext;
+   if(context?.kind==='chat'&&context.messageId){openChat(context.messageId);return;}
+  }catch(error){console.warn('Не удалось проверить исходное сообщение',error);}
+ }
  const peer=await resolveDirectChatPeer(id);
  if(!peer){toast('Не удалось найти отправителя личного сообщения. Обновите список сотрудников и откройте уведомление ещё раз.');return;}
  await openDirectChat(peer,requestedThreadId,String(messageId||''));
@@ -438,6 +446,7 @@ async function resolveDirectChatPeer(peerId){
  }catch(error){console.warn('Не удалось обновить каталог для личного уведомления',error);return null;}
 }
 async function openMentionNotice(n){
+ if(n?.groupMessageId){openChat(n.groupMessageId);return;}
  if(n?.orderId){openOrderAtEntry(String(n.orderId),n.entryId||'');return;}
  if(n?.directChatThreadId&&n?.authorId){
   closeModal();
@@ -551,7 +560,7 @@ function paintChatBadge(){const button=$('chatSidebarButton');if(!button)return;
 async function markChatMessagesRead(messages=[]){
   if(!signedInUser)return;
   const viewerId=signedInUser.uid;
-  const incoming=messages.filter(m=>m.authorId!==viewerId&&m.isUrgent!==true&&!(Array.isArray(m.readBy)&&m.readBy.includes(viewerId)));
+  const incoming=messages.filter(m=>m.authorId!==viewerId&&!isAddressedGroupMessage(m,viewerId)&&m.isUrgent!==true&&!(Array.isArray(m.readBy)&&m.readBy.includes(viewerId)));
   if(!incoming.length)return;
   try{
     const batch=writeBatch(db);
@@ -993,7 +1002,39 @@ async function showForegroundPushNotification(data={},silent=false){
     console.warn('Не удалось показать системное push-уведомление',err);
   }
 }
-const recentPushEvents=new Map();
+const foregroundEvents=new Map();
+async function claimForegroundEvent(n){
+  const now=Date.now();
+  const eventId=String(n.eventId||n.id||'');
+  const key=JSON.stringify([signedInUser?.uid||'',eventId||[n.target,n.category,n.orderId,n.title,n.body]]);
+  const until=eventId?(Number(n.expiresAt)||now+90000):now+10000;
+  for(const [id,expiry] of foregroundEvents)if(expiry<=now)foregroundEvents.delete(id);
+  if(foregroundEvents.has(key))return false;
+  foregroundEvents.set(key,until);
+  // FCM can deliver to several tabs, and the desktop app also listens to the inbox.
+  const storageKey='warehouse_push_shown_'+(signedInUser?.uid||'');
+  const claim=()=>{
+    try{
+      const recent=JSON.parse(localStorage.getItem(storageKey)||'[]').filter(([,expiry])=>expiry>now);
+      if(recent.some(([id])=>id===key))return false;
+      recent.push([key,until]);
+      localStorage.setItem(storageKey,JSON.stringify(recent));
+    }catch{}
+    return true;
+  };
+  if(navigator.locks){try{return await navigator.locks.request(storageKey,claim);}catch{}}
+  return claim();
+}
+async function presentForegroundNotification(n){
+  if(n.groupMessageId&&directChatNoticeSync?.hasGroupRead(n.groupMessageId,n.authorId))return;
+  const viewer=signedInUser?.uid;
+  const popup=usesGroupMentionPopup(n);
+  if(popup&&document.visibilityState!=='visible')return;
+  if(!await claimForegroundEvent(n)||signedInUser?.uid!==viewer)return;
+  const silent=!shouldPlayPushSound(n)||playNotificationSound();
+  if(popup)showInAppNoticePopup(n);
+  else if(!window.AndroidWarehouse)await showForegroundPushNotification(n,silent);
+}
 const recentPushSounds=new Map();
 function shouldPlayPushSound(n,now=Date.now()){
   for(const[key,time]of recentPushSounds){if(now-time>60000)recentPushSounds.delete(key)}
@@ -1003,8 +1044,19 @@ function shouldPlayPushSound(n,now=Date.now()){
   recentPushSounds.set(key,now);
   return true;
 }
-onMessage(messaging,payload=>{
-  const n=payload.data||payload.notification||{};
+onMessage(messaging,async payload=>{
+  let n=payload.data||payload.notification||{};
+  if(isChatReminder(n))return;
+  const viewer=signedInUser?.uid;
+  let historyNotice=state.notices.find(item=>item.id===n.eventId);
+  if(!historyNotice&&viewer&&n.eventId&&n.directChatThreadId&&String(n.directMessageId||'').startsWith('forwarded-')){
+    try{historyNotice=(await getDoc(doc(db,'users',viewer,'notifications',n.eventId))).data();}
+    catch(error){console.warn('Не удалось проверить источник уведомления',error);}
+    if(signedInUser?.uid!==viewer)return;
+  }
+  if(historyNotice?.read)return;
+  n=normalizeChatNotice({...n,groupMessageId:n.groupMessageId||historyNotice?.groupMessageId,forwardedContext:historyNotice?.forwardedContext});
+  if(n.groupMessageId)n.link=notificationLink(n,'https://hlebish.github.io/warehouse_orders/');
   if(n.authorId&&String(n.authorId)===String(signedInUser?.uid||''))return;
   const orderId=String(n.orderId||'');
   const target=String(n.target||'site');
@@ -1018,16 +1070,7 @@ onMessage(messaging,payload=>{
     const eventId=String(n.eventId||'');
     const category=String(n.category||'');
     const signature=`${target}|${category}|${orderId}|${message}`;
-    for(const [key,time] of recentPushEvents){if(now-time>10000)recentPushEvents.delete(key)}
-    if(eventId?recentPushEvents.has(`event:${eventId}`):recentPushEvents.has(`msg:${signature}`))return;
-    if(eventId)recentPushEvents.set(`event:${eventId}`,now);
-    recentPushEvents.set(`msg:${signature}`,now);
-    // Play the site's custom MP3 for every foreground push, not only chat/mentions.
-    // Browsers may block playback until the user has interacted with the page.
-    const silent=!shouldPlayPushSound(n,now)||playNotificationSound();
-    // On web browsers, also show an OS-level notification while the page is
-    // foregrounded. Native Android handles its own foreground notification UI.
-    if(!window.AndroidWarehouse)showForegroundPushNotification(n,silent);
+    void presentForegroundNotification(n);
     const attention={...n,isMention:n.isMention==='true'||n.isMention===true,isReply:n.isReply==='true'||n.isReply===true};
     if(category==='mention'||category==='replies'||category==='chat'){if(shouldShowAttentionToast(attention))showAttentionToast({...attention,id:eventId||signature})}
     notify(message,orderId,target,target==='chat'?'chat':'orders');
@@ -1506,7 +1549,9 @@ onAuthStateChanged(auth,user=>{
     // Server profile is now confirmed; refresh role-dependent UI without restarting listeners.
     render();
    }
-   inspectionItems.start();startPresence(user);syncPushToken(false);if(pendingNotificationOrderId)void openPendingNotificationOrder();if(pendingDirectChatThreadId)void openPendingDirectChat();if(pendingNotificationChat){pendingNotificationChat=false;history.replaceState({},'',location.pathname+location.hash);setTimeout(()=>openChat(),0);}
+   inspectionItems.start();startPresence(user);syncPushToken(false);if(pendingNotificationOrderId)void openPendingNotificationOrder();if(pendingDirectChatThreadId)void openPendingDirectChat();if(pendingNotificationChat){
+    history.replaceState({},'',location.pathname+location.hash);openPendingGroupChat();
+   }
  },err=>{console.error(err);if(!startedWithCache)showAuth('Не удалось проверить профиль сотрудника. Проверьте правила доступа Firestore.');else toast('Не удалось обновить профиль с сервера. Доступ к данным контролируется Firestore.')});
 });
  $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('authError').textContent='';try{await signInWithEmailAndPassword(auth,$('loginEmail').value.trim(),$('loginPassword').value)}catch(err){console.error('Ошибка входа Firebase:',err.code,err.message);$('authError').textContent=err.code==='auth/invalid-credential'?'Firebase отклонил почту или пароль (auth/invalid-credential).':err.code==='auth/too-many-requests'?'Слишком много попыток. Попробуйте позже. (auth/too-many-requests)':`Не удалось войти: ${err.code||'неизвестная ошибка'}. Проверьте почту, пароль и настройки Firebase.`}});
@@ -1517,12 +1562,13 @@ onAuthStateChanged(auth,user=>{
    if(orderId&&orderEntryId)pendingOrderEntryFocus={orderId,entryId:orderEntryId};
    const openChatTarget=target.searchParams.get('chat')==='1';
    const directThreadId=target.searchParams.get('directChat')||'',directPeerId=target.searchParams.get('peer')||'',directMessageId=target.searchParams.get('directMessage')||'';
+   if(orderId||openChatTarget||directThreadId)skipRestoredModal=true;
    history.replaceState({},'',location.pathname+location.hash);
    if(orderId){pendingNotificationOrderId=orderId;if(signedInUser)void openPendingNotificationOrder();}
    if(directThreadId&&directPeerId){
     pendingDirectChatThreadId=directThreadId;pendingDirectChatPeerId=directPeerId;pendingDirectMessageId=directMessageId;
     if(signedInUser)void openPendingDirectChat();
-   }else if(openChatTarget){pendingNotificationChat=true;if(signedInUser){pendingNotificationChat=false;openChat();}}
+   }else if(openChatTarget){pendingNotificationChat=true;pendingGroupMessageId=target.searchParams.get('groupMessage')||'';openPendingGroupChat();}
    return true;
   }catch(error){console.warn('Не удалось обработать уведомление',error);return false;}
  };
@@ -3878,7 +3924,7 @@ function showChatReaders(id){
 }
 function normalizeChatMessageDoc(d){
   const data=d.data()||{};
-  return {id:d.id,...data,source:'chat-message',text:String(data.text??data.message??data.content??''),authorName:data.authorName??data.author??data.userName??'Сотрудник',createdAt:data.createdAt??data.timestamp??data.sentAt??data.date,photos:Array.isArray(data.photos)?data.photos:(Array.isArray(data.images)?data.images:[])};
+  return {id:d.id,...data,hasPendingWrites:d.metadata?.hasPendingWrites===true,source:'chat-message',text:String(data.text??data.message??data.content??''),authorName:data.authorName??data.author??data.userName??'Сотрудник',createdAt:data.createdAt??data.timestamp??data.sentAt??data.date,photos:Array.isArray(data.photos)?data.photos:(Array.isArray(data.images)?data.images:[])};
 }
 async function loadOlderChatMessages(){
   if(loadingOlderChatMessages||!hasOlderChatMessages||!$('chatMessages'))return;
@@ -3992,11 +4038,35 @@ function renderChatMessages(options={}){
       });
     }else box.scrollTop=previousScrollTop;
   }
+  box.mentionVisibility?.update(visibleMessages.filter(m=>m.source==='chat-message'&&isAddressedGroupMessage(m,signedInUser?.uid)));
 }
 
 function sendChatMessage(){ $('chatForm')?.requestSubmit(); }
 
 let directChatTarget=null,directChatOpenRequest=0;
+function isAddressedGroupMessage(message,viewerId){
+ return !!viewerId&&message.authorId!==viewerId&&(message.replyToAuthorId===viewerId
+  ||(Array.isArray(message.mentionUserIds)&&message.mentionUserIds.includes(viewerId)));
+}
+function confirmGroupMessageRead(message,viewerId){
+ if(signedInUser?.uid!==viewerId)return;
+ directChatNoticeSync?.confirmGroupRead(message.id,message.authorId);
+ void deleteDoc(doc(db,'chatUnread',viewerId+'_'+message.id)).catch(error=>{
+  if(error?.code!=='permission-denied')console.warn('Не удалось удалить квитанцию общего чата',error);
+ });
+}
+async function readForwardedGroupSource(message,viewerId){
+ const id=message.forwardedContext.messageId;
+ if(typeof id!=='string'||!id||id.includes('/'))return;
+ const ref=doc(db,'chatMessages',id),snapshot=await getDoc(ref);
+ if(!snapshot.exists()||signedInUser?.uid!==viewerId)return;
+ const source=snapshot.data();
+ if(source.authorId!==message.authorId||!isAddressedGroupMessage(source,viewerId))return;
+ if(snapshot.metadata?.hasPendingWrites||!Array.isArray(source.readBy)||!source.readBy.includes(viewerId)){
+  await updateDoc(ref,{readBy:arrayUnion(viewerId)});
+ }
+ confirmGroupMessageRead({id,authorId:source.authorId},viewerId);
+}
 const shownDirectUrgentAlerts=new Set();
 function directChatThreadId(uidA,uidB){return [String(uidA),String(uidB)].sort().join('__');}
 const directPhotoCache=new Map(),directPhotoRequests=new Map();
@@ -4090,7 +4160,7 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
  openStaffPanel(false);
  directChatTarget=person;
  const canonicalThreadId=directChatThreadId(signedInUser.uid,person.uid),threadId=String(requestedThreadId||canonicalThreadId);
-  void markNotificationItemsRead((Array.isArray(state.notices)?state.notices:[]).filter(n=>!n.read&&n.directChatThreadId===threadId&&!flagOn(n,'isUrgent')));
+  void markNotificationItemsRead((Array.isArray(state.notices)?state.notices:[]).filter(n=>!n.read&&n.directChatThreadId===threadId&&n.forwardedContext?.kind!=='chat'&&!n.groupMessageId&&!flagOn(n,'isUrgent')));
  const threadRef=doc(db,'directChats',threadId);
  const participants=[signedInUser.uid,person.uid].sort();
  try{
@@ -4123,6 +4193,19 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    onRead:message=>{if(signedInUser?.uid===viewerId)directChatNoticeSync?.confirmRead(threadId,message);},
    onError:error=>{console.warn('Не удалось отметить личное сообщение прочитанным',error);receiptRetry.hidden=false;}
   });
+  // Older versions marked the private card alone; viewing it again repairs the source receipt.
+  const forwardedReceipts=createDirectChatReceipts({viewerId,isActive:()=>isCurrent()&&document.visibilityState==='visible',
+   needsRead:message=>!message.hasPendingWrites,
+   markRead:async message=>{
+    await readForwardedGroupSource(message,viewerId);
+    if(signedInUser?.uid===viewerId&&!(Array.isArray(message.readBy)&&message.readBy.includes(viewerId))){
+     await updateDoc(doc(db,'directChats',threadId,'messages',message.id),{readBy:arrayUnion(message.authorId,viewerId)});
+    }
+   },
+   onRead:message=>{if(signedInUser?.uid===viewerId)directChatNoticeSync?.confirmRead(threadId,message);},
+   onError:error=>{console.warn('Не удалось отметить упоминание из общего чата прочитанным',error);receiptRetry.hidden=false;}
+  });
+  const forwardedVisibility=observeVisibleChatMessages(messagesBox,'directMessageId',messages=>forwardedReceipts.update(messages));
   const searchInput=$('directChatSearch'),clearSearch=$('directChatSearchClear'),loadOlder=$('directChatLoadOlder'),historyStatus=$('directChatHistoryStatus');
   let searchTimer=null,renderedMessages=[],lastSearch='',lastSearching=false,firstHistory=true,focusStarted=false,focusLoading=false,focusPending=String(focusMessageId||''),focusNote='',highlightedMessageId='',highlightUntil=0;
   const highlightedMessage=()=>[...messagesBox.querySelectorAll('[data-direct-message-id]')].find(node=>node.dataset.directMessageId===highlightedMessageId);
@@ -4140,10 +4223,11 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
      const prepend=!view.search&&!!renderedMessages[0]&&view.messages.findIndex(message=>message.id===renderedMessages[0].id)>0;
      renderDirectChatMessages(view.messages,{search:view.search,searching:view.searching,searchChanged,prepend});
      if(highlightedMessageId&&Date.now()<highlightUntil)highlightedMessage()?.classList.add('direct-message-focus');
+     forwardedVisibility.update(view.messages.filter(m=>m.authorId!==viewerId&&m.forwardedContext?.kind==='chat'));
      renderedMessages=view.messages;firstHistory=false;
     }
     lastSearch=view.search;lastSearching=view.searching;
-    receipts.update(view.messages);
+    receipts.update(view.messages.filter(m=>m.forwardedContext?.kind!=='chat'));
     directChatNoticeSync?.observeMessages(threadId,view.allMessages);
     clearSearch.hidden=!searchInput.value;
     loadOlder.hidden=!view.hasMore&&!view.error;
@@ -4179,7 +4263,7 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    else void historyController.loadOlder();
   });
   const flushChatDraft=()=>{void draftSession.flush();};
-  const retryReceipts=()=>{receiptRetry.hidden=true;receipts.retry();directChatNoticeSync?.retry();};
+  const retryReceipts=()=>{receiptRetry.hidden=true;receipts.retry();forwardedReceipts.update([]);forwardedReceipts.retry();forwardedVisibility.refresh();directChatNoticeSync?.retry();};
   const resumeReceipts=()=>{if(document.visibilityState==='visible')retryReceipts();};
   document.addEventListener('visibilitychange',resumeReceipts);
   window.addEventListener('online',retryReceipts);
@@ -4196,7 +4280,7 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    const box=$('directChatMessages');if(box)box.innerHTML='<div class="danger-note">Не удалось загрузить переписку. Проверьте правила Firestore.</div>';
   });
   directChatUnsubscribe=()=>{
-   clearTimeout(searchTimer);historyController.dispose();receipts.dispose();unsubscribeMessages();draftSession.dispose();messagesBox.directPhotoObserver?.disconnect();
+   clearTimeout(searchTimer);historyController.dispose();receipts.dispose();forwardedVisibility.dispose();forwardedReceipts.dispose();unsubscribeMessages();draftSession.dispose();messagesBox.directPhotoObserver?.disconnect();
    document.removeEventListener('visibilitychange',resumeReceipts);
    window.removeEventListener('online',retryReceipts);
    window.removeEventListener('warehouse-app-resumed',resumeReceipts);
@@ -4318,7 +4402,29 @@ function openChat(sourceMessageId=''){
   // Subscribe only to recent canonical Timestamp records. Legacy messages are
   // fetched on demand when the user scrolls back through the modern history.
   const recentChatQuery=query(collection(db,'chatMessages'),where('createdAt','>=',new Date(0)),where('createdAt','<=',new Date('9999-12-31T23:59:59.999Z')),orderBy('createdAt','desc'),limit(50));
-  chatUnsubscribe=onSnapshot(recentChatQuery,snap=>{
+  const groupBox=$('chatMessages'),viewerId=signedInUser.uid;
+  const groupReceipts=createDirectChatReceipts({viewerId,
+    isActive:()=>signedInUser?.uid===viewerId&&$('chatMessages')===groupBox&&!modal.hidden&&document.visibilityState==='visible',
+    markRead:message=>updateDoc(doc(db,'chatMessages',message.id),{readBy:arrayUnion(viewerId)}),
+    onRead:message=>confirmGroupMessageRead(message,viewerId),
+    onError:error=>console.warn('Не удалось отметить упоминание прочитанным',error)
+  });
+  const mentionVisibility=observeVisibleChatMessages(groupBox,'groupMessageId',messages=>{
+    groupReceipts.update(messages);
+    if(signedInUser?.uid!==viewerId)return;
+    for(const message of messages){
+      if(!message.hasPendingWrites&&Array.isArray(message.readBy)&&message.readBy.includes(viewerId))directChatNoticeSync?.confirmGroupRead(message.id,message.authorId);
+    }
+  });
+  groupBox.mentionVisibility=mentionVisibility;
+  const retryMentions=()=>{
+    if(document.visibilityState!=='visible')return;
+    groupReceipts.update([]);groupReceipts.retry();mentionVisibility.refresh();
+  };
+  window.addEventListener('online',retryMentions);
+  window.addEventListener('warehouse-app-resumed',retryMentions);
+  document.addEventListener('visibilitychange',retryMentions);
+  const unsubscribeMessages=onSnapshot(recentChatQuery,snap=>{
     const next=snap.docs.map(normalizeChatMessageDoc).filter(m=>String(m.text||'').trim()||m.photos.length).sort((x,y)=>{const date=v=>{if(v?.toMillis)return v.toMillis();if(v instanceof Date)return v.getTime();if(typeof v==='number')return v;const parsed=Date.parse(v||'');return Number.isFinite(parsed)?parsed:0;};return date(x.createdAt)-date(y.createdAt)||String(x.id).localeCompare(String(y.id));});
     const box=$('chatMessages');
     const oldTop=box?.scrollTop||0, oldHeight=box?.scrollHeight||0;
@@ -4357,6 +4463,12 @@ function openChat(sourceMessageId=''){
     if(box)box.innerHTML='<div class="danger-note">Не удалось загрузить сообщения.<br><small>Не удалось прочитать историю чата.</small></div>';
     toast('Чат не имеет доступа к Firestore. Проверьте правила доступа.');
   });
+  chatUnsubscribe=()=>{
+    unsubscribeMessages();mentionVisibility.dispose();groupReceipts.dispose();
+    window.removeEventListener('online',retryMentions);
+    window.removeEventListener('warehouse-app-resumed',retryMentions);
+    document.removeEventListener('visibilitychange',retryMentions);
+  };
   const chatScrollBox=$('chatMessages');
   chatScrollBox?.addEventListener('scroll',()=>{if(chatScrollBox.scrollTop<60)loadOlderChatMessages();},{passive:true});
   $('chatInput').addEventListener('input',chatMentionSuggestions);$('chatSearch')?.addEventListener('input',e=>{chatFilterText=e.target.value||'';renderChatMessages();});const chatFilterSelect=$('chatFilter');if(chatFilterSelect){chatFilterSelect.value='chat';chatFilterMode='chat';chatFilterSelect.addEventListener('change',e=>{chatFilterMode=e.target.value||'all';renderChatMessages();});}
@@ -5076,7 +5188,8 @@ async function refreshPushRegistrationStatus(){
   }
 }
 let refreshNotificationCenter=null;
-function directChatNoticeButton(notice,className='small-button'){
+function chatNoticeButton(notice,className='small-button'){
+ if(notice.groupMessageId)return '<button type="button" class="'+esc(className)+'" data-open-chat="1" data-group-message="'+esc(notice.groupMessageId)+'">К сообщению в общем чате</button>';
  if(!notice?.directChatThreadId||!notice?.authorId)return '';
  return '<button type="button" class="'+esc(className)+'" data-open-direct-chat-thread="'+esc(notice.directChatThreadId)+'" data-open-direct-chat-peer="'+esc(notice.authorId)+'" data-open-direct-chat-message="'+esc(notice.directMessageId||'')+'">'+(notice.directMessageId?'К сообщению':'Открыть личный чат')+'</button>';
 }
@@ -5098,8 +5211,8 @@ function showNotifications(){
       const entries=group.entries,n=group.latest,ids=entries.map(item=>item.id),unreadCount=group.unreadCount;
       const tone=group.section==='direct'?'violet':notificationTone(n);
       const badge='<span class="notification-kind">'+esc(n.directChatThreadId?'Личное сообщение':NOTIFICATION_CATEGORIES[group.category]||'Уведомление')+'</span>';
-      const history=entries.length>1?'<details class="notification-history"><summary>Показать все события ('+entries.length+')</summary>'+entries.map(item=>'<div><b>'+esc(item.title||'Уведомление')+'</b>'+(item.entryId&&item.orderId?'<button type="button" class="small-button" data-open="'+esc(item.orderId)+'" data-entry-id="'+esc(item.entryId)+'">К записи</button>':'')+directChatNoticeButton(item)+'<p>'+esc(item.message||item.body||'Новое событие')+'</p>'+orderBatchDetails(item)+'<small>'+fmtDateTime(item.createdAt||item.at)+'</small></div>').join('')+'</details>':'';
-      const openButton=n.directChatThreadId&&n.authorId?directChatNoticeButton(n,'small-button primary-soft'):n.orderId?'<button type="button" class="small-button primary-soft" data-open="'+esc(n.orderId)+'" data-entry-id="'+esc(n.entryId||'')+'">'+(n.entryId?'К записи в заказе':'Открыть заказ')+'</button>':n.target==='chat'?'<button type="button" class="small-button primary-soft" data-open-chat="1">Открыть чат</button>':'';
+      const history=entries.length>1?'<details class="notification-history"><summary>Показать все события ('+entries.length+')</summary>'+entries.map(item=>'<div><b>'+esc(item.title||'Уведомление')+'</b>'+(item.entryId&&item.orderId?'<button type="button" class="small-button" data-open="'+esc(item.orderId)+'" data-entry-id="'+esc(item.entryId)+'">К записи</button>':'')+chatNoticeButton(item)+'<p>'+esc(item.message||item.body||'Новое событие')+'</p>'+orderBatchDetails(item)+'<small>'+fmtDateTime(item.createdAt||item.at)+'</small></div>').join('')+'</details>':'';
+      const openButton=n.groupMessageId||n.directChatThreadId&&n.authorId?chatNoticeButton(n,'small-button primary-soft'):n.orderId?'<button type="button" class="small-button primary-soft" data-open="'+esc(n.orderId)+'" data-entry-id="'+esc(n.entryId||'')+'">'+(n.entryId?'К записи в заказе':'Открыть заказ')+'</button>':n.target==='chat'?'<button type="button" class="small-button primary-soft" data-open-chat="1">Открыть чат</button>':'';
       return '<article class="notification-entry notification-'+tone+' '+(unreadCount?'unread':'')+'" data-notice-id="'+esc(n.id)+'" data-notice-ids="'+esc(ids.join(','))+'"><span class="notification-dot"></span><div>'+badge+'<b>'+esc(n.title||'Уведомление')+'</b><p>'+esc(n.message||n.body||'Новое событие')+'</p>'+orderBatchDetails(n)+'<small>'+fmtDateTime(n.createdAt||n.at)+'</small>'+(entries.length>1?'<span class="notification-group-count">'+entries.length+' событий · '+(unreadCount?unreadCount+' новых':'прочитано')+'</span>':'')+history+'</div><div class="notification-group-actions">'+openButton+(unreadCount?'<button type="button" class="small-button" data-read-notices>Прочитано</button>':'')+'</div></article>';
       }).join('')+'</section>';
     }).join('');
@@ -5270,18 +5383,19 @@ document.addEventListener('click',e=>{
   if(noticeCard){
     if(!e.target.closest('[data-read-notices], [data-open], [data-open-chat], [data-open-direct-chat-thread]'))return;
     const noticeIds=(noticeCard.dataset.noticeIds||noticeCard.dataset.noticeId||'').split(',').filter(Boolean);
-    const notices=state.notices.filter(n=>noticeIds.includes(n.id));
+    const sourceId=e.target.closest('[data-group-message]')?.dataset.groupMessage;
+    const notices=state.notices.filter(n=>noticeIds.includes(n.id)&&(!sourceId||n.groupMessageId===sourceId));
     const openButton=e.target.closest('[data-open]');
     const openChatButton=e.target.closest('[data-open-chat]');
     const openDirectChatButton=e.target.closest('[data-open-direct-chat-thread]');
     if(notices.some(n=>!n.read))markNotificationItemsRead(notices).then(result=>{
       const summary=$('notificationUnreadCount');
       if(summary)summary.textContent=String(state.notices.filter(n=>!n.read).length);
-      if(noticeCard.isConnected){const remaining=notices.filter(n=>!n.read).length;noticeCard.classList.toggle('unread',remaining>0);noticeCard.setAttribute('aria-label',remaining?'Отметить уведомления прочитанными':'Прочитанные уведомления');const badge=noticeCard.querySelector('.notification-group-count');if(badge)badge.textContent=notices.length+' событий · '+(remaining?remaining+' новых':'прочитано');}
+      if(noticeCard.isConnected){const grouped=state.notices.filter(n=>noticeIds.includes(n.id));const remaining=grouped.filter(n=>!n.read).length;noticeCard.classList.toggle('unread',remaining>0);noticeCard.setAttribute('aria-label',remaining?'Отметить уведомления прочитанными':'Прочитанные уведомления');const badge=noticeCard.querySelector('.notification-group-count');if(badge)badge.textContent=grouped.length+' событий · '+(remaining?remaining+' новых':'прочитано');}
     });
     if(openDirectChatButton){e.preventDefault();closeModal();void openDirectChatByIds(openDirectChatButton.dataset.openDirectChatThread,openDirectChatButton.dataset.openDirectChatPeer,openDirectChatButton.dataset.openDirectChatMessage||'');}
     else if(openButton){e.preventDefault();openOrderAtEntry(openButton.dataset.open,openButton.dataset.entryId||'');}
-    else if(openChatButton){e.preventDefault();openChat();}
+    else if(openChatButton){e.preventDefault();openChat(openChatButton.dataset.groupMessage||'');}
     return;
   }
   const statCard=e.target.closest('[data-stat-key]');

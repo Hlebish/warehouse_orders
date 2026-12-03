@@ -112,3 +112,13 @@ test('foreground audio becomes available after interaction and a successful deco
   assert.equal(page.playNotificationSound(),true);
   assert.equal(played,1);
 });
+
+test('replays and old scheduled chat reminders do not produce another notification', async () => {
+  const shown=[];
+  const sw=worker(async (_,options)=>{shown.push(options.data.eventId);});
+  const data={eventId:'group-mention-1',expiresAt:Date.now()+60000};
+  await Promise.all([sw.push(data),sw.push(data)]);
+  await sw.push({...data,eventId:'chat-reminder-user_mention-1'});
+  await sw.push({...data,eventId:'group-mention-2'});
+  assert.deepEqual(shown,['group-mention-1','group-mention-2']);
+});

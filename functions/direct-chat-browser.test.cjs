@@ -19,7 +19,7 @@ const fixture=`
 import {composerHtml,bindChatComposer,chatDay,chatTime} from '/chat-ui.mjs?v=2026.11.16.04';
 import {bindDirectChatDraft} from '/direct-chat-draft.mjs?v=2026.11.16.04';
 import {createDirectChatHistory} from '/direct-chat-history.mjs?v=2026.11.16.04';
-import {createDirectChatReceipts} from '/direct-chat-receipts.mjs?v=2026.11.16.02';
+import {createDirectChatReceipts,observeVisibleChatMessages} from '/direct-chat-receipts.mjs';
 import {createDirectChatNoticeSync} from '/direct-chat-notices.mjs?v=2026.11.16.02';
 import {drafts,draftKey} from '/draft-store.mjs?v=2026.11.16.04';
 import {createPhotoTransfer} from '/photo-transfer.mjs?v=2026.11.27.01';
@@ -42,7 +42,7 @@ const flagOn=(n,key)=>n?.[key]===true||n?.[key]==='true'||n?.[key]===1;
 const showDirectUrgentAlert=()=>{},renderStaffPanel=()=>renderDirectChatPresence();
 const markNotificationItemsRead=async notices=>{notices.forEach(n=>n.read=true);return {failed:0};};
 const directChatNoticeSync=createDirectChatNoticeSync({viewerId:'me',isCurrentAccount:()=>true,markRead:n=>markNotificationItemsRead([n])});
-const threads=new Map(),listeners=new Set(),photos=new Map();
+const threads=new Map(),listeners=new Set(),photos=new Map(),groupMessages=new Map(),unread=new Set();
 const mainThread='me__peer';
 const seed=Array.from({length:240},(_,i)=>({id:'m'+String(i).padStart(3,'0'),authorId:i%2?'me':'peer',authorName:'Сотрудник',text:i===5?'Артикул ARTICLE-OLD-42 найден в начале':'Сообщение '+i,photos:[],createdAt:new Date(Date.UTC(2026,10,16,0,i)).toISOString(),readBy:['me','peer'],urgentAckBy:[],isUrgent:false}));
 threads.set(mainThread,seed);threads.set('me__other',[]);
@@ -50,7 +50,7 @@ const doc=(_db,...segments)=>segments.join('/'),collection=doc;
 const orderBy=(field,direction)=>({kind:'order',field,direction}),limit=count=>({kind:'limit',count}),startAfter=cursor=>({kind:'cursor',id:cursor.id});
 const query=(ref,...constraints)=>({ref,constraints});
 const serverTimestamp=()=>new Date().toISOString(),arrayUnion=(...values)=>({union:values});
-function record(ref){const parts=ref.split('/');if(parts.length===2)return {participants:parts[1].split('__')};return threads.get(parts[1])?.find(m=>m.id===parts[3]);}
+function record(ref){const parts=ref.split('/');if(parts[0]==='chatMessages')return groupMessages.get(parts[1]);if(parts.length===2)return {participants:parts[1].split('__')};return threads.get(parts[1])?.find(m=>m.id===parts[3]);}
 function snapDoc(ref,value){return {id:ref.split('/').at(-1),metadata:{hasPendingWrites:false},exists:()=>!!value,data:()=>structuredClone(value)};}
 function snapshot(q){const thread=q.ref.split('/')[1],list=[...(threads.get(thread)||[])].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));const cursor=q.constraints.find(x=>x.kind==='cursor'),count=q.constraints.find(x=>x.kind==='limit')?.count||list.length;const from=cursor?list.findIndex(m=>m.id===cursor.id)+1:0;const rows=list.slice(from,from+count);return {docs:rows.map(m=>snapDoc(q.ref+'/'+m.id,m)),size:rows.length,metadata:{fromCache:false,hasPendingWrites:false}};}
 function emit(){for(const listener of listeners)queueMicrotask(()=>{if(listeners.has(listener))listener.callback(snapshot(listener.q));});}
@@ -59,6 +59,7 @@ async function getDocsFromServer(q){window.qa.pageReads++;if(window.qa.delayNext
 async function runTransaction(_db,callback){const changes=[];const result=await callback({get:async ref=>snapDoc(ref,record(ref)),set:(ref,value)=>changes.push([ref,value]),update:()=>{}});if(window.qa.failSend&&changes.some(([ref])=>ref.split('/').length===4))throw Error('Тест: нет связи');for(const [ref,value]of changes){const p=ref.split('/');if(p.length===4){const list=threads.get(p[1])||[];list.push({...value,id:p[3]});threads.set(p[1],list);}}if(changes.length)emit();return result;}
 async function updateDoc(ref,patch){const value=record(ref);if(!value)throw Error('missing message');for(const[key,next]of Object.entries(patch))value[key]=next?.union?[...new Set([...(value[key]||[]),...next.union])]:next;emit();}
 const getDocFromServer=async ref=>snapDoc(ref,record(ref));
+const getDoc=getDocFromServer,deleteDoc=async ref=>unread.delete(ref);
 function writeBatch(){const changes=[];return {set:(ref,value)=>changes.push([ref,value]),update:()=>{},commit:async()=>{
  if(window.qa.failSend)throw Error('Тест: нет связи');
  for(const [ref,value] of changes)if(record(ref))throw Error('already exists');
@@ -74,6 +75,18 @@ Object.assign(window.qa,{
  close:()=>closeModal(true),emit,listenerCount:()=>listeners.size,
  sendCount:()=>[...threads.values()].reduce((sum,list)=>sum+list.filter(m=>!m.id.startsWith('m')).length,0),
  message:(id)=>threads.get(mainThread).find(m=>m.id===id),
+ seedGroupMention(id){
+  const card=threads.get(mainThread).find(m=>m.id===id),sourceId='group-'+id;
+  Object.assign(card,{authorId:'peer',text:'@Кладовщик '+id,readBy:['peer'],forwardedContext:{kind:'chat',messageId:sourceId,isMention:true}});
+  groupMessages.set(sourceId,{id:sourceId,authorId:'peer',text:card.text,readBy:['peer'],mentionUserIds:['me'],notificationRecipientIds:['me']});
+  unread.add('chatUnread/me_'+sourceId);
+  state.notices.push({id:'notice-'+id,authorId:'peer',groupMessageId:sourceId,target:'chat',isMention:true,read:false});
+  directChatNoticeSync.updateNotices(state.notices);
+ },
+ mentionState(id){
+  const sourceId='group-'+id;
+  return {card:threads.get(mainThread).find(m=>m.id===id).readBy.includes('me'),source:groupMessages.get(sourceId).readBy.includes('me'),notice:state.notices.find(n=>n.id==='notice-'+id).read};
+ },
  metadataRefresh:()=>emit()
  ,storedDraft:peer=>drafts.get(draftKey('me',['me',peer].sort().join('__'),'direct-chat'))
 });
@@ -170,6 +183,17 @@ async function run(){
    assert.equal(layout.overflow,false,'horizontal overflow at '+width);assert.equal(layout.composerVisible,true,'composer outside screen at '+width);
   }
   await page.screenshot({path:'/tmp/direct-chat-expanded-mobile.png'});
+  await page.evaluate(()=>{window.qa.close();window.qa.seedGroupMention('m188');window.qa.seedGroupMention('m239');return window.qa.open();});
+  await page.waitForFunction(()=>window.qa.mentionState('m239').notice&&window.qa.mentionState('m239').source);
+  const seen={card:true,source:true,notice:true},unseen={card:false,source:false,notice:false};
+  assert.deepEqual(await page.evaluate(()=>window.qa.mentionState('m239')),seen);
+  assert.deepEqual(await page.evaluate(()=>window.qa.mentionState('m188')),unseen);
+  const olderMention=page.locator('[data-direct-message-id="m188"]');
+  assert.match(await olderMention.textContent(),/Общий чат/);
+  await olderMention.scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>window.qa.mentionState('m188').notice&&window.qa.mentionState('m188').source);
+  assert.deepEqual(await page.evaluate(()=>window.qa.mentionState('m188')),seen);
+  console.log('PASS viewing a group mention in the private chat reads exactly that source and its notification');
   assert.deepEqual(errors,[],'browser exceptions');
   console.log('PASS desktop/mobile layout and no browser exceptions');
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

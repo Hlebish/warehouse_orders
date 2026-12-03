@@ -193,3 +193,20 @@ test('explicit urgent confirmation from the recipient also proves the message wa
  assert.match(view.render([{...message,urgentAckBy:['outsider']}]),/✓ Отправлено/);
  assert.match(view.render([{...message,isUrgent:false}]),/✓ Отправлено/);
 });
+
+test('loading the group history leaves addressed messages for viewport-based read receipts',async()=>{
+ const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ const writes=[],deletes=[];
+ const context={signedInUser:{uid:'bob'},db:{},doc:(_db,...parts)=>parts.join('/'),arrayUnion:value=>[value],
+  writeBatch:()=>({update:(path,patch)=>writes.push([path,patch]),commit:async()=>{}}),
+  deleteDoc:async path=>deletes.push(path)};
+ vm.createContext(context);
+ vm.runInContext(source.slice(source.indexOf('function isAddressedGroupMessage('),source.indexOf('function confirmGroupMessageRead(')),context);
+ vm.runInContext(source.slice(source.indexOf('async function markChatMessagesRead('),source.indexOf('async function markNotificationItemsRead(')),context);
+ await context.markChatMessagesRead([
+  incoming('mention',{mentionUserIds:['bob']}),incoming('reply',{replyToAuthorId:'bob'}),
+  incoming('ordinary'),incoming('different',{mentionUserIds:['carol']})
+ ]);
+ assert.deepEqual(writes.map(([path])=>path),['chatMessages/ordinary','chatMessages/different']);
+ assert.deepEqual(deletes,['chatUnread/bob_ordinary','chatUnread/bob_different']);
+});

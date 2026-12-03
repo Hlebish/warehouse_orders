@@ -126,8 +126,13 @@ async function run(){
   assert.equal(await hitAtDivider('.date-separator'),true,'AMP divider remains visible when navigation closes');
   const mainStatusCards=page.locator('.stats-grid > [data-stat-key]');
   const mainStatusKeys=['Создан','Собран','order-defects','Ожидает самовывоза'];
-  const filterOnlyStatuses=['Перенесен','Ожидает оплаты','На согласовании','Одобрен на отгрузку клиенту','Камянское'];
-  for(const status of filterOnlyStatuses){
+  const secondaryStatuses=['Перенесен','Под вопросом','Ожидает оплаты','На согласовании','Одобрен на отгрузку клиенту','Камянское'];
+  const secondarySection=page.locator('.secondary-stats');
+  const visibleSecondary=secondarySection.locator('button[data-stat-key]:visible');
+  const visibleCounts=()=>visibleSecondary.evaluateAll(cards=>Object.fromEntries(cards.map(card=>[
+   card.dataset.statKey,Number(card.querySelector('strong').textContent)
+  ])));
+  for(const status of secondaryStatuses){
    assert.equal(await page.locator(`[data-menu-filter="${status}"]`).count(),1);
   }
   await page.addScriptTag({content:`
@@ -146,27 +151,52 @@ async function run(){
     ${statOrderMatches}
     ${renderOrders}
     const esc=String,fmtDate=String,fmtDateTime=String,statusPill=String,assemblyIndicator=()=>'',entriesCount=()=>0;
-    window.setStatusOrders=(status,count,filter='all')=>{
+    window.setStatusOrders=(statuses,filter='all',page=1)=>{
      activeFilter=filter;
-     state.orders=Array.from({length:count},(_,id)=>({id,status,createdAt:'2026-12-02'}));
+     currentOrdersPage=page;
+     state.orders=statuses.map((status,id)=>({id:String(id),status,createdAt:'2026-12-02'}));
      renderOrdersUI();
     };
     window.setOrderDefects=(entries,status='Камянское')=>{state.orders=[{id:'1',status,entries}];renderOrdersUI();};
    })();`});
-  for(const width of [390,1440]){
+  for(const width of [320,1440]){
    await page.setViewportSize({width,height:1000});
-   for(const status of filterOnlyStatuses){
-    await page.evaluate(status=>window.setStatusOrders(status,2),status);
+   for(const status of secondaryStatuses){
+    await page.evaluate(status=>window.setStatusOrders([status,status]),status);
     assert.deepEqual(await mainStatusCards.evaluateAll(cards=>cards.map(card=>card.dataset.statKey)),mainStatusKeys);
     assert.equal(await page.locator('.stats-grid > .stat-card:visible').count(),4);
+    assert.deepEqual(await visibleCounts(),{[status]:2});
     assert.equal(await page.locator('#ordersBody tr[data-order]').count(),status==='Камянское'?0:2);
-    await page.evaluate(status=>window.setStatusOrders(status,2,status),status);
+    await page.evaluate(status=>window.setStatusOrders([status,status],status),status);
     assert.equal(await page.locator('#ordersBody tr[data-order]').count(),2);
    }
-   await page.evaluate(()=>window.setStatusOrders('Камянское',0));
+   await page.evaluate(statuses=>window.setStatusOrders(statuses),secondaryStatuses);
+   assert.deepEqual(await visibleCounts(),Object.fromEntries(secondaryStatuses.map(status=>[status,1])));
+   const mainBounds=await page.locator('.stats-grid').boundingBox();
+   const cardBounds=await visibleSecondary.evaluateAll(cards=>cards.map(card=>{
+    const {left,right,top,height}=card.getBoundingClientRect();
+    return {left,right,top,height,overflow:card.scrollWidth>card.clientWidth+1};
+   }));
+   for(const card of cardBounds){
+    assert.ok(card.top>=mainBounds.y+mainBounds.height-1,'additional cards sit below primary cards');
+    assert.ok(card.left>=0&&card.right<=width+1&&!card.overflow,'additional card fits the viewport');
+   }
+   if(width===320)assert.ok(cardBounds.some(card=>card.top>=cardBounds[0].top+cardBounds[0].height-1),'additional cards wrap on mobile');
+
+   await page.evaluate(()=>window.setStatusOrders(['Создан','Отгружен кладовщиком','Отменён']));
+   assert.equal(await secondarySection.isVisible(),false,'primary and completed orders leave no additional row');
+   await page.evaluate(()=>window.setStatusOrders([]));
+   assert.equal(await secondarySection.isVisible(),false,'empty queues leave no additional row');
    assert.equal(await page.locator('.inspection-stat-section').isHidden(),true);
    for(const id of ['inspectionPendingCard','inspectionCheckedCard','inspectionDefectsCard'])assert.equal(await page.locator('#'+id).isHidden(),true);
   }
+  const paginatedStatuses=[...Array(23).fill('Перенесен'),'Ожидает оплаты','Создан'];
+  await page.evaluate(statuses=>window.setStatusOrders(statuses,'all',2),paginatedStatuses);
+  assert.equal(await page.locator('#ordersBody tr[data-order]').count(),5);
+  assert.deepEqual(await visibleCounts(),{'Перенесен':23,'Ожидает оплаты':1});
+  await page.evaluate(statuses=>window.setStatusOrders(statuses,'Создан'),paginatedStatuses);
+  assert.equal(await page.locator('#ordersBody tr[data-order]').count(),1);
+  assert.deepEqual(await visibleCounts(),{'Перенесен':23,'Ожидает оплаты':1});
   const defectsCard=page.locator('.stats-grid > [data-stat-key="order-defects"]');
   assert.equal(await page.locator('[data-stat-key="order-defects"]').count(),1);
   assert.equal(await page.locator('[data-stat-key="attention"]').count(),0);
@@ -196,7 +226,7 @@ async function run(){
    assert.equal(await page.locator('#statOrderDefects').getAttribute('data-active'),null);
    assert.deepEqual(await readDefectStyle(),inactiveStyle);
   }
-  await page.evaluate(()=>window.setStatusOrders('Камянское',0));
+  await page.evaluate(()=>window.setStatusOrders([]));
   await page.setViewportSize({width:1280,height:1000});await page.evaluate(()=>document.body.classList.remove('dark-theme'));await page.waitForTimeout(320);
   for(const [title,content,kind] of [['Новый заказ',form,''],['Заказ № 3188',order,''],['Клиенты',directory,'directory-modal'],['Личный чат','<div class="direct-chat-shell">'+chatBody+'</div>','chat-dialog direct-chat-dialog']]){
    await page.evaluate(({title,content,kind})=>{document.getElementById('modalTitle').textContent=title;document.getElementById('modalBody').innerHTML=content;document.querySelector('#modalBackdrop>.modal').className='modal '+kind;document.getElementById('modalFoot').innerHTML='<button class="secondary-button">Закрыть</button><button class="primary-button">Сохранить</button>';document.getElementById('modalBackdrop').hidden=false;},{title,content,kind});

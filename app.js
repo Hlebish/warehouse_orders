@@ -1540,6 +1540,12 @@ const statOrderConfig={
   'Собран':{title:'Собранные заказы',hint:'Заказы со статусом «Собран»'},
   'Создан':{title:'Созданные заказы',hint:'Заказы со статусом «Создан»'},
   'Ожидает самовывоза':{title:'Ожидающие самовывоза',hint:'Клиент должен забрать заказ'},
+  'Перенесен':{title:'Перенесённые заказы',hint:'Показываются в начале общего списка'},
+  'Под вопросом':{title:'Заказы под вопросом',hint:'По заказу требуется уточнение'},
+  'На согласовании':{title:'Заказы на согласовании',hint:'Ожидают решения менеджера'},
+  'Ожидает оплаты':{title:'Ожидающие оплаты / ТТН',hint:'Заказы со статусом «Ожидает оплаты»'},
+  'Одобрен на отгрузку клиенту':{title:'Одобрены к отгрузке',hint:'Можно отгружать клиенту'},
+  'Камянское':{title:'Заказы · Камянское',hint:'Заказы для доставки в Камянское'},
 };
 function unresolvedOrderDefects(order){return (order.entries||[]).filter(entry=>entry.kind==='defect'&&!entry.decision);}
 function statOrderMatches(o,key){
@@ -1740,6 +1746,11 @@ function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLow
  $('emptyState').querySelector('span').textContent=emptyFiltered?'Измените условия поиска или сбросьте фильтры.':'Добавьте номер заказа после сборки.';
  $('emptyAddButton').hidden=emptyFiltered;
  const hasDateFilter=!!(dateFrom||dateTo);$('clearDateButton').hidden=!hasDateFilter;const filteredOrderCount=orders.length;const pageCount=Math.max(1,Math.ceil(filteredOrderCount/ordersPageSize));currentOrdersPage=Math.max(1,Math.min(currentOrdersPage,pageCount));const pageOrders=orders.slice((currentOrdersPage-1)*ordersPageSize,currentOrdersPage*ordersPageSize);const rows=[];let previousDate='',previousSection='';for(const o of pageOrders){const transferred=o.status==='Перенесен';const displayDate=transferred?(o.createdAt||o.transferredAt||o.updatedAt||o.createdAt):orderDisplayDate(o);const day=localDateKey(displayDate);const section=transferred?'transferred':'current';if(section!==previousSection){rows.push(`<tr class="date-separator ${transferred?'transferred-date-separator':'current-date-separator'}"><td colspan="7"><span>${transferred?'Перенесённые заказы · дата создания':'Текущие заказы · по дням'}</span></td></tr>`);previousSection=section;previousDate=''}if(day!==previousDate){rows.push(`<tr class="date-separator"><td colspan="7"><span>${esc(fmtDate(displayDate))}</span></td></tr>`);previousDate=day}rows.push(`<tr data-order="${esc(o.id)}" tabindex="0" role="button" aria-label="Открыть заказ № ${esc(o.number)}" class="order-card-row ${transferred?'transferred-order-row':''}"><td><a class="order-number" href="#" data-open="${esc(o.id)}">№ ${esc(o.number)}</a><span class="client-sub">создал ${esc(o.author||'Кладовщик')}</span></td><td><a class="client-name client-open" href="#" data-open="${esc(o.id)}">${esc(o.client)}</a><span class="client-sub">${fmtDateTime(displayDate)}</span></td><td><button type="button" class="row-open-status" data-open="${esc(o.id)}" title="Открыть заказ">${statusPill(o.status)}</button>${assemblyIndicator(o)}</td><td><button type="button" class="delivery-type-pill" data-open="${esc(o.id)}" title="Открыть карточку заказа"><span class="delivery-type-icon" aria-hidden="true">${o.deliveryType==='pickup'?'♧':o.deliveryType==='post'?'✉':o.deliveryType==='kamyanske'?'⌖':'↗'}</span><span>${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</span></button></td><td><button type="button" class="row-open-comments" data-open="${esc(o.id)}" title="Открыть заказ"><span class="comment-icon">💬</span><span class="entry-count">${entriesCount(o)}</span></button></td><td class="time-cell">${fmtDate(displayDate)}</td><td><button class="row-menu" title="Открыть карточку" data-open="${esc(o.id)}">···</button></td></tr>`)}patchOrderRows($('ordersBody'),rows.join(''));const empty=orders.length===0;$('emptyState').classList.toggle('visible',empty);$('ordersBody').style.display=empty?'none':'';const statusCounts=Object.create(null);for(const order of state.orders)statusCounts[order.status]=(statusCounts[order.status]||0)+1;$('statTotal').textContent=statusCounts['Собран']||0;$('statCreated').textContent=statusCounts['Создан']||0;$('statPickup').textContent=statusCounts['Ожидает самовывоза']||0;
+ for(const card of document.querySelectorAll('.secondary-stats > button')){
+  const count=statusCounts[card.dataset.statKey]||0;
+  card.querySelector('strong').textContent=count;
+  card.hidden=count===0;
+ }
  const defectCounter=$('statOrderDefects');
  if(defectCounter){
   const count=state.orders.filter(order=>statOrderMatches(order,'order-defects')).length;

@@ -23,7 +23,7 @@ import { buildOrderHistory, getOrderCreator, getLatestOrderEvent } from './order
 import { buildStaffConversations } from './staff-conversations.mjs?v=2026.11.16.05';
 import { createForegroundSync } from './foreground-sync.mjs?v=2026.11.18.01';
 import { createInspectionItems } from './inspection-items.mjs?v=2026.11.20.06';
-import { createDirectChatReceipts, observeVisibleChatMessages } from './direct-chat-receipts.mjs?v=2026.12.03.01';
+import { createDirectChatReceipts, observeVisibleChatMessages } from './direct-chat-receipts.mjs?v=2026.12.03.direct-chat';
 import { createDirectChatNoticeSync } from './direct-chat-notices.mjs?v=2026.12.03.01';
 import { createPhotoSharing, decoratePhotoSharing, decorateDefectPhotoActions, deliverSharedPhoto, photoDataUrl } from './photo-sharing.mjs?v=2026.11.19.04';
 import { canTransitionOrderStatus, statusAfterDefectDecision } from './order-workflow.mjs?v=2026.11.12.03';
@@ -4227,7 +4227,27 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    onRead:message=>{if(signedInUser?.uid===viewerId)directChatNoticeSync?.confirmRead(threadId,message);},
    onError:error=>{console.warn('Не удалось отметить упоминание из общего чата прочитанным',error);receiptRetry.hidden=false;}
   });
-  const forwardedVisibility=observeVisibleChatMessages(messagesBox,'directMessageId',messages=>forwardedReceipts.update(messages));
+  const archiveReactionWatches=new Map();
+  const needsForwardedReceipt=message=>message.authorId!==viewerId&&message.forwardedContext?.kind==='chat';
+  function watchArchivedReactions(ids){
+   for(const [id,stop] of archiveReactionWatches){
+    if(!ids.has(id)){stop();archiveReactionWatches.delete(id);}
+   }
+   for(const id of ids){
+    if(archiveReactionWatches.has(id))continue;
+    const ref=doc(db,'directChats',threadId,'messages',id);
+    const stop=onSnapshot(ref,{includeMetadataChanges:true},snapshot=>{
+     if(!isCurrent()||archiveReactionWatches.get(id)!==stop||!snapshot.exists()
+       ||snapshot.metadata.hasPendingWrites||snapshot.metadata.fromCache)return;
+     historyController.updateArchivedReactions(id,snapshot.data().reactions);
+    },error=>console.warn('Не удалось обновить реакции архивного сообщения',error));
+    archiveReactionWatches.set(id,stop);
+   }
+  }
+  const messageVisibility=observeVisibleChatMessages(messagesBox,'directMessageId',messages=>{
+   forwardedReceipts.update(messages.filter(needsForwardedReceipt));
+   watchArchivedReactions(new Set(messages.filter(message=>!historyController.isRecent(message.id)).map(message=>message.id)));
+  });
   const searchInput=$('directChatSearch'),clearSearch=$('directChatSearchClear'),loadOlder=$('directChatLoadOlder'),historyStatus=$('directChatHistoryStatus');
   let searchTimer=null,renderedMessages=[],lastSearch='',lastSearching=false,firstHistory=true,focusStarted=false,focusLoading=false,focusPending=String(focusMessageId||''),focusNote='',highlightedMessageId='',highlightUntil=0;
   const highlightedMessage=()=>[...messagesBox.querySelectorAll('[data-direct-message-id]')].find(node=>node.dataset.directMessageId===highlightedMessageId);
@@ -4267,7 +4287,7 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
      renderDirectChatMessages(view.messages,{search:view.search,searching:view.searching,searchChanged,prepend,findPreview});
      messagesBox.querySelectorAll('[data-load-quote]').forEach(button=>{void loadQuote(button);});
      if(highlightedMessageId&&Date.now()<highlightUntil)highlightedMessage()?.classList.add('direct-message-focus');
-     forwardedVisibility.update(view.messages.filter(m=>m.authorId!==viewerId&&m.forwardedContext?.kind==='chat'));
+     messageVisibility.update(view.messages.filter(message=>needsForwardedReceipt(message)||!historyController.isRecent(message.id)));
      renderedMessages=view.messages;firstHistory=false;
     }
     lastSearch=view.search;lastSearching=view.searching;
@@ -4284,14 +4304,12 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    async save(messageId,emoji){
     if(!isCurrent())return;
     const messageRef=doc(db,'directChats',threadId,'messages',messageId);
-    const reactions=await runTransaction(db,async transaction=>{
+    await runTransaction(db,async transaction=>{
      const snapshot=await transaction.get(messageRef);
      if(!snapshot.exists())throw new Error('Сообщение недоступно.');
      const next=nextDirectReactions(snapshot.data().reactions,viewerId,emoji);
      transaction.update(messageRef,{reactions:next});
-     return next;
     });
-    if(isCurrent())historyController.updateArchivedReactions(messageId,reactions);
    },
    onError(error){
     console.warn('Не удалось сохранить реакцию в личном чате',error);
@@ -4327,7 +4345,7 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    else void historyController.loadOlder();
   });
   const flushChatDraft=()=>{void draftSession.flush();};
-  const retryReceipts=()=>{receiptRetry.hidden=true;receipts.retry();forwardedReceipts.update([]);forwardedReceipts.retry();forwardedVisibility.refresh();directChatNoticeSync?.retry();};
+  const retryReceipts=()=>{receiptRetry.hidden=true;receipts.retry();forwardedReceipts.update([]);forwardedReceipts.retry();messageVisibility.refresh();directChatNoticeSync?.retry();};
   const resumeReceipts=()=>{if(document.visibilityState==='visible')retryReceipts();};
   document.addEventListener('visibilitychange',resumeReceipts);
   window.addEventListener('online',retryReceipts);
@@ -4344,7 +4362,7 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    const box=$('directChatMessages');if(box)box.innerHTML='<div class="danger-note">Не удалось загрузить переписку. Проверьте правила Firestore.</div>';
   });
   directChatUnsubscribe=()=>{
-   clearTimeout(searchTimer);messagesBox.directReactions.dispose();historyController.dispose();receipts.dispose();forwardedVisibility.dispose();forwardedReceipts.dispose();unsubscribeMessages();draftSession.dispose();messagesBox.directPhotoObserver?.disconnect();
+   clearTimeout(searchTimer);messagesBox.directReactions.dispose();historyController.dispose();receipts.dispose();messageVisibility.dispose();watchArchivedReactions(new Set());forwardedReceipts.dispose();unsubscribeMessages();draftSession.dispose();messagesBox.directPhotoObserver?.disconnect();
    document.removeEventListener('visibilitychange',resumeReceipts);
    window.removeEventListener('online',retryReceipts);
    window.removeEventListener('warehouse-app-resumed',resumeReceipts);

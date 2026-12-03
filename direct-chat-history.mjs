@@ -91,10 +91,12 @@ export function createDirectChatHistory({loadPage,onChange=()=>{},onError=()=>{}
    emit();
    if(search&&hasMore&&!searching&&!error)void setSearch(search);
   },
-  updateArchivedReactions(id,reactions){
+  isRecent(id){return recentIds.has(id);},
+  updateArchivedReactions(id,reactions={}){
    const message=records.get(id);
-   // Recent rows receive the committed snapshot; pages outside that window do not.
    if(disposed||!message||recentIds.has(id))return;
+   const previous=message.reactions||{},users=Object.keys(reactions);
+   if(users.length===Object.keys(previous).length&&users.every(uid=>previous[uid]===reactions[uid]))return;
    records.set(id,{...message,reactions});
    liveRevisions.set(id,++revision);
    emit();

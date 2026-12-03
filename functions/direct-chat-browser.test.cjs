@@ -52,8 +52,19 @@ const serverTimestamp=()=>new Date().toISOString(),arrayUnion=(...values)=>({uni
 function record(ref){const parts=ref.split('/');if(parts[0]==='chatMessages')return groupMessages.get(parts[1]);if(parts.length===2)return {participants:parts[1].split('__')};return threads.get(parts[1])?.find(m=>m.id===parts[3]);}
 function snapDoc(ref,value){return {id:ref.split('/').at(-1),metadata:{hasPendingWrites:false},exists:()=>!!value,data:()=>structuredClone(value)};}
 function snapshot(q){const thread=q.ref.split('/')[1],list=[...(threads.get(thread)||[])].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));const cursor=q.constraints.find(x=>x.kind==='cursor'),count=q.constraints.find(x=>x.kind==='limit')?.count||list.length;const from=cursor?list.findIndex(m=>m.id===cursor.id)+1:0;const rows=list.slice(from,from+count);return {docs:rows.map(m=>snapDoc(q.ref+'/'+m.id,m)),size:rows.length,metadata:{fromCache:false,hasPendingWrites:false}};}
-function emit(){for(const listener of listeners)queueMicrotask(()=>{if(listeners.has(listener))listener.callback(snapshot(listener.q));});}
-function onSnapshot(q,_options,callback){const listener={q,callback};listeners.add(listener);queueMicrotask(()=>{if(listeners.has(listener))callback(snapshot(q));});return ()=>listeners.delete(listener);}
+function notifyListener(listener){
+ queueMicrotask(()=>{
+  if(!listeners.has(listener))return;
+  const ref=listener.ref;
+  listener.callback(typeof ref==='string'?snapDoc(ref,record(ref)):snapshot(ref));
+ });
+}
+function emit(onlyDocument){for(const listener of listeners)if(!onlyDocument||onlyDocument===listener.ref)notifyListener(listener);}
+function onSnapshot(ref,optionsOrCallback,callback){
+ const listener={ref,callback:typeof optionsOrCallback==='function'?optionsOrCallback:callback};
+ listeners.add(listener);notifyListener(listener);
+ return ()=>listeners.delete(listener);
+}
 async function getDocsFromServer(q){window.qa.pageReads++;if(window.qa.delayNextPage){window.qa.delayNextPage=false;await new Promise(resolve=>{window.qa.releasePage=resolve;});window.qa.releasePage=null;}return snapshot(q);}
 async function runTransaction(_db,callback){
  const sets=[],updates=[];
@@ -88,6 +99,13 @@ ${application}
 Object.assign(window.qa,{
  ready:true,open:(peer='peer',message='')=>openDirectChat({uid:peer,displayName:peer==='peer'?'Галина':'Другой сотрудник',roleLabel:'Бухгалтер'},'',message),
  close:()=>closeModal(true),emit,listenerCount:()=>listeners.size,
+ subscribedMessageIds:()=>[...listeners].filter(listener=>typeof listener.ref==='string').map(listener=>listener.ref.split('/').at(-1)),
+ peerReaction(id,emoji){
+  const ref=doc(db,'directChats',mainThread,'messages',id),message=record(ref);
+  if(emoji)message.reactions.peer=emoji;
+  else delete message.reactions.peer;
+  emit(ref);
+ },
  sendCount:()=>[...threads.values()].reduce((sum,list)=>sum+list.filter(m=>!m.id.startsWith('m')).length,0),
  message:(id)=>threads.get(mainThread).find(m=>m.id===id),
  seedGroupMention(id){
@@ -256,6 +274,15 @@ async function run(){
   await page.keyboard.press('Escape');
   await picker.waitFor({state:'detached'});
   assert.equal(await reactionToggle.evaluate(button=>button===document.activeElement),true);
+  await page.waitForFunction(()=>window.qa.subscribedMessageIds().includes('m005'));
+  assert.deepEqual(await page.evaluate(()=>window.qa.subscribedMessageIds()),['m005'],'only the visible archive search result needs a document listener');
+  await page.evaluate(()=>window.qa.peerReaction('m005','👀'));
+  await reactionChip('👀').waitFor();
+  assert.equal(await reactionChip('👀').getAttribute('aria-pressed'),'false');
+  assert.equal(await reactionChip('👍').count(),0);
+  await page.evaluate(()=>window.qa.peerReaction('m005',null));
+  await reactionChip('👀').waitFor({state:'detached'});
+  console.log('PASS a visible archived search result updates when the peer changes and removes a reaction');
   console.log('PASS mobile reaction controls add, replace and remove only the viewer’s reaction on an older message');
 
   const reply=original.locator('[data-direct-reply]');
@@ -266,7 +293,9 @@ async function run(){
   await replyPreview.waitFor({state:'hidden'});
   await reply.click();
   await page.locator('#directChatInput').fill('Ответ по старому артикулу');
-  await page.evaluate(()=>window.qa.close());await page.evaluate(()=>window.qa.open('other'));
+  await page.evaluate(()=>window.qa.close());
+  assert.equal(await page.evaluate(()=>window.qa.listenerCount()),0,'close must release all archive and recent listeners');
+  await page.evaluate(()=>window.qa.open('other'));
   await replyPreview.waitFor({state:'hidden'});
   await page.evaluate(()=>window.qa.close());await page.evaluate(()=>window.qa.open());
   await replyPreview.waitFor();
@@ -298,6 +327,11 @@ async function run(){
   assert.ok(pickerInside,'picker at the bottom of the thread must be fully visible');
   await quote.click();
   await page.locator('[data-direct-message-id="m005"].direct-message-focus').waitFor();
+  await page.waitForFunction(()=>window.qa.subscribedMessageIds().includes('m005'));
+  assert.equal(await page.evaluate(()=>window.qa.subscribedMessageIds().includes('m099')),false,'an offscreen history message needs no listener');
+  await page.locator('#directChatMessages').evaluate(list=>list.scrollTop=list.scrollHeight);
+  await page.waitForFunction(()=>window.qa.subscribedMessageIds().length===0);
+  assert.equal(await page.evaluate(()=>window.qa.listenerCount()),1,'only the recent messages query remains when viewing the end of the thread');
   console.log('PASS reply cancellation, conversation-specific draft, retry, and navigation to an old quoted message');
   assert.deepEqual(errors,[],'browser exceptions');
   console.log('PASS desktop/mobile layout and no browser exceptions');

@@ -110,3 +110,15 @@ test('disposal stops future page requests and prevents pending results from upda
  await h.history.loadOlder();assert.deepEqual(h.calls,['c']);assert.equal(h.changes.length,changes);
  assert.equal(await h.history.ensureMessage('c'),null);
 });
+
+test('committed reactions refresh older rows without overriding newer live snapshots',async()=>{
+ const h=harness([{messages:[message('old',1)],cursor:'old',hasMore:false}]);
+ h.history.updateRecent([message('recent',2,{reactions:{peer:'👍',me:'❤️'}})],{cursor:'recent',hasMore:true});
+ await h.history.loadOlder();
+ h.history.updateArchivedReactions('old',{peer:'👍',me:'✅'});
+ h.history.updateArchivedReactions('recent',{me:'🎉'});
+ const [old,recent]=h.history.getState().allMessages;
+ assert.deepEqual(old.reactions,{peer:'👍',me:'✅'});
+ assert.equal(old.text,'Сообщение old');
+ assert.deepEqual(recent.reactions,{peer:'👍',me:'❤️'});
+});

@@ -21,7 +21,7 @@ export function createDirectChatHistory({loadPage,onChange=()=>{},onError=()=>{}
  const records=new Map(),liveRevisions=new Map();
  let cursor=null,hasMore=true,loading=false,error=null,search='',searching=false;
  let disposed=false,paginationSeeded=false,paginationStarted=false,inFlight=null;
- let revision=0,searchGeneration=0,focusGeneration=0;
+ let revision=0,searchGeneration=0,focusGeneration=0,recentIds=new Set();
  function getState(){
   const allMessages=[...records.values()].sort(ascending),term=searchable(search);
   const messages=term?allMessages.filter(message=>searchable(message.text).includes(term)
@@ -74,11 +74,12 @@ export function createDirectChatHistory({loadPage,onChange=()=>{},onError=()=>{}
  }
  return {
   getState,
+  getMessage:id=>records.get(id),
   updateRecent(messages=[],pagination){
    if(disposed)return;
    const liveRevision=++revision;
-   const liveIds=new Set(messages.map(message=>message.id));
-   for(const [id,message] of records)if(message.hasPendingWrites===true&&!liveIds.has(id)){records.delete(id);liveRevisions.set(id,liveRevision);}
+   recentIds=new Set(messages.map(message=>message.id));
+   for(const [id,message] of records)if(message.hasPendingWrites===true&&!recentIds.has(id)){records.delete(id);liveRevisions.set(id,liveRevision);}
    for(const message of messages){if(message?.id){records.set(message.id,message);liveRevisions.set(message.id,liveRevision);}}
    // A cache snapshot may be incomplete. The caller passes pagination only
    // after a server snapshot; page reads must never reset an established cursor.
@@ -89,6 +90,14 @@ export function createDirectChatHistory({loadPage,onChange=()=>{},onError=()=>{}
    }
    emit();
    if(search&&hasMore&&!searching&&!error)void setSearch(search);
+  },
+  updateArchivedReactions(id,reactions){
+   const message=records.get(id);
+   // Recent rows receive the committed snapshot; pages outside that window do not.
+   if(disposed||!message||recentIds.has(id))return;
+   records.set(id,{...message,reactions});
+   liveRevisions.set(id,++revision);
+   emit();
   },
   async loadOlder(){await fetchNext();return getState();},
   setSearch,

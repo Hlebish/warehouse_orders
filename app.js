@@ -15,9 +15,10 @@ import { eventSearchText, matchesSearch, normalizeSearch, orderDataText, matches
 import { orderDeliveryLabels, orderPaymentLabels, orderPaymentLabel, isOrderPaymentType, deliveryAddressLimit, mainCommentLimit, storedOrderDeliveryDetails, driverOrdersForDate, driverSheetHtml } from './order-delivery.mjs?v=2026.11.20.03';
 import { drafts, draftKey } from './draft-store.mjs?v=2026.11.16.04';
 import { createWarehouseMapPanel, warehouseMapUrl, warehouseMapPageUrl, mapArticleQuery, validMapCells } from './warehouse-map-panel.mjs?v=2026.11.27.07';
-import { composerHtml, bindChatComposer, chatTime, chatDay } from './chat-ui.mjs?v=2026.11.16.04';
-import { createDirectChatHistory } from './direct-chat-history.mjs?v=2026.11.24.03';
-import { bindDirectChatDraft } from './direct-chat-draft.mjs?v=2026.11.16.04';
+import { composerHtml, bindChatComposer, chatTime, chatDay } from './chat-ui.mjs?v=2026.12.03.direct-chat';
+import { bindDirectChatReactions, directReactionControls, nextDirectReactions } from './direct-chat-reactions.mjs?v=2026.12.03.direct-chat';
+import { createDirectChatHistory } from './direct-chat-history.mjs?v=2026.12.03.direct-chat';
+import { bindDirectChatDraft } from './direct-chat-draft.mjs?v=2026.12.03.direct-chat';
 import { buildOrderHistory, getOrderCreator, getLatestOrderEvent } from './order-history.mjs?v=2026.11.17.01';
 import { buildStaffConversations } from './staff-conversations.mjs?v=2026.11.16.05';
 import { createForegroundSync } from './foreground-sync.mjs?v=2026.11.18.01';
@@ -4082,9 +4083,19 @@ async function loadDirectPhoto(path,button){
   const image=document.createElement('img'),box=button.closest('.direct-chat-messages'),nearBottom=box&&box.scrollHeight-box.clientHeight-box.scrollTop<90;image.src=url;image.alt='Фото из личного чата';image.loading='lazy';image.addEventListener('load',()=>{if(nearBottom&&box.scrollHeight-box.clientHeight-box.scrollTop<300)box.scrollTop=box.scrollHeight;},{once:true});button.append(image);decoratePhotoSharing(button.parentElement);
  }catch(error){if(button.isConnected){button.disabled=false;button.textContent='Повторить загрузку фото';button.onclick=()=>{button.disabled=true;void loadDirectPhoto(path,button);};}}
 }
+function directReplyPreview(message,viewerId){
+ const text=String(message.text||'').trim().replace(/\s+/g,' ');
+ return {id:message.id,author:message.authorId===viewerId?'Вы':message.authorName||'Сотрудник',excerpt:text.length>160?text.slice(0,160)+'…':text||'📷 Фото'};
+}
+function directQuoteHtml(message,findPreview){
+ if(typeof message.replyToId!=='string'||!message.replyToId||message.replyToId.includes('/'))return '';
+ const id=message.replyToId,preview=findPreview(id);
+ return '<button type="button" class="direct-message-quote" data-direct-quote="'+esc(id)+'" title="Перейти к исходному сообщению"'+(preview?'':' data-load-quote')+'><b>'+esc(preview?.author||'Ответ на сообщение')+'</b><span>'+esc(preview?.excerpt||'Загрузка цитаты…')+'</span></button>';
+}
 function renderDirectChatMessages(messages,options={}){
  const box=$('directChatMessages');if(!box)return;
  const hadRenderedMessages=box.dataset.messagesRendered==='true',wasAtBottom=box.scrollHeight-box.clientHeight-box.scrollTop<80,previousScrollTop=box.scrollTop,previousHeight=box.scrollHeight;
+ const restoreReactionFocus=box.directReactions?.beforeRender();
  box.directPhotoObserver?.disconnect();
  if(!messages.length){box.innerHTML=options.search?'<div class="chat-empty">'+(options.searching?'Совпадений пока нет. Поиск продолжается…':'Сообщений с таким текстом не найдено.')+'</div>':'<div class="chat-empty">Начало вашей переписки.<br>Напишите сообщение или отправьте фото.</div>';box.dataset.messagesRendered='true';return;}
  let previousDay='';
@@ -4098,8 +4109,19 @@ function renderDirectChatMessages(messages,options={}){
   const urgentPending=message.isUrgent===true&&!mine&&!(Array.isArray(message.urgentAckBy)&&message.urgentAckBy.includes(signedInUser?.uid));
   const photos=Array.isArray(message.photos)?message.photos:[];
   const photoHtml=photos.length?'<div class="chat-photo-grid">'+photos.map(path=>'<button type="button" class="chat-photo-open" data-direct-photo="'+esc(path)+'" aria-label="Открыть фотографию" disabled>Загрузка фото…</button>').join('')+'</div>':'';
-  return divider+'<article class="chat-message '+(mine?'mine':'')+(message.isUrgent?' direct-chat-urgent':'')+(forwarded?' direct-chat-forwarded':'')+'" data-direct-message-id="'+esc(message.id)+'">'+sourceHtml+(message.isUrgent?'<div class="chat-urgent-banner">СРОЧНОЕ ОБРАЩЕНИЕ</div>':'')+(message.text?'<div class="chat-message-text">'+renderChatText(message.text)+'</div>':'')+photoHtml+sourceLink+'<div class="direct-message-meta"><time title="'+esc(fmtDateTime(message.createdAt))+'">'+esc(chatTime(message.createdAt))+'</time>'+(mine?'<small class="direct-chat-read-status '+(peerRead?'is-read':'')+'" title="'+(peerRead?'Собеседник прочитал сообщение':'Сообщение отправлено')+'">'+(message.hasPendingWrites?'Отправляется…':peerRead?'✓✓ Прочитано':'✓ Отправлено')+'</small>':'')+'</div>'+(urgentPending?'<button type="button" class="chat-urgent-ack" data-direct-urgent-ack="'+esc(message.id)+'">✓ Подтвердить получение</button>':(message.isUrgent&&!mine?'<small class="direct-urgent-acknowledged">✓ Получение подтверждено</small>':''))+'</article>';
+  const status=mine?'<small class="direct-chat-read-status '+(peerRead?'is-read':'')+'" title="'+(peerRead?'Собеседник прочитал сообщение':'Сообщение отправлено')+'">'+(message.hasPendingWrites?'Отправляется…':peerRead?'✓✓ Прочитано':'✓ Отправлено')+'</small>':'';
+  const replyButton='<button type="button" class="direct-reply-button" data-direct-reply="'+esc(message.id)+'"'+(message.hasPendingWrites?' disabled':'')+'>Ответить</button>';
+  const meta='<div class="direct-message-meta">'+directReactionControls(message.reactions,signedInUser?.uid)+replyButton
+   +'<time title="'+esc(fmtDateTime(message.createdAt))+'">'+esc(chatTime(message.createdAt))+'</time>'+status+'</div>';
+  const acknowledgement=urgentPending?'<button type="button" class="chat-urgent-ack" data-direct-urgent-ack="'+esc(message.id)+'">✓ Подтвердить получение</button>'
+   :message.isUrgent&&!mine?'<small class="direct-urgent-acknowledged">✓ Получение подтверждено</small>':'';
+  return divider+'<article class="chat-message '+(mine?'mine':'')+(message.isUrgent?' direct-chat-urgent':'')+(forwarded?' direct-chat-forwarded':'')+'" data-direct-message-id="'+esc(message.id)+'">'
+   +sourceHtml+directQuoteHtml(message,options.findPreview)
+   +(message.isUrgent?'<div class="chat-urgent-banner">СРОЧНОЕ ОБРАЩЕНИЕ</div>':'')
+   +(message.text?'<div class="chat-message-text">'+renderChatText(message.text)+'</div>':'')
+   +photoHtml+sourceLink+meta+acknowledgement+'</article>';
  }).join('');
+ restoreReactionFocus?.();
  const photoButtons=box.querySelectorAll('[data-direct-photo]');
  if(typeof IntersectionObserver==='function'){
   box.directPhotoObserver=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(entry.isIntersecting){box.directPhotoObserver.unobserve(entry.target);void loadDirectPhoto(entry.target.dataset.directPhoto,entry.target);}});},{root:box,rootMargin:'200px'});
@@ -4127,7 +4149,7 @@ async function commitDirectChatMessage(threadId,messageId,message){
   let existing;try{existing=await getDocFromServer(messageRef);}catch{throw error;}
   if(!existing.exists())throw error;
   const saved=existing.data();
-  if(saved.authorId!==message.authorId||saved.text!==message.text||JSON.stringify(saved.photos||[])!==JSON.stringify(message.photos||[])||saved.isUrgent!==message.isUrgent)throw new Error('Сообщение уже было отправлено с другим содержимым.');
+  if(saved.authorId!==message.authorId||saved.text!==message.text||JSON.stringify(saved.photos||[])!==JSON.stringify(message.photos||[])||saved.isUrgent!==message.isUrgent||(saved.replyToId||'')!==(message.replyToId||''))throw new Error('Сообщение уже было отправлено с другим содержимым.');
   return {duplicate:true};
  }
 }
@@ -4210,6 +4232,27 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
   let searchTimer=null,renderedMessages=[],lastSearch='',lastSearching=false,firstHistory=true,focusStarted=false,focusLoading=false,focusPending=String(focusMessageId||''),focusNote='',highlightedMessageId='',highlightUntil=0;
   const highlightedMessage=()=>[...messagesBox.querySelectorAll('[data-direct-message-id]')].find(node=>node.dataset.directMessageId===highlightedMessageId);
   const mapMessage=d=>({id:d.id,...d.data({serverTimestamps:'estimate'}),hasPendingWrites:d.metadata?.hasPendingWrites===true});
+  const quotedMessages=new Map(),quoteReads=new Map();
+  function findPreview(id){
+   const message=historyController.getMessage(id);
+   return message?directReplyPreview(message,viewerId):quotedMessages.get(id);
+  }
+  async function loadQuote(button){
+   const id=button.dataset.directQuote;
+   if(!quoteReads.has(id)){
+    const read=getDoc(doc(db,'directChats',threadId,'messages',id)).then(snapshot=>{
+     const preview=snapshot.exists()?directReplyPreview(mapMessage(snapshot),viewerId):{author:'Ответ на сообщение',excerpt:'Исходное сообщение недоступно'};
+     quotedMessages.set(id,preview);
+     return preview;
+    }).finally(()=>quoteReads.delete(id));
+    quoteReads.set(id,read);
+   }
+   try{
+    const preview=await quoteReads.get(id);
+    if(button.isConnected){button.querySelector('b').textContent=preview.author;button.querySelector('span').textContent=preview.excerpt;}
+   }catch{if(button.isConnected)button.querySelector('span').textContent='Открыть исходное сообщение';}
+  }
+  let focusSource='notification',focusRequest=0;
   const historyController=createDirectChatHistory({
    loadPage:async cursor=>{
     const constraints=[orderBy('createdAt','desc')];if(cursor)constraints.push(startAfter(cursor));constraints.push(limit(100));
@@ -4221,7 +4264,8 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
     const searchChanged=view.search!==lastSearch;
     if(firstHistory||searchChanged||(!view.messages.length&&view.searching!==lastSearching)||view.messages.length!==renderedMessages.length||view.messages.some((message,index)=>message!==renderedMessages[index])){
      const prepend=!view.search&&!!renderedMessages[0]&&view.messages.findIndex(message=>message.id===renderedMessages[0].id)>0;
-     renderDirectChatMessages(view.messages,{search:view.search,searching:view.searching,searchChanged,prepend});
+     renderDirectChatMessages(view.messages,{search:view.search,searching:view.searching,searchChanged,prepend,findPreview});
+     messagesBox.querySelectorAll('[data-load-quote]').forEach(button=>{void loadQuote(button);});
      if(highlightedMessageId&&Date.now()<highlightUntil)highlightedMessage()?.classList.add('direct-message-focus');
      forwardedVisibility.update(view.messages.filter(m=>m.authorId!==viewerId&&m.forwardedContext?.kind==='chat'));
      renderedMessages=view.messages;firstHistory=false;
@@ -4233,20 +4277,40 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
     loadOlder.hidden=!view.hasMore&&!view.error;
     loadOlder.disabled=view.loading;
     loadOlder.textContent=view.error?'Повторить загрузку':view.loading?'Загрузка…':'Ранние сообщения';
-    historyStatus.textContent=view.error?'История не загрузилась. Повторите попытку.':focusLoading?'Ищем сообщение из уведомления…':view.searching?'Поиск по всей переписке… Найдено: '+view.messages.length+' · просмотрено: '+view.allMessages.length:view.search?'Найдено сообщений: '+view.messages.length:focusNote||(!view.hasMore?'Вся переписка загружена':'Загружено сообщений: '+view.allMessages.length);
+    historyStatus.textContent=view.error?'История не загрузилась. Повторите попытку.':focusLoading?(focusSource==='quote'?'Ищем исходное сообщение…':'Ищем сообщение из уведомления…'):view.searching?'Поиск по всей переписке… Найдено: '+view.messages.length+' · просмотрено: '+view.allMessages.length:view.search?'Найдено сообщений: '+view.messages.length:focusNote||(!view.hasMore?'Вся переписка загружена':'Загружено сообщений: '+view.allMessages.length);
+   }
+  });
+  messagesBox.directReactions=bindDirectChatReactions(messagesBox,{
+   async save(messageId,emoji){
+    if(!isCurrent())return;
+    const messageRef=doc(db,'directChats',threadId,'messages',messageId);
+    const reactions=await runTransaction(db,async transaction=>{
+     const snapshot=await transaction.get(messageRef);
+     if(!snapshot.exists())throw new Error('Сообщение недоступно.');
+     const next=nextDirectReactions(snapshot.data().reactions,viewerId,emoji);
+     transaction.update(messageRef,{reactions:next});
+     return next;
+    });
+    if(isCurrent())historyController.updateArchivedReactions(messageId,reactions);
+   },
+   onError(error){
+    console.warn('Не удалось сохранить реакцию в личном чате',error);
+    if(isCurrent())toast('Не удалось сохранить реакцию. Попробуйте ещё раз.');
    }
   });
   async function focusRequestedMessage(){
    if(!focusPending||focusLoading||!isCurrent())return;
-   focusLoading=true;historyStatus.textContent='Ищем сообщение из уведомления…';
+   const request=++focusRequest;
+   focusLoading=true;historyStatus.textContent=focusSource==='quote'?'Ищем исходное сообщение…':'Ищем сообщение из уведомления…';
    const id=focusPending,message=await historyController.ensureMessage(id);
-   focusLoading=false;if(!isCurrent()||focusPending!==id)return;
+   if(request!==focusRequest||!isCurrent())return;
+   focusLoading=false;if(focusPending!==id)return;
    if(!message){
     focusNote=historyController.getState().error?'Не удалось найти сообщение. Повторите загрузку.':'Сообщение удалено или недоступно.';
     if(!historyController.getState().error)focusPending='';
     historyStatus.textContent=focusNote;return;
    }
-   focusPending='';focusNote='Сообщение из уведомления';
+   focusPending='';focusNote=focusSource==='quote'?'Исходное сообщение':'Сообщение из уведомления';
    highlightedMessageId=id;highlightUntil=Date.now()+6000;
    const target=highlightedMessage();
    if(target){target.classList.add('direct-message-focus');target.tabIndex=-1;target.scrollIntoView({block:'center'});target.focus({preventScroll:true});setTimeout(()=>{if(isCurrent())highlightedMessage()?.classList.remove('direct-message-focus');},6000);}
@@ -4280,7 +4344,7 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    const box=$('directChatMessages');if(box)box.innerHTML='<div class="danger-note">Не удалось загрузить переписку. Проверьте правила Firestore.</div>';
   });
   directChatUnsubscribe=()=>{
-   clearTimeout(searchTimer);historyController.dispose();receipts.dispose();forwardedVisibility.dispose();forwardedReceipts.dispose();unsubscribeMessages();draftSession.dispose();messagesBox.directPhotoObserver?.disconnect();
+   clearTimeout(searchTimer);messagesBox.directReactions.dispose();historyController.dispose();receipts.dispose();forwardedVisibility.dispose();forwardedReceipts.dispose();unsubscribeMessages();draftSession.dispose();messagesBox.directPhotoObserver?.disconnect();
    document.removeEventListener('visibilitychange',resumeReceipts);
    window.removeEventListener('online',retryReceipts);
    window.removeEventListener('warehouse-app-resumed',resumeReceipts);
@@ -4288,6 +4352,19 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    document.removeEventListener('visibilitychange',flushChatDraft);
   };
   messagesBox?.addEventListener('click',event=>{
+   const reply=event.target.closest('[data-direct-reply]');
+   if(reply){
+    const message=historyController.getMessage(reply.dataset.directReply);
+    if(message&&!composer.isBusy()){composer.setReply(directReplyPreview(message,viewerId));$('directChatInput').focus();}
+    return;
+   }
+   const quote=event.target.closest('[data-direct-quote]');
+   if(quote){
+    clearTimeout(searchTimer);
+    if(searchInput.value||historyController.getState().search){searchInput.value='';void historyController.setSearch('');}
+    focusPending=quote.dataset.directQuote;focusLoading=false;focusSource='quote';
+    void focusRequestedMessage();return;
+   }
    const origin=event.target.closest('[data-forwarded-kind]');
    if(origin){event.preventDefault();if(origin.dataset.forwardedKind==='order')openOrderAtEntry(origin.dataset.forwardedOrder,origin.dataset.forwardedId);else openChat(origin.dataset.forwardedId);return;}
    const ack=event.target.closest('[data-direct-urgent-ack]');
@@ -4306,14 +4383,15 @@ async function openDirectChat(person,requestedThreadId='',focusMessageId=''){
    const textValue=input.value.trim(),files=composer.getFiles(),urgent=$('directChatUrgent')?.checked===true;
    if(!textValue&&!files.length){input.focus();return;}
    const sender={uid:signedInUser.uid,name:profileName};
-   if(!pendingDraft||pendingDraft.text!==textValue||pendingDraft.urgent!==urgent||pendingDraft.files.length!==files.length||pendingDraft.files.some((file,index)=>file!==files[index]))pendingDraft={id:crypto.randomUUID(),text:textValue,urgent,files,createdAt:serverTimestamp()};
+   const replyToId=composer.getReply()?.id||'';
+   if(!pendingDraft||pendingDraft.text!==textValue||pendingDraft.urgent!==urgent||pendingDraft.replyToId!==replyToId||pendingDraft.files.length!==files.length||pendingDraft.files.some((file,index)=>file!==files[index]))pendingDraft={id:crypto.randomUUID(),text:textValue,urgent,files,replyToId,createdAt:serverTimestamp()};
    const draft=pendingDraft;composer.setBusy(true);composer.setStatus(files.length?'Подготовка фото…':'Отправка сообщения…');
    const draftToken=draftSession.capture();
    try{
     const photos=files.length?await uploadDirectChatPhotos(threadId,sender.uid,draft,files,{onProgress:progress=>composer.setStatus(progress.completed===progress.total?'Фото загружены. Отправка сообщения…':photoProgressText(progress))}):[];
     if(signedInUser?.uid!==sender.uid)throw new Error('Учётная запись изменилась. Войдите заново.');
     composer.setStatus('Отправка сообщения…');
-    await commitDirectChatMessage(threadId,draft.id,{text:textValue,photos,authorId:sender.uid,authorName:sender.name,createdAt:draft.createdAt,mentionUserIds:[person.uid],notificationRecipientIds:[person.uid],isUrgent:urgent,urgentAckBy:[],readBy:[sender.uid]});
+    await commitDirectChatMessage(threadId,draft.id,{text:textValue,photos,...(replyToId?{replyToId}:{}),authorId:sender.uid,authorName:sender.name,createdAt:draft.createdAt,mentionUserIds:[person.uid],notificationRecipientIds:[person.uid],isUrgent:urgent,urgentAckBy:[],readBy:[sender.uid]});
     // Push is queued by the server's message-create trigger; no callable round trip.
     if(await draftSession.clearAfterSend(draftToken))composer.setStatus('Сообщение отправлено.');pendingDraft=null;
     if(input.isConnected&&!isPhoneDevice())input.focus();

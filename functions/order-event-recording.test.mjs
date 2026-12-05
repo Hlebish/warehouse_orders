@@ -1,3 +1,4 @@
+import {formatDefectDescription} from '../order-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -23,7 +24,7 @@ function harness(order=base(),options={}){
   const store=new Map([['orders/'+order.id,parent]]),attempts=[],effects=[];
   let sequence=0,tick=0;
   for(const entry of order.entries||[])store.set(`orders/${order.id}/entries/${entry.id}`,clone(entry));
-  const context={
+  const context={formatDefectDescription,
     areOrderArticlesReady,
     state:{role:'warehouse',orders:[clone(order)]},selectedId:order.id,
     signedInUser:{uid:'warehouse-worker'},canManageUsers:false,profileName:'Анна',roles:{warehouse:'Кладовщик'},

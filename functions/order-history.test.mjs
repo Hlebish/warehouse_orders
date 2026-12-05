@@ -229,3 +229,27 @@ test('building history does not mutate source data and leaves escaping to the re
   assert.equal(events.find(event => event.id === 'html').text, '<img onerror=bad>');
   assert.equal(events[0].author, '<b>Ирина</b>');
 });
+
+test('smart workflow counts positions and quantities without treating unresolved defects as ready', async()=>{
+  const {assemblyProgress}=await import('../order-history.mjs');
+  const result=assemblyProgress({articles:[{article:'A',quantity:2,collected:true},{article:'A',quantity:3,collected:true},{article:'B',quantity:1},{article:'C',quantity:4},{article:'D',quantity:2}],entries:[
+    {kind:'defect',articleIndex:1},{kind:'defect',articleIndex:2,decision:'Подтверждён'},{kind:'defect',articleIndex:3,decision:'Удалена из заказа'}
+  ]});
+  assert.deepEqual(result.lines.map(x=>x.state),['ready','defect','ready','removed','remaining']);
+  assert.deepEqual([result.ready,result.total,result.defects,result.removed,result.remaining,result.readyUnits,result.totalUnits,result.percent],[2,4,1,1,1,3,8,50]);
+});
+test('defect type remains readable in legacy text and preserves unknown descriptions',async()=>{
+  const {formatDefectDescription,splitDefectDescription}=await import('../order-history.mjs');
+  assert.deepEqual(splitDefectDescription(formatDefectDescription('Вмятина','На краю')), {type:'Вмятина',description:'На краю'});
+  assert.deepEqual(splitDefectDescription('Старая запись'),{type:'',description:'Старая запись'});
+  assert.equal(formatDefectDescription('','Старая запись'),'Старая запись');
+});
+test('workflow times represent recorded events, including restarted assembly',async()=>{
+  const {orderWorkflowTimes,formatWorkflowDuration}=await import('../order-history.mjs');
+  const event=(kind,hour)=>({kind,createdAt:t(hour)});
+  const times=orderWorkflowTimes([event('created',8),event('assembly-started',9),event('assembled',10),event('resumed',11),event('assembly-started',12),event('assembled',14),event('shipped',15)]);
+  assert.deepEqual(times,{assembly:7200000,toAssembled:21600000,toShipment:25200000});
+  assert.equal(formatWorkflowDuration(times.assembly),'2 ч');
+  assert.equal(formatWorkflowDuration(null),'—');
+  assert.equal(orderWorkflowTimes([event('created',8),event('assembled',10)]).assembly,null);
+});

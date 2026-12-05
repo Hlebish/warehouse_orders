@@ -237,3 +237,58 @@ export function getLatestOrderEvent(history) {
     return time && time >= orderHistoryMillis(latest?.createdAt) ? event : latest;
   }, null);
 }
+
+// Checklist counts actual positions, not the number of defect records. A pending
+// defect takes precedence over a checked box; removed positions are excluded.
+export function assemblyProgress(order = {}) {
+  const defects = (order.entries || []).filter(entry => entry.kind === 'defect');
+  const lines = (order.articles || []).map((line, index) => {
+    const matches = defects.filter(entry => Number.isInteger(entry.articleIndex) ? entry.articleIndex === index : entry.article === line.article);
+    const state = matches.some(entry => entry.decision === 'Удалена из заказа') ? 'removed'
+      : matches.some(entry => !entry.decision) ? 'defect'
+      : line.collected === true || matches.some(entry => entry.decision === 'Подтверждён') ? 'ready' : 'remaining';
+    return {index, state, quantity: Math.max(1, Number(line.quantity) || 1)};
+  });
+  const included = lines.filter(line => line.state !== 'removed');
+  const ready = included.filter(line => line.state === 'ready');
+  const units = list => list.reduce((sum, line) => sum + line.quantity, 0);
+  return {lines, total: included.length, ready: ready.length, remaining: included.filter(line => line.state === 'remaining').length,
+    defects: included.filter(line => line.state === 'defect').length, removed: lines.length - included.length,
+    totalUnits: units(included), readyUnits: units(ready), percent: included.length ? Math.round(100 * ready.length / included.length) : 0};
+}
+
+export const DEFECT_TYPES = Object.freeze(['Вмятина','Царапина','Трещина','Деформация','Скол','Повреждение крепления','Повреждение покрытия','Некорректная комплектация','Другое']);
+export function splitDefectDescription(text = '') {
+  const value = String(text);
+  const match = /^Тип дефекта: ([^\n]+)\n/.exec(value);
+  return match && DEFECT_TYPES.includes(match[1]) ? {type: match[1], description: value.slice(match[0].length)} : {type: '', description: value};
+}
+export function formatDefectDescription(type, description) {
+  const text = String(description || '').trim();
+  return DEFECT_TYPES.includes(type) ? 'Тип дефекта: ' + type + '\n' + text : text;
+}
+export function formatWorkflowDuration(milliseconds) {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return '—';
+  const minutes = Math.floor(milliseconds / 60000);
+  if (!minutes) return '< 1 мин';
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60);
+  return [days && days + ' д', hours && hours + ' ч', minutes % 60 && minutes % 60 + ' мин'].filter(Boolean).join(' ');
+}
+export function orderWorkflowTimes(history = []) {
+  let created = 0, started = 0, assembled = 0, shipped = 0, assembly = null;
+  for (const event of history) {
+    const time = orderHistoryMillis(event.createdAt);
+    if (!time) continue;
+    if (event.kind === 'created') created ||= time;
+    if (event.kind === 'assembly-started') { started = time; assembly = null; }
+    if (event.kind === 'resumed') { started = 0; assembled = 0; shipped = 0; assembly = null; }
+    if (event.kind === 'assembly-finished' && started && time >= started) { assembly = time - started; started = 0; }
+    if (event.kind === 'assembled') {
+      assembled = time;
+      if (started && time >= started) { assembly = time - started; started = 0; }
+    }
+    if (['shipped','pickup','shipment-recorded'].includes(event.kind)) shipped = time;
+  }
+  return {assembly, toAssembled: created && assembled >= created ? assembled - created : null,
+    toShipment: created && shipped >= created ? shipped - created : null};
+}

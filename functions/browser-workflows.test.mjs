@@ -1,3 +1,4 @@
+import {formatDefectDescription} from '../order-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ const between=(start,end)=>{const a=source.indexOf(start),b=source.indexOf(end,a
 const clone=value=>JSON.parse(JSON.stringify(value));
 function harness(order,overrides={}){
  const data=clone(order),events=[];
- const context={
+ const context={formatDefectDescription,
    state:{role:'warehouse',orders:[clone(order)]},selectedId:order.id,signedInUser:{uid:'worker'},canManageUsers:false,
    profileName:'Сотрудник',roles:{warehouse:'Кладовщик'},db:{},serverCache:new Map(),pendingWrites:new Set(),pendingOrderData:new Map(),
    console:{error(){},warn(){}},crypto:{randomUUID:()=> 'entry-id'},modal:{hidden:false,dataset:{orderDetail:order.id}},

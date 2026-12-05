@@ -69,3 +69,32 @@ export function createWarehouseMapPanel() {
     }
   };
 }
+
+// Preserve complete article identity, including suffixes. Do not use substring matching.
+export function articleHistoryKey(value) {
+  const raw=String(value||'').normalize('NFKC').trim(),text=raw.toUpperCase();
+  const ap=text.match(/^A[ \t-]*P[ \t-]*[A-Z][ \t-]*[A-Z][ \t-]*\d(?:[ \t-]*\d)*(?:[A-Z][A-Z0-9]*|-[A-Z][A-Z0-9]*|[ \t-]+[A-Z]\d*(?![A-Z0-9]))?/);
+  return (ap?.[0]||mapArticleQuery(raw).toUpperCase()).replace(/[^\p{L}\p{N}]/gu,'');
+}
+
+export function buildPickTargets(order, progress, locations) {
+  const targets=[], missing=[];
+  for(const line of progress.lines.filter(line=>line.state==='remaining')){
+    const item=order.articles[line.index],article=String(item.article||'').trim();
+    const cells=validMapCells(locations.get(article)||[]);
+    const target={article:mapArticleQuery(article),quantity:line.quantity,cells};
+    (cells.length&&target.article?targets:missing).push(target);
+  }
+  return {targets,missing};
+}
+
+export function warehousePickRouteUrl(targets,orderId,sourceOrigin) {
+  const url=new URL(warehouseMapPageUrl('',[],orderId,sourceOrigin));
+  url.searchParams.delete('article');
+  for(const target of targets){
+    const cells=validMapCells(target.cells);
+    if(!cells.length||!target.article)continue;
+    url.searchParams.append('pick',JSON.stringify([String(target.article).slice(0,120),Math.max(1,Number(target.quantity)||1),cells]));
+  }
+  return url.toString();
+}

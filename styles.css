@@ -8851,3 +8851,12 @@ body.dark-theme #directChatMessages .direct-forwarded-label{color:#b1bac3}
 .defect-circle-size label{display:grid!important;grid-template-columns:1fr auto;align-items:center;gap:4px 12px;font-size:13px;font-weight:600}
 .defect-circle-size output{font-variant-numeric:tabular-nums;color:var(--text);font-weight:700}
 .defect-circle-size input[type="range"]{grid-column:1/-1;display:block;width:100%;min-width:0;max-width:none;height:44px;min-height:44px;margin:0;padding:0;border:0;background:transparent;accent-color:#e44653;cursor:pointer;touch-action:pan-y}
+
+.smart-pick-route{width:100%;min-height:44px;font-weight:750}
+.article-defect-history{display:grid;gap:12px}
+.article-defect-history h3{margin:0;overflow-wrap:anywhere}
+#articleDefectResults{display:grid;gap:10px}
+.article-defect-record{padding:12px;border:1px solid var(--line);border-radius:12px;display:grid;gap:8px;min-width:0}
+.article-defect-record header{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.article-defect-record header span,.article-defect-record small{color:var(--muted);font-size:12px}
+.article-defect-record p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}

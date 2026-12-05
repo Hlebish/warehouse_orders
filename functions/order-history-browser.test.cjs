@@ -145,6 +145,7 @@ async function run(){
   assert.equal(await page.locator('.order-card-progress').isVisible(),true);
   assert.equal(await page.locator('#assemblyArticleSearch,#assemblyFilter,[data-action="toggle-assembly"],[data-action="add-defect"]').count(),0);
   assert.equal(await page.locator('[data-assembly-state]:visible').count(),1);
+  assert.equal(await page.locator('#orderCardArticles .order-article-view').evaluate(node=>getComputedStyle(node).backgroundColor),await page.locator('.order-card-info').first().evaluate(node=>getComputedStyle(node).backgroundColor));
   assert.match(await page.locator('.order-delivery-summary').textContent(),/Оплата\s*Неизвестно/);
   assert.equal(await page.locator('[data-action="print-driver-order"]').count(),0);
   assert.equal(await page.locator('.order-summary').count(),0);

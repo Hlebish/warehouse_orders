@@ -3015,8 +3015,8 @@ const historyLoaded=serverEntriesLoaded.has(id),history=buildOrderHistory(o,{his
   ${attention}
   <section id="orderCardActions" class="order-card-overview order-card-tab" role="tabpanel" aria-labelledby="tab-orderCardActions" hidden>
     ${orderDeliverySummary(o)}
-    ${commentsHtml}
     <section id="orderCardArticles" class="order-card-articles" aria-label="Товары заказа">${articlesHtml}</section>
+    ${commentsHtml}
   </section>
   <section id="orderCardHistory" class="order-history order-card-tab" role="tabpanel" aria-labelledby="tab-orderCardHistory" hidden><div class="order-history-heading"><h3 class="detail-section-title">История заказа</h3><span>${history.length} ${plural(history.length,'событие','события','событий')}</span></div>${!historyLoaded?'<p class="order-history-loading" role="status">Загружаем события и комментарии…</p>':''}${timingHtml}<div class="order-search-fields"><label>Поиск в истории<input type="search" id="timelineQuery" placeholder="Сотрудник, текст, артикул…"></label><label>Тип события<select id="timelineKind"><option value="">Все события</option></select></label><small id="timelineMatches" role="status"></small></div><div class="timeline">${entries}</div></section>
  </div>`,[button('Закрыть','close'),button('＋ Комментарий','add-comment','primary-button')],'КАРТОЧКА ЗАКАЗА');

@@ -377,7 +377,7 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  assert.match(first.html,/order-card-heading[\s\S]*id="orderCardManagement"[\s\S]*order-card-progress[\s\S]*id="orderCardJump"/);
  assert.equal((first.html.match(/id="orderCardManagement"/g)||[]).length,1);
  const overview=first.html.split('id="orderCardActions" class=')[1].split('id="orderCardHistory" class=')[0];
- assert.match(overview,/order-delivery-summary[\s\S]*order-card-comments[\s\S]*data-order-comment-id="comment-2"[\s\S]*data-order-comment-id="comment-1"/);
+ assert.match(overview,/order-delivery-summary[\s\S]*id="orderCardArticles"[\s\S]*data-assembly-state="remaining"[\s\S]*order-card-comments[\s\S]*data-order-comment-id="comment-2"[\s\S]*data-order-comment-id="comment-1"/);
  assert.doesNotMatch(overview,/data-order-history-id|Служебное событие|Состав заказа|assemblyFilter|assemblyMatches|data-assembly-filter/);
  assert.match(overview,/id="orderCardArticles"[\s\S]*data-action="open-pick-route"[\s\S]*data-assembly-state="ready"[\s\S]*data-assembly-state="remaining"/);
  assert.equal((first.html.match(/role="tab"/g)||[]).length,2);

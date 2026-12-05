@@ -59,14 +59,14 @@ async function run(){
    },dark);
    const create=await page.locator('#newOrderButton').evaluate(button=>{
     const box=button.getBoundingClientRect(),heading=button.closest('.panel-heading').getBoundingClientRect();
-    return {position:getComputedStyle(button).position,top:box.top,bottom:box.bottom,left:box.left,right:box.right,height:box.height,headingTop:heading.top,headingBottom:heading.bottom,headingRight:heading.right};
+    return {position:getComputedStyle(button).position,top:box.top,bottom:box.bottom,left:box.left,right:box.right,height:box.height,headingTop:heading.top,headingBottom:heading.bottom,headingRight:heading.right,searchRight:button.closest('.panel-heading').querySelector('.list-controls').getBoundingClientRect().right};
    });
    assert.equal(await page.locator('.create-order-row').count(),0);
    assert.ok(create.left>=0&&create.right<=width+1,'create action stays inside viewport');
    assert.notEqual(create.position,'fixed');
    assert.notEqual(create.position,'sticky');
    assert.ok(create.top>=create.headingTop&&create.bottom<=create.headingBottom&&create.right<=create.headingRight,'create action stays inside the heading on every screen');
-   if(width<=720)assert.ok(create.height>=44,'mobile action has a comfortable tap target');
+   if(width<=720){assert.ok(create.height>=44,'mobile action has a comfortable tap target');assert.ok(Math.abs(create.searchRight-create.right)<=2,'create action aligns with right edge of search controls');}
    const metrics=await page.locator('.stat-card:visible').evaluateAll(nodes=>nodes.map(node=>{
     const badge=node.querySelector('.stat-icon'),icon=badge.querySelector('svg'),count=node.querySelector('strong'),label=node.querySelector('.stat-label');
     const box=node.getBoundingClientRect(),badgeBox=badge.getBoundingClientRect(),numberBox=count.getBoundingClientRect(),labelBox=label.getBoundingClientRect();
@@ -105,10 +105,14 @@ async function run(){
    assert.deepEqual(await page.locator('.app-shell button').evaluateAll(nodes=>nodes.filter(node=>getComputedStyle(node).backgroundImage.includes('gradient')).map(node=>node.id||node.className)),[],'buttons must have flat fills in both themes');
    if(dark){
     const paint=selector=>page.locator(selector).first().evaluate(node=>getComputedStyle(node).backgroundColor);
-    assert.equal(await paint('body'),'rgb(1, 4, 9)','dark canvas');
+    assert.equal(await paint('body'),'rgb(11, 16, 22)','dark canvas');
     assert.equal(await paint('.orders-panel'),'rgb(13, 17, 23)','dark panel');
     assert.equal(await paint('#newOrderButton'),'rgb(35, 134, 54)','primary action');
-    assert.equal(await paint('.filter-button'),'rgb(33, 38, 45)','neutral control');
+    assert.equal(await paint('.filter-button'),'rgb(22, 27, 34)','neutral control');
+    assert.equal(await paint('.list-controls'),'rgb(13, 17, 23)','no separate light toolbar');
+    assert.equal(await paint('.list-controls .search-box'),'rgb(18, 24, 32)','graphite search fill');
+    assert.equal(await paint('#searchInput'),'rgba(0, 0, 0, 0)','search input shares wrapper fill');
+    assert.equal(await paint('#dateFromFilter'),'rgba(0, 0, 0, 0)','date shares wrapper fill');
    }
    if(!dark){const bad=await inspect();assert.deepEqual(bad,[],'dark surfaces on light dashboard');assert.deepEqual(await readable(lightThemeText),[],'light dashboard text contrast');const bg=await page.locator('body').evaluate(node=>getComputedStyle(node).backgroundColor);assert.notEqual(bg,'rgb(255, 255, 255)');}
    if([1920,1440,390].includes(width))await page.screenshot({path:path.join(os.tmpdir(),'warehouse-theme-'+(dark?'dark':'light')+'-'+width+'.png'),fullPage:true});
@@ -202,7 +206,16 @@ async function run(){
 
    await page.evaluate(()=>window.setStatusOrders(['Создан','Отгружен кладовщиком','Отменён']));
    assert.equal(await secondarySection.isVisible(),false,'primary and completed orders leave no additional row');
-   await page.evaluate(()=>window.setStatusOrders([]));
+   await page.evaluate(()=>{document.body.classList.add('dark-theme');window.setStatusOrders(['Перенесен','Создан']);});
+  for(const width of [390,1440]){
+   await page.setViewportSize({width,height:1000});
+   const paint=selector=>page.locator(selector).first().evaluate(node=>getComputedStyle(node).backgroundColor);
+   assert.equal(await paint('.secondary-stats button[data-stat-key="Перенесен"]'),'rgb(16, 21, 28)');
+   assert.equal(await paint('#ordersBody tr.date-separator td'),'rgb(13, 17, 23)');
+   assert.equal(await paint('#ordersBody tr.order-card-row'),'rgb(16, 21, 28)');
+   if(width<=720)assert.equal(await paint('#ordersBody tr.order-card-row td'),'rgba(0, 0, 0, 0)');
+  }
+  await page.evaluate(()=>window.setStatusOrders([]));
    assert.equal(await secondarySection.isVisible(),false,'empty queues leave no additional row');
    assert.equal(await page.locator('.inspection-stat-section').isHidden(),true);
    for(const id of ['inspectionPendingCard','inspectionCheckedCard','inspectionDefectsCard'])assert.equal(await page.locator('#'+id).isHidden(),true);

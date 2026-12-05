@@ -274,7 +274,7 @@ const savedTheme=localStorage.getItem('ampTheme')||'dark';
 function applyTheme(theme){
   const next=theme==='dark'?'dark':'light';
   document.body.classList.toggle('dark-theme',next==='dark');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',next==='dark'?'#010409':'#e4ebe7');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',next==='dark'?'#0b1016':'#e4ebe7');
   localStorage.setItem('ampTheme',next);
   return next;
 }

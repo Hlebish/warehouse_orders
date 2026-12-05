@@ -165,6 +165,7 @@ async function run(){
     const foregroundDataSync={repaint(){}},todayFormatter=new Intl.DateTimeFormat('ru');
     const signedInUser=null,fullOrderHistoryRequested=true,fullOrderHistoryReady=true;
     const fullOrderHistoryWaiters=new Set(),archiveLookupRows=[],archiveLookupPending=false;
+    const clearArchiveLookup=()=>{},scheduleArchiveSearch=()=>{},archiveLookupStatus='';
     const orderDisplayDate=o=>o.createdAt,localDateKey=()=>'',orderSearchText=()=>'',isDateInRange=()=>true,asDate=value=>new Date(value);
     ${orderWindowModule}
     ${orderSearchModule}

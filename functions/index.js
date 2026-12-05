@@ -1755,3 +1755,19 @@ exports.manageGeneratorHours = onCall(async request => {
 
 // Separate callable prevents a new client from writing to an old single-generator backend.
 exports.manageGeneratorHoursV2 = exports.manageGeneratorHours;
+
+// Persistent all-time order history search. Index is maintained by Admin SDK
+// and exposed only through the same active-employee access gate as orders.
+const orderHistoryIndex = require('./order-history-index').createHistoryIndex(db, FieldPath);
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+exports.syncOrderHistoryIndex = onDocumentWritten({document:'orders/{orderId}',retry:true},event=>orderHistoryIndex.sync(event.params.orderId));
+exports.syncOrderEntryHistoryIndex = onDocumentWritten({document:'orders/{orderId}/entries/{entryId}',retry:true},event=>orderHistoryIndex.sync(event.params.orderId));
+exports.backfillOrderHistoryIndex = onSchedule({schedule:'every 5 minutes',timeoutSeconds:300,maxInstances:1},async()=>{const deadline=Date.now()+230000;while(Date.now()<deadline){if((await orderHistoryIndex.backfill()).ready)break;}});
+exports.searchOrderHistoryV1 = onCall({timeoutSeconds:120,memory:'512MiB'},async request=>{
+  if(!request.auth?.uid)throw new HttpsError('unauthenticated','Войдите в систему.');
+  const actor=(await db.collection('users').doc(request.auth.uid).get()).data();
+  if(actor?.active!==true)throw new HttpsError('permission-denied','Доступ отключён.');
+  const data=request.data||{};
+  if(data.mode==='defects'?typeof data.article!=='string':typeof data.query!=='string')throw new HttpsError('invalid-argument','Укажите поисковый запрос.');
+  return orderHistoryIndex.search(data);
+});

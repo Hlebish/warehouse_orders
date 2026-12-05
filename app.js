@@ -45,8 +45,6 @@ const canEditOrder=o=>!!o&&!isShipmentLocked(o);
 
  // Cache derived search text per order object so typing in the search field does not
  // repeatedly rebuild article strings for every row. The signature detects local edits.
-const historySearchIndex = new Map();
-let historySearchRun = 0;
 const searchDate = value => value ? [localDateKey(value),fmtDateTime(value)].join(' ') : '';
 function searchableEvents(order, entries) {
   return buildOrderHistory({...order,entries},{staffDirectory}).map(event=>eventSearchText(event,searchDate)).join(' ');
@@ -56,34 +54,12 @@ function orderSearchText(order) {
     item.shipmentChecked?'проверено к отгрузке':''].join(' '));
   return normalizeSearch([orderDataText(order,searchDate), orderDeliveryLabels[order.deliveryType || 'city'],
     orderPaymentLabel(order.paymentType), order.assemblyInProgress?'сборка начата':'', ...articles,
-    historySearchIndex.get(order.id) || searchableEvents(order,order.entries || [])].join(' '));
+    searchableEvents(order,order.entries || [])].join(' '));
 }
 async function indexEntryHistory() {
-  const run=++historySearchRun, button=$('indexEntryHistory'), progress=$('entrySearchProgress');
-  button.disabled=true;
-  progress.textContent='Загружаем список заказов…';
-  try {
-    const ready=await ensureFullOrderHistory();
-    if(run!==historySearchRun)return;
-    if(!ready)throw new Error('orders unavailable');
-    const orders=[...state.orders];
-    let next=0,done=0,failed=0;
-    async function worker() {
-      while(run===historySearchRun && next<orders.length){
-        const order=orders[next++];
-        try {
-          const snapshot=await getDocsFromServer(collection(db,'orders',order.id,'entries'));
-          if(run!==historySearchRun)return;
-          historySearchIndex.set(order.id,searchableEvents(order,snapshot.docs.map(d=>entryFromCloud(d.id,d.data()))));
-        } catch {if(run!==historySearchRun)return; failed++;historySearchIndex.delete(order.id);}
-        done++;
-        progress.textContent='Проверено заказов: '+done+' из '+orders.length+(failed?' · не удалось загрузить: '+failed:'');
-      }
-    }
-    await Promise.all(Array.from({length:4},worker));
-    if(run===historySearchRun){button.textContent='Обновить поиск по истории';render();}
-  } catch {if(run===historySearchRun)progress.textContent='Не удалось загрузить заказы. Проверьте соединение и повторите.';}
-  finally {if(run===historySearchRun)button.disabled=false;}
+  clearArchiveLookup();
+  if(!$('searchInput').value.trim()){$('entrySearchProgress').textContent='Введите артикул, номер, клиента, комментарий или другое слово в поиске.';return;}
+  scheduleRender();
 }
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1082,7 +1058,7 @@ onMessage(messaging,async payload=>{
     notify(message,orderId,target,target==='chat'?'chat':'orders');
   }
 });
-function stopCloud(){orderCommentCounts.clear();historySearchRun++;historySearchIndex.clear();$('indexEntryHistory').disabled=false;$('indexEntryHistory').textContent='Искать также по истории всех заказов';$('entrySearchProgress').textContent='Для поиска по комментариям, дефектам и решениям загрузите историю записей.';clearStaffTemporaryPassword(true);lastBackendVersionCheck=0;clearArchiveLookup();persistOrderFormDraft();activeOrderFormDraft=null;fullOrderHistoryRequested=false;fullOrderHistoryReady=false;settleFullOrderHistory(false);if(generatorScreen.isOpen())closeModal();inspectionItems.stop();foregroundDataSync.reset();serverEntriesLoaded.clear();directPhotoCache.clear();directPhotoRequests.clear();flushOrdersCache();if(ordersRetryTimer!==null){clearTimeout(ordersRetryTimer);ordersRetryTimer=null}ordersRetryDelay=3000;ordersConnectionNoticeShown=false;ordersListenerBlocked=false;profileUnsubscribe?.();ordersUnsubscribe?.();chatUnsubscribe?.();chatBadgeUnsubscribe?.();chatUnreadReceiptUnsubscribe?.();notificationsUnsubscribe?.();profileUnsubscribe=ordersUnsubscribe=chatUnsubscribe=chatBadgeUnsubscribe=chatUnreadReceiptUnsubscribe=notificationsUnsubscribe=null;chatUnreadReceiptCount=0;chatLegacyUnread=false;chatUnread=false;for(const stop of entryUnsubscribes.values())stop();entryUnsubscribes.clear();for(const stop of defectEntryUnsubscribes.values())stop();defectEntryUnsubscribes.clear();serverCache.clear();state.orders=[];state.notices=[]}
+function stopCloud(){orderCommentCounts.clear();$('indexEntryHistory').disabled=false;$('indexEntryHistory').textContent='Обновить поиск по истории';$('entrySearchProgress').textContent='Поиск автоматически проверяет всю историю заказов.';clearStaffTemporaryPassword(true);lastBackendVersionCheck=0;clearArchiveLookup();persistOrderFormDraft();activeOrderFormDraft=null;fullOrderHistoryRequested=false;fullOrderHistoryReady=false;settleFullOrderHistory(false);if(generatorScreen.isOpen())closeModal();inspectionItems.stop();foregroundDataSync.reset();serverEntriesLoaded.clear();directPhotoCache.clear();directPhotoRequests.clear();flushOrdersCache();if(ordersRetryTimer!==null){clearTimeout(ordersRetryTimer);ordersRetryTimer=null}ordersRetryDelay=3000;ordersConnectionNoticeShown=false;ordersListenerBlocked=false;profileUnsubscribe?.();ordersUnsubscribe?.();chatUnsubscribe?.();chatBadgeUnsubscribe?.();chatUnreadReceiptUnsubscribe?.();notificationsUnsubscribe?.();profileUnsubscribe=ordersUnsubscribe=chatUnsubscribe=chatBadgeUnsubscribe=chatUnreadReceiptUnsubscribe=notificationsUnsubscribe=null;chatUnreadReceiptCount=0;chatLegacyUnread=false;chatUnread=false;for(const stop of entryUnsubscribes.values())stop();entryUnsubscribes.clear();for(const stop of defectEntryUnsubscribes.values())stop();defectEntryUnsubscribes.clear();serverCache.clear();state.orders=[];state.notices=[]}
 let pendingOrderEntryFocus=(()=>{const params=new URLSearchParams(location.search);return params.get('order')&&params.get('entry')?{orderId:params.get('order'),entryId:params.get('entry')}:null;})();
 const serverEntriesLoaded=new Set();
 const orderCommentCounts=createVisibleCommentCounts({
@@ -1114,7 +1090,6 @@ function watchOrderEntries(id){
   if(!es.metadata.fromCache)serverEntriesLoaded.add(id);
   const entries=es.docs.map(x=>entryFromCloud(x.id,x.data())).sort((a,b)=>(asDate(a.createdAt)?.getTime()||0)-(asDate(b.createdAt)?.getTime()||0)||String(a.id).localeCompare(String(b.id)));
   const item=state.orders.find(o=>o.id===id);if(!item)return;
-  if(historySearchIndex.has(id)&&!es.metadata.fromCache)historySearchIndex.set(id,searchableEvents(item,entries));
   const before=JSON.stringify(item.entries||[]);item.entries=entries;
   serverCache.set(id,{...serverCache.get(id),entries:entries.map(x=>({...x}))});
   saveOrdersCache();
@@ -1154,8 +1129,7 @@ function watchPendingDefectOrders(){
   defectEntryUnsubscribes.set(id,onSnapshot(collection(db,'orders',id,'entries'),es=>{
    const item=state.orders.find(o=>o.id===id);if(!item)return;
    const entries=es.docs.map(x=>entryFromCloud(x.id,x.data())).sort((a,b)=>(asDate(a.createdAt)?.getTime()||0)-(asDate(b.createdAt)?.getTime()||0)||String(a.id).localeCompare(String(b.id)));
-   if(historySearchIndex.has(id)&&!es.metadata.fromCache)historySearchIndex.set(id,searchableEvents(item,entries));
-  const before=JSON.stringify(item.entries||[]);item.entries=entries;
+   const before=JSON.stringify(item.entries||[]);item.entries=entries;
    serverCache.set(id,{...serverCache.get(id),entries:entries.map(x=>({...x}))});
    saveOrdersCache();
    if(before!==JSON.stringify(entries))scheduleRender();
@@ -1762,46 +1736,47 @@ function scheduleRender(){
     render();
   });
 }
-let archiveLookupTimer=null,archiveLookupKey='',archiveLookupRows=[],archiveLookupPending=false;
+let archiveLookupTimer=null,archiveLookupKey='',archiveLookupRows=[],archiveLookupPending=false,archiveLookupStatus='';
+const searchHistoryCallable=httpsCallable(warehouseFunctions,'searchOrderHistoryV1',{timeout:120000});
 function clearArchiveLookup(){
  if(archiveLookupTimer!==null)clearTimeout(archiveLookupTimer);
- archiveLookupTimer=null;archiveLookupKey='';archiveLookupRows=[];archiveLookupPending=false;
+ archiveLookupTimer=null;archiveLookupKey='';archiveLookupRows=[];archiveLookupPending=false;archiveLookupStatus='';
 }
 function scheduleArchiveSearch(raw){
  const text=String(raw||'').trim(),uid=signedInUser?.uid;
- if(!uid||!text||fullOrderHistoryRequested){clearArchiveLookup();return;}
- const key=JSON.stringify([uid,text]);
+ if(!uid||!text){clearArchiveLookup();return;}
+ const key=JSON.stringify([uid,normalizeSearch(text)]);
  if(archiveLookupKey===key)return;
  clearArchiveLookup();archiveLookupKey=key;archiveLookupPending=true;
- archiveLookupTimer=setTimeout(async()=>{
+ const current=()=>signedInUser?.uid===uid&&archiveLookupKey===key;
+ const lookup=async()=>{
   archiveLookupTimer=null;
-  const current=()=>signedInUser?.uid===uid&&archiveLookupKey===key&&!fullOrderHistoryRequested;
   if(!current())return;
-  // Exact order numbers can use Firestore's existing single-field index.
-  // General substring/article searches still use the complete history so results are not lost.
-  if(!/^(?:[\p{L}]+[- /]?)?\d[\p{L}\d /-]*$/u.test(text)){archiveLookupPending=false;requestFullOrderHistory();return;}
   try{
-   const variants=[...new Set([text,text.toLocaleUpperCase('ru')])];
-   const snapshots=await Promise.all(variants.map(value=>getDocsFromServer(query(collection(db,'orders'),where('number','==',value)))));
+   const {data}=await searchHistoryCallable({query:text});
    if(!current())return;
-   const matches=new Map();
-   for(const snap of snapshots)for(const docSnap of snap.docs){
-    const data=docSnap.data();matches.set(docSnap.id,{...data,id:docSnap.id,author:data.createdByName||'Сотрудник',articles:Array.isArray(data.articles)?data.articles:[],entries:[]});
+   if(!data.ready){
+    archiveLookupStatus='Индекс архива создаётся · '+(data.indexedOrders||0)+' заказов';
+    archiveLookupTimer=setTimeout(lookup,5000);
+   }else{
+    archiveLookupRows=data.rows||[];archiveLookupPending=false;archiveLookupStatus='Поиск по всей истории';
    }
-   archiveLookupRows=[...matches.values()];archiveLookupPending=false;
-   if(!matches.size){requestFullOrderHistory();return;}
-   scheduleRender();
-  }catch(error){if(current()){archiveLookupPending=false;requestFullOrderHistory();}}
- },500);
+  }catch(error){
+   if(!current())return;
+   archiveLookupPending=false;archiveLookupStatus='Поиск по архиву недоступен · показаны загруженные заказы';
+  }
+  scheduleRender();
+ };
+ archiveLookupTimer=setTimeout(lookup,350);
 }
 function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLowerCase('ru');const dateFrom=$('dateFromFilter')?.value||'';const dateTo=$('dateToFilter')?.value||'';const delivery=$('deliveryFilter').value,payment=$('paymentFilter').value,dateField=$('orderDateField').value;
  const filtering=Boolean(search||delivery||payment||dateFrom||dateTo);
- if(signedInUser&&!fullOrderHistoryRequested&&(filtering||ARCHIVE_STATUSES.includes(activeFilter)))queueMicrotask(requestFullOrderHistory);else if(!fullOrderHistoryRequested)scheduleArchiveSearch($('searchInput').value);const historyButton=$('loadFullOrderHistory');if(historyButton){historyButton.hidden=fullOrderHistoryReady;historyButton.disabled=fullOrderHistoryWaiters.size>0;historyButton.textContent=historyButton.disabled?'Загрузка истории…':'Загрузить всю историю';}const orderSource=search&&!fullOrderHistoryReady&&archiveLookupRows.length?[...new Map([...archiveLookupRows,...state.orders].map(o=>[o.id,o])).values()]:state.orders;const candidates=orderSource.filter(order=>matchesOrderFields(order,{delivery,payment,dateField,dateFrom,dateTo},orderDisplayDate,localDateKey)&&
-   (!search||matchesSearch(orderSearchText(order),search)));
+ if(search)scheduleArchiveSearch($('searchInput').value);else{clearArchiveLookup();if(signedInUser&&!fullOrderHistoryRequested&&(filtering||ARCHIVE_STATUSES.includes(activeFilter)))queueMicrotask(requestFullOrderHistory);}const historyButton=$('loadFullOrderHistory');if(historyButton){historyButton.hidden=fullOrderHistoryReady;historyButton.disabled=fullOrderHistoryWaiters.size>0;historyButton.textContent=historyButton.disabled?'Загрузка истории…':'Загрузить всю историю';}const indexedIds=new Set(archiveLookupRows.map(o=>o.id));const orderSource=search?[...new Map([...archiveLookupRows,...state.orders].map(o=>[o.id,o])).values()]:state.orders;const candidates=orderSource.filter(order=>matchesOrderFields(order,{delivery,payment,dateField,dateFrom,dateTo},orderDisplayDate,localDateKey)&&
+   (!search||indexedIds.has(order.id)||matchesSearch(orderSearchText(order),search)));
  const orders=sortOrderRows(candidates,{activeFilter,search:'',includeKamyanske:filtering,orderDisplayDate,localDateKey,asDate});
  const emptyFiltered=filtering||activeFilter!=='all';
- $('emptyState').querySelector('b').textContent=dateFrom&&dateTo&&dateFrom>dateTo?'Начало периода позже окончания':emptyFiltered?'Подходящих заказов нет':'Заказов пока нет';
- $('emptyState').querySelector('span').textContent=emptyFiltered?'Измените условия поиска или сбросьте фильтры.':'Добавьте номер заказа после сборки.';
+ $('emptyState').querySelector('b').textContent=dateFrom&&dateTo&&dateFrom>dateTo?'Начало периода позже окончания':search&&archiveLookupPending?'Ищем по истории…':search&&archiveLookupStatus.includes('недоступен')?'Архив пока недоступен':emptyFiltered?'Подходящих заказов нет':'Заказов пока нет';
+ $('emptyState').querySelector('span').textContent=search&&archiveLookupPending?'Проверяем индекс всех заказов.':search&&archiveLookupStatus.includes('недоступен')?'Не удалось проверить всю историю. Повторите поиск.':emptyFiltered?'Измените условия поиска или сбросьте фильтры.':'Добавьте номер заказа после сборки.';
  $('emptyAddButton').hidden=emptyFiltered;
  const hasDateFilter=!!(dateFrom||dateTo);$('clearDateButton').hidden=!hasDateFilter;const filteredOrderCount=orders.length;const pageCount=Math.max(1,Math.ceil(filteredOrderCount/ordersPageSize));currentOrdersPage=Math.max(1,Math.min(currentOrdersPage,pageCount));const pageOrders=orders.slice((currentOrdersPage-1)*ordersPageSize,currentOrdersPage*ordersPageSize);orderCommentCounts.sync(signedInUser?pageOrders.map(order=>order.id):[]);const rows=[];let previousDate='',previousSection='';for(const o of pageOrders){const transferred=o.status==='Перенесен';const displayDate=transferred?(o.createdAt||o.transferredAt||o.updatedAt||o.createdAt):orderDisplayDate(o);const day=localDateKey(displayDate);const section=transferred?'transferred':'current';if(section!==previousSection){rows.push(`<tr class="date-separator ${transferred?'transferred-date-separator':'current-date-separator'}"><td colspan="7"><span>${transferred?'Перенесённые заказы · дата создания':'Текущие заказы · по дням'}</span></td></tr>`);previousSection=section;previousDate=''}if(day!==previousDate){rows.push(`<tr class="date-separator"><td colspan="7"><span>${esc(fmtDate(displayDate))}</span></td></tr>`);previousDate=day}rows.push(`<tr data-order="${esc(o.id)}" tabindex="0" role="button" aria-label="Открыть заказ № ${esc(o.number)}" class="order-card-row ${transferred?'transferred-order-row':''}"><td><a class="order-number" href="#" data-open="${esc(o.id)}">№ ${esc(o.number)}</a><span class="client-sub">создал ${esc(o.author||'Кладовщик')}</span></td><td><a class="client-name client-open" href="#" data-open="${esc(o.id)}">${esc(o.client)}</a><span class="client-sub">${fmtDateTime(displayDate)}</span></td><td><button type="button" class="row-open-status" data-open="${esc(o.id)}" title="Открыть заказ">${statusPill(o.status)}</button>${assemblyIndicator(o)}</td><td><button type="button" class="delivery-type-pill" data-open="${esc(o.id)}" title="Открыть карточку заказа"><span class="delivery-type-icon" aria-hidden="true">${o.deliveryType==='pickup'?'♧':o.deliveryType==='post'?'✉':o.deliveryType==='kamyanske'?'⌖':'↗'}</span><span>${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</span></button></td><td><button type="button" class="row-open-comments" data-open="${esc(o.id)}" title="Комментарии к заказу"><span class="comment-icon">💬</span><span class="entry-count">${orderCommentCounts.count(o)}</span></button></td><td class="time-cell">${fmtDate(displayDate)}</td><td><button class="row-menu" title="Открыть карточку" data-open="${esc(o.id)}">···</button></td></tr>`)}patchOrderRows($('ordersBody'),rows.join(''));const empty=orders.length===0;$('emptyState').classList.toggle('visible',empty);$('ordersBody').style.display=empty?'none':'';const statusCounts=Object.create(null);for(const order of state.orders)statusCounts[order.status]=(statusCounts[order.status]||0)+1;$('statTotal').textContent=statusCounts['Собран']||0;$('statCreated').textContent=statusCounts['Создан']||0;$('statPickup').textContent=statusCounts['Ожидает самовывоза']||0;
  for(const card of document.querySelectorAll('.secondary-stats > button')){
@@ -1815,7 +1790,7 @@ function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLow
   if(defectCounter.textContent!==String(count))defectCounter.textContent=String(count);
   defectCounter.toggleAttribute('data-active',count>0);
  }
- $('listSummary').textContent=`${filteredOrderCount} ${plural(filteredOrderCount,'заказ','заказа','заказов')}${fullOrderHistoryReady?'':fullOrderHistoryWaiters.size?' · история загружается':archiveLookupPending?' · поиск в архиве…':search&&archiveLookupRows.length?' · текущие + точные номера из архива':' · активные и за 30 дней'}`;const pagination=$('ordersPagination');if(pagination){const first=filteredOrderCount?(currentOrdersPage-1)*ordersPageSize+1:0;const last=Math.min(currentOrdersPage*ordersPageSize,filteredOrderCount);pagination.innerHTML=`<button type="button" class="secondary-button" data-orders-page="prev" ${currentOrdersPage<=1?'disabled':''}>← Назад</button><span>Страница ${currentOrdersPage} из ${pageCount} · ${first}–${last} из ${filteredOrderCount}</span><button type="button" class="secondary-button" data-orders-page="next" ${currentOrdersPage>=pageCount?'disabled':''}>Вперёд →</button>`;pagination.hidden=filteredOrderCount<=ordersPageSize;}$('userName').textContent=profileName||roles[state.role];$('userRole').textContent=canManageUsers?`Администратор · ${roles[state.role]}`:roles[state.role];foregroundDataSync.repaint();const versionLabel=document.querySelector('.site-version');if(versionLabel&&signedInUser)void checkBackendVersion(versionLabel,document.querySelector('meta[name="app-version"]')?.content||'');$('today').textContent=todayFormatter.format(new Date());document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.filter===activeFilter));paintNotices()}
+ $('listSummary').textContent=`${filteredOrderCount} ${plural(filteredOrderCount,'заказ','заказа','заказов')}${search?' · '+(archiveLookupStatus||(archiveLookupPending?'поиск по всей истории…':'загруженные заказы')):fullOrderHistoryReady?'':fullOrderHistoryWaiters.size?' · история загружается':' · активные и за 30 дней'}`;const pagination=$('ordersPagination');if(pagination){const first=filteredOrderCount?(currentOrdersPage-1)*ordersPageSize+1:0;const last=Math.min(currentOrdersPage*ordersPageSize,filteredOrderCount);pagination.innerHTML=`<button type="button" class="secondary-button" data-orders-page="prev" ${currentOrdersPage<=1?'disabled':''}>← Назад</button><span>Страница ${currentOrdersPage} из ${pageCount} · ${first}–${last} из ${filteredOrderCount}</span><button type="button" class="secondary-button" data-orders-page="next" ${currentOrdersPage>=pageCount?'disabled':''}>Вперёд →</button>`;pagination.hidden=filteredOrderCount<=ordersPageSize;}$('userName').textContent=profileName||roles[state.role];$('userRole').textContent=canManageUsers?`Администратор · ${roles[state.role]}`:roles[state.role];foregroundDataSync.repaint();const versionLabel=document.querySelector('.site-version');if(versionLabel&&signedInUser)void checkBackendVersion(versionLabel,document.querySelector('meta[name="app-version"]')?.content||'');$('today').textContent=todayFormatter.format(new Date());document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.filter===activeFilter));paintNotices()}
 function render(){renderOrdersUI();generatorScreen.refreshPermissions();const testsNav=$('testsNavButton');if(testsNav)testsNav.hidden=!canManageUsers;const avatar=$('profileAvatar');if(avatar)avatar.innerHTML=profileAvatarUrl?'<img src="'+esc(profileAvatarUrl)+'" alt="">':'СК';}
 function plural(n,a,b,c){n=Math.abs(n)%100;const d=n%10;return n>10&&n<20?c:d>1&&d<5?b:d===1?a:c}
 function toast(msg,orderId='',options={}){const t=document.createElement('div');t.className='toast'+(orderId?' toast-clickable':'');t.textContent=msg;if(orderId)t.addEventListener('click',()=>{t.remove();openOrder(orderId)});$('toastStack').append(t);if(!options.persistent)setTimeout(()=>t.remove(),3500);return t}
@@ -2870,28 +2845,20 @@ async function openArticleDefectHistory(index){
  const order=state.orders.find(o=>o.id===selectedId),uid=signedInUser?.uid;
  const article=order?.articles?.[index]?.article,key=articleHistoryKey(article);
  if(!uid||!key)return;
- showModal('История брака',`<section class="article-defect-history"><h3>${esc(mapArticleQuery(article))}</h3><p id="articleDefectStatus" role="status">Загружаем список заказов…</p><div id="articleDefectResults"></div></section>`,[button('Назад к заказу','back-detail')],'ИСТОРИЯ АРТИКУЛА');
+ showModal('История брака',`<section class="article-defect-history"><h3>${esc(mapArticleQuery(article))}</h3><p id="articleDefectStatus" role="status">Ищем дефекты в индексе…</p><div id="articleDefectResults"></div></section>`,[button('Назад к заказу','back-detail')],'ИСТОРИЯ АРТИКУЛА');
  const status=$('articleDefectStatus'),results=$('articleDefectResults');
  const active=()=>status.isConnected&&signedInUser?.uid===uid;
  try{
-  if(!await ensureFullOrderHistory())throw Error('Не удалось загрузить список заказов.');
-  if(!active())return;
-  const orders=[...state.orders],found=[];let next=0,done=0,failed=0;
-  async function worker(){
-   while(active()&&next<orders.length){
-    const o=orders[next++];
-    try{
-     const snap=await getDocsFromServer(query(collection(db,'orders',o.id,'entries'),where('kind','==','defect')));
-     if(!active())return;
-     const entries=snap.docs.map(d=>entryFromCloud(d.id,d.data()));
-     for(const entry of entries)if(articleHistoryKey(entry.article)===key)found.push({order:o,entry});
-    }catch{failed++;}
-    done++;
-    if(active())status.textContent='Проверено заказов: '+done+' из '+orders.length+(failed?' · ошибок: '+failed:'');
-   }
+  let response;
+  while(active()){
+   response=(await searchHistoryCallable({mode:'defects',article})).data;
+   if(!active())return;
+   if(response.ready)break;
+   status.textContent='Индекс истории создаётся · '+(response.indexedOrders||0)+' заказов обработано. Повтор через 5 секунд…';
+   await new Promise(resolve=>setTimeout(resolve,5000));
   }
-  await Promise.all(Array.from({length:Math.min(6,orders.length)},worker));
   if(!active())return;
+  const found=(response.rows||[]).map(({order,entry})=>({order,entry:entryFromCloud(entry.id,entry)})),failed=0;
   found.sort((a,b)=>(asDate(b.entry.createdAt)?.getTime()||0)-(asDate(a.entry.createdAt)?.getTime()||0));
   status.textContent='Дефектов: '+found.length+' · Заказов: '+new Set(found.map(x=>x.order.id)).size+(failed?' · Не проверено заказов: '+failed:' · История доступных заказов');
   results.innerHTML=found.map(({order:o,entry:e})=>{const detail=splitDefectDescription(e.text),decision=e.decision||'Ожидает решения';return `<article class="article-defect-record"><header><b>Заказ № ${esc(o.number)}</b><span>${esc(fmtDateTime(e.createdAt))}</span></header><small>${esc(e.author||'Сотрудник')} · ${esc(decision)}</small>${detail.type?`<span class="smart-defect-type">${esc(detail.type)}</span>`:''}<p>${esc(detail.description||'Без описания')}</p>${e.decisionText?`<p class="field-hint">Решение: ${esc(e.decisionText)}</p>`:''}${e.photos?.length?`<div class="photo-grid">${e.photos.map(p=>`<img src="${esc(p)}" data-photo="${esc(p)}" alt="Фото дефекта" loading="lazy" decoding="async">`).join('')}</div>`:''}${button('Открыть заказ','open-defect-history-order:'+o.id+':'+e.id,'small-button primary-soft')}</article>`;}).join('')||'<p class="field-hint">'+(failed?'Ничего не найдено в проверенных заказах.':'По этому артикулу дефекты не найдены.')+'</p>';

@@ -160,15 +160,18 @@ test('duplicate SKUs share their remaining quantity and cancelling the last part
   assert.throws(()=>appendOrderReturn(order,{id:'too-many',items:[{article:'A',quantity:4}]}));
 });
 
-test('numeric and prefixed order searches use indexed lookups; text searches load history',async()=>{
-  for(const text of ['12345','A-123','ЗК 42','Клиент']){
-    let timer,fullReads=0,exactReads=0;
-    const context={signedInUser:{uid:'u'},fullOrderHistoryRequested:false,db:{},clearTimeout(){},
-      setTimeout:fn=>{timer=fn;return 1;},requestFullOrderHistory:()=>fullReads++,scheduleRender(){},
-      query(){},collection(){},where(){},getDocsFromServer:async()=>{exactReads++;return {docs:[{id:'o',data:()=>({number:text})}]};}};
+test('all archive searches use the callable index, even when full order history is loaded',async()=>{
+  for(const text of ['12345','A-123','ЗК 42','Клиент','APBM2802']){
+    let timer,calls=0,fullReads=0;
+    const context={signedInUser:{uid:'u'},fullOrderHistoryRequested:true,warehouseFunctions:{},clearTimeout(){},
+      normalizeSearch:value=>value.toLowerCase(),setTimeout:fn=>{timer=fn;return 1;},
+      requestFullOrderHistory:()=>fullReads++,scheduleRender(){},
+      httpsCallable:()=>async request=>{calls++;assert.equal(request.query,text);return {data:{ready:true,rows:[{id:'o'}]}};}};
     vm.createContext(context);vm.runInContext(between('let archiveLookupTimer=', 'function renderOrdersUI()'),context);
     context.scheduleArchiveSearch(text);await timer();
-    assert.equal(fullReads,text==='Клиент'?1:0,text);
-    assert.equal(exactReads,text==='Клиент'?0:1,text);
+    assert.equal(fullReads,0,text);
+    assert.equal(calls,1,text);
+    assert.equal(vm.runInContext('archiveLookupRows.length',context),1);
+    assert.equal(vm.runInContext('archiveLookupPending',context),false);
   }
 });

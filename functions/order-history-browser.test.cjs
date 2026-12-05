@@ -142,12 +142,11 @@ async function run(){
   assert.equal(await page.locator('#orderCardArticles').isVisible(),true);
   assert.equal(await page.locator('#orderCardHistory').isVisible(),false);
   assert.equal(await page.locator('.order-card-progress').isVisible(),true);
-  await page.locator('#assemblyArticleSearch').fill('деталь-17');
+  assert.equal(await page.locator('#assemblyArticleSearch,[data-action="toggle-assembly"],[data-action="add-defect"]').count(),0);
   assert.equal(await page.locator('[data-assembly-state]:visible').count(),1);
   await page.locator('[data-assembly-filter=remaining]').click();
   assert.equal(await page.locator('[data-assembly-state]:visible').count(),0);
   await page.locator('[data-assembly-filter=all]').click();
-  await page.locator('#assemblyArticleSearch').fill('');
   assert.match(await page.locator('.order-delivery-summary').textContent(),/Оплата\s*Неизвестно/);
   assert.equal(await page.locator('[data-action="print-driver-order"]').count(),0);
   assert.equal(await page.locator('.order-summary').count(),0);
@@ -199,7 +198,7 @@ async function run(){
   for(const action of ['defect-confirm:entry-defect','defect-remove:entry-defect','defect-cancel:entry-defect','review-defect:0'])assert.equal(await page.locator('[data-action="'+action+'"]').isEnabled(),true,action);
   await page.evaluate(()=>window.qa.open('warehouse'));
   assert.equal(await page.locator('[data-action="defect-confirm:entry-defect"]').count(),0);
-  assert.equal(await page.locator('[data-action="toggle-assembly"]').isEnabled(),true);
+  assert.equal(await page.locator('[data-action="toggle-collected:0"]').isEnabled(),true);
   assert.equal(await page.locator('[data-action="open-warehouse-actions"]').isEnabled(),true);
   await page.locator('[data-order-jump=orderCardActions]').click();
   await page.locator('#orderCardManagement summary').click();

@@ -227,7 +227,8 @@ export function buildOrderHistory(order = {}, {historyLoaded = true, staffDirect
     if (!at && a.event.kind === 'created') return -1;
     if (!bt && b.event.kind === 'created') return 1;
     return (at || Infinity) - (bt || Infinity)
-      || (a.event.kind === 'created' ? -1 : b.event.kind === 'created' ? 1 : 0) || a.index - b.index;
+      || (a.event.kind === 'created' ? -1 : b.event.kind === 'created' ? 1 : 0)
+      || Number(b.event.kind === 'assembly-started') - Number(a.event.kind === 'assembly-started') || a.index - b.index;
   }).map(item => item.event);
 }
 

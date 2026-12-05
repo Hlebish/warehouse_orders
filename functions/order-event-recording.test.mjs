@@ -80,17 +80,19 @@ test('last collected position commits its action and assembled milestone with th
   assert.equal(h.remote().status,'Собран');
   assert.equal(h.remote().articles[1].collected,true);
   assert.equal(h.attempts.length,1);
-  assert.deepEqual(h.attempts[0].map(op=>op.method),['update','set','set']);
-  const events=h.entries();assert.equal(events.length,2);
-  assert.equal(events[0].article,'B');assert.equal(events[0].articleIndex,1);
-  assert.match(events[0].text,/Артикул B: собран/);
-  assert.match(events[1].text,/^Заказ собран\./);
+  assert.deepEqual(h.attempts[0].map(op=>op.method),['update','set','set','set']);
+  const events=h.entries();assert.equal(events.length,3);
+  assert.equal(events[0].text,'Начата сборка заказа.');
+  assert.equal(h.remote().assemblyInProgress,false);assert.equal(h.remote().assemblyStartedAt,h.remote().assembledAt);
+  assert.equal(events[1].article,'B');assert.equal(events[1].articleIndex,1);
+  assert.match(events[1].text,/Артикул B: собран/);
+  assert.match(events[2].text,/^Заказ собран\./);
   for(const event of events){
     assert.equal(event.kind,'system');assert.equal(event.authorId,'warehouse-worker');
     assert.equal(event.authorName,'Анна');assert.equal(event.createdAt,h.remote().assembledAt);
   }
-  assert.equal(h.context.state.orders[0].entries.length,2);
-  assert.equal(h.context.serverCache.get('order-1').entries.length,2);
+  assert.equal(h.context.state.orders[0].entries.length,3);
+  assert.equal(h.context.serverCache.get('order-1').entries.length,3);
 });
 
 test('transaction retry preserves another worker collection and uses stable event ids',async()=>{
@@ -101,7 +103,7 @@ test('transaction retry preserves another worker collection and uses stable even
   assert.equal(h.remote().status,'Собран');assert.equal(h.remote().articles[0].collected,true);
   const firstId=h.attempts[0].find(op=>op.method==='set').ref;
   assert.equal(h.attempts[1].find(op=>op.method==='set').ref,firstId);
-  assert.equal(h.entries().length,2);assert.equal(h.context.state.orders[0].entries.length,2);
+  assert.equal(h.entries().length,3);assert.equal(h.context.state.orders[0].entries.length,3);
   assert.equal(h.effects.filter(effect=>effect[0]==='push').length,1);
 });
 
@@ -112,7 +114,7 @@ test('uncollecting and assembling again retain both milestone cycles',async()=>{
   const h=harness(order);await h.context.toggleArticleCollected(1);
   assert.equal(h.remote().status,'Создан');assert.equal(h.remote().assembledAt,'');
   await h.context.toggleArticleCollected(1);
-  assert.equal(h.remote().status,'Собран');assert.equal(h.entries().length,5);
+  assert.equal(h.remote().status,'Собран');assert.equal(h.entries().length,6);
   assert.equal(h.entries().filter(event=>/^Заказ собран\./.test(event.text)).length,2);
   assert.equal(h.entries().filter(event=>/^Заказ возвращён в сборку\./.test(event.text)).length,1);
   assert.equal(h.entries()[0].authorId,'previous-worker');
@@ -324,26 +326,24 @@ test('defect annotation slider resizes the last circle only and sets the next di
   assert.deepEqual(arcs.map(mark=>mark.radius),[250]);assert.equal(size.value,'50');
 });
 
-test('article quick filters combine state and case-insensitive search, retaining visible counts',()=>{
+test('article quick filters show only the selected state and retain visible counts',()=>{
   const element=()=>({listeners:{},hidden:false,addEventListener(name,fn){this.listeners[name]=fn;}});
   const select={...element(),value:'all',options:['all','remaining','ready','defect','removed'].map(value=>({value}))};
-  const search={...element(),value:'',focus(){this.focused=true;},setSelectionRange(start,end){this.range=[start,end];}};
   const empty=element(),summary=element();
   const controls=select.options.map(({value})=>({dataset:{assemblyFilter:value},setAttribute(key,val){this[key]=val;}}));
   const rows=[['APBM2802', 'remaining'],['APBM2802A','ready'],['Капот','defect'],['FP 4819 311','removed']].map(([articleValue,assemblyState])=>({...element(),dataset:{articleValue,assemblyState}}));
   const body={querySelectorAll:key=>key==='[data-assembly-filter]'?controls:rows};
-  const context={console, $:key=>({modalBody:body,assemblyFilter:select,assemblyArticleSearch:search,assemblyEmpty:empty,assemblyMatches:summary})[key],
+  const context={console, $:key=>({modalBody:body,assemblyFilter:select,assemblyEmpty:empty,assemblyMatches:summary})[key],
     normalizeSearch:value=>String(value).normalize('NFKC').toLowerCase(),matchesSearch:(value,query)=>query.toLowerCase().split(/\s+/).filter(Boolean).every(word=>value.includes(word))};
   vm.createContext(context);vm.runInContext(between('function setOrderCardTab(', 'function renderOrderHistoryItem('),context);
-  context.wireArticleFilters('remaining','apbm2802',{start:2,end:2});
+  context.wireArticleFilters('remaining');
   assert.deepEqual(rows.map(row=>row.hidden),[false,true,true,true]);
   assert.equal(summary.textContent,'Показано 1 из 4');
-  assert.deepEqual(search.range,[2,2]);
   controls[2].onclick();assert.deepEqual(rows.map(row=>row.hidden),[true,false,true,true]);
   assert.equal(controls[2]['aria-pressed'],'true');
-  search.value='другой';search.listeners.input();
+  rows[2].dataset.assemblyState='ready';controls[3].onclick();
   assert.equal(empty.hidden,false);assert.equal(summary.textContent,'Показано 0 из 4');
-  controls[4].onclick();search.value='4819';search.listeners.input();
+  controls[4].onclick();
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,true,false]);
 });
 
@@ -392,9 +392,9 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  assert.equal(modal.dataset.orderCardTab,'orderCardActions');
  const first=rendered.at(-1);
  for(const panel of ['orderCardActions','orderCardArticles','orderCardHistory'])assert.match(first.html,new RegExp('id="'+panel+'"'));
- for(const action of ['toggle-collected:0','show-on-map','article-defect-history:0','open-pick-route','open-warehouse-actions','open-edit-menu','open-return','add-defect'])assert.match(first.html,new RegExp('data-action="'+action+'"'));
+ for(const action of ['toggle-collected:0','show-on-map','article-defect-history:0','open-pick-route','open-warehouse-actions','open-edit-menu','open-return','add-defect:0','add-defect:1'])assert.match(first.html,new RegExp('data-action="'+action+'"'));
  assert.match(first.html,/detail-client-link[^>]*>Клиент &lt;пример&gt;/);
- assert.doesNotMatch(first.html,/order-card-start|order-latest-event/);
+ assert.doesNotMatch(first.html,/order-card-start|order-latest-event|assemblyArticleSearch|data-action="(?:toggle-assembly|add-defect)"/);
  const overview=first.html.split('id="orderCardActions" class=')[1].split('id="orderCardArticles" class=')[0];
  assert.match(overview,/order-delivery-summary[\s\S]*order-card-comments[\s\S]*data-order-comment-id="comment-2"[\s\S]*data-order-comment-id="comment-1"/);
  assert.doesNotMatch(overview,/data-order-history-id|Служебное событие/);
@@ -412,4 +412,61 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  const manager=rendered.at(-1).html;
  assert.match(manager,/data-order-open-defects/);assert.match(manager,/data-action="open-manager-actions"/);
  assert.doesNotMatch(manager,/data-action="toggle-collected:0"/);assert.doesNotMatch(manager,/data-action="delete-order"/);
+});
+
+
+test('automatic map start is idempotent, and the first and last checks keep one start event',async()=>{
+ const order=base();order.articles[0].collected=false;
+ const h=harness(order);
+ await h.context.toggleAssemblyProgress(order.id,0);
+ await h.context.toggleAssemblyProgress(order.id,1);
+ assert.equal(h.remote().assemblyInProgress,true);
+ assert.equal(h.entries().filter(e=>e.text==='Начата сборка заказа.').length,1);
+ await h.context.toggleArticleCollected(0);
+ assert.equal(h.remote().assemblyInProgress,true);
+ await h.context.toggleArticleCollected(1);
+ assert.equal(h.remote().assemblyInProgress,false);
+ assert.equal(h.remote().status,'Собран');
+ assert.equal(h.entries().filter(e=>e.text==='Начата сборка заказа.').length,1);
+});
+test('map start ignores completed positions, old orders even for admins, and unauthorized roles',async()=>{
+ for(const status of ['Собран','Отгружен кладовщиком','Клиент забрал самовывозом','Отменён','Отменен','Перенесен','Возврат']){
+  const order=base();order.status=status;const h=harness(order);h.context.canManageUsers=true;
+  await h.context.toggleAssemblyProgress(order.id,1);assert.equal(h.entries().length,0,status);
+ }
+ const h=harness();await h.context.toggleAssemblyProgress('order-1',0);assert.equal(h.entries().length,0);
+ h.context.state.role='manager';await h.context.toggleAssemblyProgress('order-1',1);assert.equal(h.entries().length,0);
+});
+test('server retry noticing a different worker already started assembly does not duplicate the event',async()=>{
+ const h=harness(base(),{retryOnce:{assemblyInProgress:true,assemblyStartedBy:'another-worker'}});
+ await h.context.toggleAssemblyProgress('order-1',1);
+ assert.equal(h.entries().length,0);assert.equal(h.attempts[1].length,0);
+});
+test('first check starts assembly without a map and all ready positions finish without overriding manager status',async()=>{
+ const order=base();order.status='Одобрен на отгрузку клиенту';order.articles[0].collected=false;
+ const h=harness(order);
+ await h.context.toggleArticleCollected(0);
+ assert.equal(h.remote().assemblyInProgress,true);
+ await h.context.toggleArticleCollected(1);
+ assert.equal(h.remote().assemblyInProgress,false);assert.equal(h.remote().status,order.status);
+ assert.deepEqual(h.entries().filter(e=>/сборка заказа/i.test(e.text)).map(e=>e.text),['Начата сборка заказа.','Сборка заказа завершена.']);
+});
+
+test('simultaneous first and last check history puts the start before the completion even after reload',async()=>{
+ const h=harness();await h.context.toggleArticleCollected(1);
+ const events=buildOrderHistory({...h.remote(),entries:h.entries().reverse()});
+ const kinds=events.map(e=>e.kind);
+ assert.ok(kinds.indexOf('assembly-started')<kinds.indexOf('assembled'));
+ assert.equal(orderWorkflowTimes(events).assembly,0);
+});
+
+test('opening the 3D map waits for the auto-start write on mobile and keeps desktop popup synchronous',async()=>{
+ const actions=[];let phone=true,release;
+ const context={mapArticleQuery:s=>s,toast(){},isPhoneDevice:()=>phone,window:{open:(...args)=>actions.push(['open',...args])},state:{role:'warehouse'},canManageUsers:false,selectedId:'order-1',signedInUser:{uid:'worker'},location:{origin:'https://example.com',assign:url=>actions.push(['navigate',url])},warehouseMapPageUrl:()=>'/mobile-map',warehouseMapUrl:()=>'/desktop-map',toggleAssemblyProgress:async(id,index)=>{actions.push(['start',id,index]);await new Promise(r=>{release=r;});}};
+ vm.createContext(context);vm.runInContext(between('async function showArticleOnMap(', 'const ordersCacheKey='),context);
+ const pending=context.showArticleOnMap('A',[],0);
+ assert.deepEqual(actions,[['start','order-1',0]]);
+ release();await pending;assert.deepEqual(actions.at(-1),['navigate','/mobile-map']);
+ phone=false;actions.length=0;await context.showArticleOnMap('A',[],0);
+ assert.equal(actions[0][0],'open');assert.deepEqual(actions[1],['start','order-1',0]);release();
 });

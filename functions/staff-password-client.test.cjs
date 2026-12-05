@@ -46,7 +46,7 @@ function bindDialogLifecycle(app) {
     persistOrderFormDraft() {}, persistOpenEntryDraft() {}, activeOrderFormDraft: null, activeEntryDraft: null,
     chatUnsubscribe: null, directChatUnsubscribe: null,
     clearArchiveLookup() {}, settleFullOrderHistory() {}, inspectionItems: { stop() {} }, foregroundDataSync: { reset() {} },
-    serverEntriesLoaded: new Set(), directPhotoCache: new Map(), directPhotoRequests: new Map(), flushOrdersCache() {},
+    orderCommentCounts: { clear() {} }, serverEntriesLoaded: new Set(), directPhotoCache: new Map(), directPhotoRequests: new Map(), flushOrdersCache() {},
     ordersRetryTimer: null, profileUnsubscribe: null, ordersUnsubscribe: null, chatBadgeUnsubscribe: null,
     chatUnreadReceiptUnsubscribe: null, notificationsUnsubscribe: null, entryUnsubscribes: new Map(), defectEntryUnsubscribes: new Map(),
     serverCache: new Map(), state: { orders: [], notices: [] }

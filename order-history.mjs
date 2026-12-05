@@ -103,6 +103,50 @@ function uniqueEntries(order) {
   return entries;
 }
 
+/** The message badge counts actual comments, never workflow or defect events. */
+export function countOrderComments(order = {}) {
+  return uniqueEntries(order || {}).filter(entry => entry.kind === 'comment').length;
+}
+
+/** Subscribe only to comments on the current page, not to each order's full history. */
+export function createVisibleCommentCounts({subscribe, onChange = () => {}}) {
+  const active = new Map();
+  function sync(ids) {
+    const wanted = new Set(ids);
+    for (const [id, record] of active) {
+      if (!wanted.has(id)) {
+        active.delete(id);
+        record.stop?.();
+      }
+    }
+    for (const id of wanted) {
+      if (active.has(id)) continue;
+      const record = {count: undefined, failed: false};
+      active.set(id, record);
+      record.stop = subscribe(id, (count, fromCache = false) => {
+        if (active.get(id) !== record || fromCache || record.count === count) return;
+        record.count = count;
+        onChange();
+      }, () => {
+        if (active.get(id) !== record) return;
+        record.failed = true;
+        onChange();
+      });
+    }
+  }
+  return {
+    sync,
+    clear: () => sync([]),
+    count(order) {
+      const record = active.get(order.id);
+      if (record?.count !== undefined) return record.count;
+      const cached = countOrderComments(order);
+      // No local history is not proof that there are zero comments.
+      return record && !record.failed && !order.entries?.length ? '…' : cached;
+    }
+  };
+}
+
 export function getOrderCreator(order = {}, {staffDirectory} = {}) {
   order ||= {};
   const entries = uniqueEntries(order);

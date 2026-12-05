@@ -171,7 +171,7 @@ async function run(){
     ${hasPendingDefect}
     ${statOrderMatches}
     ${renderOrders}
-    const esc=String,fmtDate=String,fmtDateTime=String,statusPill=String,assemblyIndicator=()=>'',entriesCount=()=>0;
+    const esc=String,fmtDate=String,fmtDateTime=String,statusPill=String,assemblyIndicator=()=>'',orderCommentCounts={sync(){},count(order){return (order.entries||[]).filter(entry=>entry.kind==='comment').length;}};
     window.setStatusOrders=(statuses,filter='all',page=1)=>{
      activeFilter=filter;
      currentOrdersPage=page;
@@ -206,7 +206,9 @@ async function run(){
 
    await page.evaluate(()=>window.setStatusOrders(['Создан','Отгружен кладовщиком','Отменён']));
    assert.equal(await secondarySection.isVisible(),false,'primary and completed orders leave no additional row');
-   await page.evaluate(()=>{document.body.classList.add('dark-theme');window.setStatusOrders(['Перенесен','Создан']);});
+   await page.evaluate(()=>window.setOrderDefects([{kind:'system'},{kind:'viewed'},{kind:'comment'},{kind:'comment'},{kind:'defect'}],'Создан'));
+  assert.equal(await page.locator('#ordersBody .entry-count').textContent(),'2','message badge only counts comments');
+  await page.evaluate(()=>{document.body.classList.add('dark-theme');window.setStatusOrders(['Перенесен','Создан']);});
   for(const width of [390,1440]){
    await page.setViewportSize({width,height:1000});
    const paint=selector=>page.locator(selector).first().evaluate(node=>getComputedStyle(node).backgroundColor);

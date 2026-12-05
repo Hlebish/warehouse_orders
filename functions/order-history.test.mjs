@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildOrderHistory, getOrderCreator, getLatestOrderEvent, orderHistoryMillis} from '../order-history.mjs';
+import {buildOrderHistory, getOrderCreator, getLatestOrderEvent, orderHistoryMillis, countOrderComments, createVisibleCommentCounts} from '../order-history.mjs';
 
 const t = hour => `2026-11-17T${String(hour).padStart(2, '0')}:00:00.000Z`;
 const order = patch => ({id: 'order-1', status: 'Создан', createdAt: t(8), createdBy: 'creator',
@@ -252,4 +252,45 @@ test('workflow times represent recorded events, including restarted assembly',as
   assert.equal(formatWorkflowDuration(times.assembly),'2 ч');
   assert.equal(formatWorkflowDuration(null),'—');
   assert.equal(orderWorkflowTimes([event('created',8),event('assembled',10)]).assembly,null);
+});
+
+test('comment badge excludes actions, defects, viewing and status changes', () => {
+  const value=order({entries:[
+    {id:'1',kind:'system',text:'Заказ создан'},
+    {id:'2',kind:'comment',text:'Позвонить клиенту'},
+    {id:'3',kind:'viewed'},
+    {id:'4',kind:'defect'},
+    {id:'5',kind:'comment',replyToEntryId:'2',photos:['photo']},
+    {id:'6',kind:'decision'},
+    {id:'7',kind:'system',text:'Заказ собран'},
+    {id:'5',kind:'comment',replyToEntryId:'2',photos:['photo']},
+  ]});
+  assert.equal(countOrderComments(value),2);
+  assert.equal(countOrderComments({entries:[]}),0);
+  assert.equal(countOrderComments(null),0);
+  assert.equal(buildOrderHistory(value).filter(event=>event.kind==='comment').length,2);
+});
+
+test('visible comment counts update independently of full history and stop on page change', () => {
+  const handlers=new Map(),stopped=[];let changes=0;
+  const counts=createVisibleCommentCounts({
+    subscribe:(id,next,error)=>{handlers.set(id,{next,error});return ()=>stopped.push(id);},
+    onChange:()=>changes++
+  });
+  counts.sync(['a','b','a']);
+  assert.equal(handlers.size,2);
+  assert.equal(counts.count({id:'a',entries:[]}), '…');
+  handlers.get('a').next(0,true);
+  assert.equal(counts.count({id:'a',entries:[]}), '…');
+  handlers.get('a').next(3);
+  assert.equal(counts.count({id:'a',entries:[]}),3);
+  handlers.get('a').next(1);
+  assert.equal(counts.count({id:'a',entries:[{kind:'comment'},{kind:'system'}]}),1);
+  counts.sync(['a']);
+  assert.deepEqual(stopped,['b']);
+  handlers.get('b').next(5);
+  assert.equal(changes,2);
+  counts.clear();
+  assert.deepEqual(stopped,['b','a']);
+  assert.equal(counts.count({id:'a',entries:[{kind:'system'}]}),0);
 });

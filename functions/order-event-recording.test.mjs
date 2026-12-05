@@ -322,3 +322,36 @@ test('defect annotation slider resizes the last circle only and sets the next di
   undo.onclick();
   assert.deepEqual(arcs.map(mark=>mark.radius),[250]);assert.equal(size.value,'50');
 });
+
+test('article quick filters combine state and case-insensitive search, retaining visible counts',()=>{
+  const element=()=>({listeners:{},hidden:false,addEventListener(name,fn){this.listeners[name]=fn;}});
+  const select={...element(),value:'all',options:['all','remaining','ready','defect','removed'].map(value=>({value}))};
+  const search={...element(),value:'',focus(){this.focused=true;},setSelectionRange(start,end){this.range=[start,end];}};
+  const empty=element(),summary=element();
+  const controls=select.options.map(({value})=>({dataset:{assemblyFilter:value},setAttribute(key,val){this[key]=val;}}));
+  const rows=[['APBM2802', 'remaining'],['APBM2802A','ready'],['Капот','defect'],['FP 4819 311','removed']].map(([articleValue,assemblyState])=>({...element(),dataset:{articleValue,assemblyState}}));
+  const body={querySelectorAll:key=>key==='[data-assembly-filter]'?controls:rows};
+  const context={console, $:key=>({modalBody:body,assemblyFilter:select,assemblyArticleSearch:search,assemblyEmpty:empty,assemblyMatches:summary})[key],
+    normalizeSearch:value=>String(value).normalize('NFKC').toLowerCase(),matchesSearch:(value,query)=>query.toLowerCase().split(/\s+/).filter(Boolean).every(word=>value.includes(word))};
+  vm.createContext(context);vm.runInContext(between('function wireOrderCardNavigation(', 'function renderOrderHistoryItem('),context);
+  context.wireArticleFilters('remaining','apbm2802',{start:2,end:2});
+  assert.deepEqual(rows.map(row=>row.hidden),[false,true,true,true]);
+  assert.equal(summary.textContent,'Показано 1 из 4');
+  assert.deepEqual(search.range,[2,2]);
+  controls[2].onclick();assert.deepEqual(rows.map(row=>row.hidden),[true,false,true,true]);
+  assert.equal(controls[2]['aria-pressed'],'true');
+  search.value='другой';search.listeners.input();
+  assert.equal(empty.hidden,false);assert.equal(summary.textContent,'Показано 0 из 4');
+  controls[4].onclick();search.value='4819';search.listeners.input();
+  assert.deepEqual(rows.map(row=>row.hidden),[true,true,true,false]);
+});
+
+test('order card quick navigation scrolls to target without hiding content or covering it with the sticky bar',()=>{
+ const controls=['orderCardActions','orderCardArticles','orderCardHistory'].map(orderJump=>({dataset:{orderJump}}));
+ const nav={querySelectorAll:()=>controls,offsetHeight:48},body={scrollTop:100,getBoundingClientRect:()=>({top:90}),scrollTo(options){this.lastScroll=options;}};
+ const targets=Object.fromEntries(controls.map((control,i)=>[control.dataset.orderJump,{getBoundingClientRect:()=>({top:200+i*500})}]));
+ const context={$:key=>({modalBody:body,orderCardJump:nav,...targets})[key],window:{matchMedia:()=>({matches:true})}};
+ vm.createContext(context);vm.runInContext(between('function wireOrderCardNavigation(', 'function renderOrderHistoryItem('),context);
+ context.wireOrderCardNavigation();controls[2].onclick();
+ assert.equal(body.lastScroll.top,1150);assert.equal(body.lastScroll.behavior,'auto');
+});

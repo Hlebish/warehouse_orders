@@ -8860,3 +8860,44 @@ body.dark-theme #directChatMessages .direct-forwarded-label{color:#b1bac3}
 .article-defect-record header{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .article-defect-record header span,.article-defect-record small{color:var(--muted);font-size:12px}
 .article-defect-record p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Order card: lightweight section navigation and direct, thumb-sized item controls. */
+#modalBody:has(.order-card-jump){scroll-padding-top:68px}
+#modalBody .order-card-jump{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:6px;margin:0 0 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface,#fff);box-shadow:0 3px 8px #00000015;animation:none!important}
+body.dark-theme #modalBody .order-card-jump{background:#171d24}
+.order-card-jump button{min-height:38px;min-width:0;padding:5px 3px;border:0;border-radius:7px;background:transparent;color:var(--text,#293c33);font-size:12px;font-weight:700;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:4px}
+.order-card-jump button:hover,.order-card-jump button:focus-visible{background:#289c6a24;outline:1px solid #289c6a}
+.order-card-jump b{display:inline-grid;place-items:center;min-width:20px;padding:2px 4px;border-radius:6px;background:#289c6a22;font-size:10px;color:inherit}
+.order-card-articles{min-width:0}
+.assembly-filter-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.assembly-filter-chips button{min-width:0;min-height:39px;display:flex;align-items:center;justify-content:center;gap:5px;padding:5px 4px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--text,#31463b);font-size:11px;white-space:normal}
+.assembly-filter-chips button b{font-variant-numeric:tabular-nums}
+.assembly-filter-chips button[aria-pressed="true"]{background:#29976a24;border-color:#29976a;color:inherit;font-weight:800}
+.assembly-filter-chips button[data-assembly-filter="defect"] b{color:#cf6269}
+.assembly-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.assembly-search-row input{min-width:0;width:100%;border:1px solid var(--line);background:transparent;color:var(--text,#31463b);border-radius:8px;padding:9px 10px;font-size:13px;min-height:38px}
+.assembly-search-row small{font-size:10px;color:var(--muted);white-space:nowrap}
+#orderCardArticles .order-article-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);gap:10px;align-items:center;padding:11px 12px}
+#orderCardArticles .order-article-view>.article-main{min-width:0;gap:5px}
+.order-article-identity{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.order-article-identity>b{font-size:14px;line-height:1.35;overflow-wrap:anywhere;flex:1 1 80px;min-width:0}
+.order-article-quantity{font-size:12px;background:#809a8520;border-radius:6px;padding:5px 7px;white-space:nowrap}
+.article-copy-button{width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--text,#385146);font-size:19px;line-height:1}
+.order-article-state{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.order-article-view .warehouse-map-address{font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.order-article-controls{display:grid;gap:6px;min-width:0}
+.order-article-primary,.order-article-secondary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#orderCardArticles .order-article-controls button{width:100%;min-width:0;white-space:normal;line-height:1.2;padding:8px 5px;font-size:11px;min-height:39px}
+#orderCardArticles .order-article-secondary button{min-height:34px;font-size:11px}
+#orderCardArticles .order-article-secondary>:only-child{grid-column:1/-1}
+@media(max-width:560px){
+ #orderCardArticles .order-article-view{grid-template-columns:minmax(0,1fr);gap:8px}
+ #orderCardArticles .order-article-primary button{min-height:44px;font-size:12px}
+ #orderCardArticles .order-article-secondary button{min-height:39px}
+ .order-card-jump button{min-height:42px;font-size:11px}
+ .assembly-filter-chips button{min-height:42px;font-size:11px;gap:3px}
+ .assembly-search-row{grid-template-columns:minmax(0,1fr)}
+ .assembly-search-row input{font-size:16px}
+ .article-copy-button{width:40px;height:40px;flex-basis:40px}
+}
+@media(max-width:360px){.assembly-filter-chips{grid-template-columns:repeat(2,minmax(0,1fr))}.order-card-jump button{font-size:10px}.order-card-jump b{font-size:9px;min-width:16px}}

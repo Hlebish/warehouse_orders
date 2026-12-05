@@ -25,7 +25,7 @@ const photo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
 const fixture=`
 ${historyImport.replace("'./order-history", "'/order-history").replace('"./order-history', '"/order-history')}
 import {orderPaymentLabel,orderPaymentLabels,isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails} from '/order-delivery.mjs';
-import {eventSearchText,matchesSearch} from '/order-search.mjs';
+import {eventSearchText,matchesSearch,normalizeSearch} from '/order-search.mjs';
 const historySearchIndex=new Map(), searchDate=value=>fmtDateTime(value);
 import {decorateDefectPhotoActions} from '/photo-sharing.mjs';
 const $=id=>document.getElementById(id),modal=$('modalBackdrop');
@@ -37,6 +37,7 @@ let orderReturnModalSnapshot=null,directChatTarget=null,directChatActiveThreadId
 let directChatUnsubscribe=null,activeEntryDraft=null,modalHistoryEntry=false;
 const photoSharing={isOpen:()=>false,close(){}},persistOpenEntryDraft=()=>{},decoratePhotoSharing=()=>{};
 const openStaffPanel=()=>{},isAndroidWarehouse=()=>false,orderEditSnapshot=x=>x;
+const generatorScreen={close(){}},persistOrderFormDraft=()=>{},activateOrderFormDraft=()=>{};let activeOrderFormDraft=null;
 const loadProductsCatalog=()=>{},articlesEditorHtml=()=>'',canEditOrder=o=>!isShipmentLocked(o);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const renderChatText=esc;
@@ -124,6 +125,14 @@ async function run(){
   assert.equal(await page.locator('#orderMainComment').inputValue(),'Вход со двора');
   await page.evaluate(()=>window.qa.reset());
   await page.evaluate(()=>window.qa.open());
+  assert.equal(await page.locator('#orderCardJump button').count(),3);
+  await page.locator('[data-order-jump=orderCardArticles]').click();
+  await page.locator('#assemblyArticleSearch').fill('деталь-17');
+  assert.equal(await page.locator('[data-assembly-state]:visible').count(),1);
+  await page.locator('[data-assembly-filter=remaining]').click();
+  assert.equal(await page.locator('[data-assembly-state]:visible').count(),0);
+  await page.locator('[data-assembly-filter=all]').click();
+  await page.locator('#assemblyArticleSearch').fill('');
   assert.match(await page.locator('.order-delivery-summary').textContent(),/Оплата: Неизвестно/);
   assert.equal(await page.locator('[data-action="print-driver-order"]').count(),0);
   assert.equal(await page.locator('.order-summary').count(),0);

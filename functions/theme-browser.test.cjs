@@ -63,13 +63,10 @@ async function run(){
    });
    assert.equal(await page.locator('.create-order-row').count(),0);
    assert.ok(create.left>=0&&create.right<=width+1,'create action stays inside viewport');
-   if(width<=720){
-    assert.equal(create.position,'fixed');
-    assert.ok(create.height>=48&&create.bottom<=1000&&create.bottom>=968,'mobile action is accessible at the bottom');
-   }else{
-    assert.notEqual(create.position,'fixed');
-    assert.ok(create.top>=create.headingTop&&create.bottom<=create.headingBottom&&create.right<=create.headingRight,'desktop action is inside the heading');
-   }
+   assert.notEqual(create.position,'fixed');
+   assert.notEqual(create.position,'sticky');
+   assert.ok(create.top>=create.headingTop&&create.bottom<=create.headingBottom&&create.right<=create.headingRight,'create action stays inside the heading on every screen');
+   if(width<=720)assert.ok(create.height>=44,'mobile action has a comfortable tap target');
    const metrics=await page.locator('.stat-card:visible').evaluateAll(nodes=>nodes.map(node=>{
     const badge=node.querySelector('.stat-icon'),icon=badge.querySelector('svg'),count=node.querySelector('strong'),label=node.querySelector('.stat-label');
     const box=node.getBoundingClientRect(),badgeBox=badge.getBoundingClientRect(),numberBox=count.getBoundingClientRect(),labelBox=label.getBoundingClientRect();

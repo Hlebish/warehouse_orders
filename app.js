@@ -2976,16 +2976,16 @@ async function annotateDefectPhoto(row){
  if(files.length>=5){toast('Для копии с отметками нужно свободное место: максимум пять фото.');return;}
  row.querySelector('.defect-annotation')?.remove();
  const editor=document.createElement('div');editor.className='defect-annotation';
- editor.innerHTML='<label>Фото для разметки <select></select></label><p class="field-hint">Нажмите на повреждение, чтобы поставить красный круг. Оригинал останется в заказе.</p><canvas aria-label="Фото для разметки" tabindex="0"></canvas><div class="defect-annotation-actions"><button type="button" class="small-button" data-undo>↶ Убрать круг</button><button type="button" class="small-button good" data-save>Добавить копию</button><button type="button" class="small-button" data-close>Закрыть</button></div>';
+ editor.innerHTML='<label>Фото для разметки <select></select></label><p class="field-hint">Нажмите на повреждение. Ползунок меняет размер последнего круга и следующих отметок. Оригинал останется в заказе.</p><div class="defect-circle-size"><label>Размер круга <output data-circle-size-value>22%</output><input type="range" min="5" max="90" step="1" value="22" data-circle-size aria-label="Размер круга, процент короткой стороны фото"></label></div><canvas aria-label="Фото для разметки" tabindex="0"></canvas><div class="defect-annotation-actions"><button type="button" class="small-button" data-undo>↶ Убрать круг</button><button type="button" class="small-button good" data-save>Добавить копию</button><button type="button" class="small-button" data-close>Закрыть</button></div>';
  row.append(editor);
- const select=editor.querySelector('select'),canvas=editor.querySelector('canvas'),ctx=canvas.getContext('2d'),save=editor.querySelector('[data-save]');
+ const select=editor.querySelector('select'),canvas=editor.querySelector('canvas'),ctx=canvas.getContext('2d'),save=editor.querySelector('[data-save]'),size=editor.querySelector('[data-circle-size]'),sizeValue=editor.querySelector('[data-circle-size-value]');
  files.forEach((file,i)=>select.add(new Option(file.name||'Фото '+(i+1),String(i))));
  let image=null,marks=[],generation=0,busy=false;
  function draw(){
   if(!image||!ctx)return;
   ctx.drawImage(image,0,0,canvas.width,canvas.height);
   for(const mark of marks){
-   ctx.beginPath();ctx.arc(mark.x,mark.y,Math.max(12,Math.min(canvas.width,canvas.height)*0.055),0,Math.PI*2);
+   ctx.beginPath();ctx.arc(mark.x,mark.y,Math.max(1,Math.min(canvas.width,canvas.height)*mark.diameter/200),0,Math.PI*2);
    ctx.strokeStyle='#fff';ctx.lineWidth=Math.max(5,canvas.width/160);ctx.stroke();
    ctx.strokeStyle='#ff253d';ctx.lineWidth=Math.max(3,canvas.width/260);ctx.stroke();
   }
@@ -3003,18 +3003,25 @@ async function annotateDefectPhoto(row){
   }catch{if(request===generation&&editor.isConnected)toast('Не удалось открыть фото для разметки.');}
   finally{URL.revokeObjectURL(url);}
  }
+ size.addEventListener('input',()=>{
+  if(busy)return;
+  const diameter=Number(size.value);
+  sizeValue.textContent=diameter+'%';
+  if(marks.length)marks[marks.length-1].diameter=diameter;
+  draw();
+ });
  select.addEventListener('change',load);
  canvas.addEventListener('click',event=>{
   if(!image||busy||marks.length>=30)return;
   const rect=canvas.getBoundingClientRect();
-  marks.push({x:(event.clientX-rect.left)*canvas.width/rect.width,y:(event.clientY-rect.top)*canvas.height/rect.height});draw();
+  marks.push({x:(event.clientX-rect.left)*canvas.width/rect.width,y:(event.clientY-rect.top)*canvas.height/rect.height,diameter:Number(size.value)});draw();
  });
- editor.querySelector('[data-undo]').onclick=()=>{if(!busy){marks.pop();draw();}};
+ editor.querySelector('[data-undo]').onclick=()=>{if(!busy){marks.pop();if(marks.length){size.value=String(marks[marks.length-1].diameter);sizeValue.textContent=size.value+'%';}draw();}};
  editor.querySelector('[data-close]').onclick=()=>editor.remove();
  input.addEventListener('change',()=>editor.remove(),{once:true});
  save.onclick=async()=>{
   if(busy||!marks.length||entrySending)return;
-  busy=true;save.disabled=true;select.disabled=true;
+  busy=true;save.disabled=true;select.disabled=true;size.disabled=true;
   try{
    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.92));
    if(!blob||!editor.isConnected)return;
@@ -3025,7 +3032,7 @@ async function annotateDefectPhoto(row){
    input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
    editor.remove();toast('Фото с отметками добавлено. Оригинал сохранён.');
   }catch(error){toast(error.message||'Не удалось добавить размеченную копию.');}
-  finally{busy=false;select.disabled=false;draw();}
+  finally{busy=false;select.disabled=false;size.disabled=false;draw();}
  };
  await load();
 }

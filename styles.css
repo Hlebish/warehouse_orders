@@ -8998,3 +8998,81 @@ body.dark-theme #modalBody:has(#newOrderForm){--wizard-surface:#192a23;--wizard-
 #modalBody:has(#newOrderForm)>.order-draft-banner[hidden],
 #newOrderForm [hidden],
 #modalBackdrop:has(#newOrderForm) #modalFoot button[hidden]{display:none!important}
+
+/* Order workspace: shared identity and progress, three real tabs, compact management. */
+#modalBody .order-card-workspace{--card-surface:#f1f6f2;--card-panel:#f8faf7;--card-line:#d1ded3;--card-muted:#62776b;--card-text:#253d30;--card-accent:#287b52;--card-track:#d5e1d8;min-width:0}
+body.dark-theme #modalBody .order-card-workspace{--card-surface:#1c262d;--card-panel:#1d242d;--card-line:#36434c;--card-muted:#9eacb7;--card-text:#e6edf3;--card-accent:#76d3a6;--card-track:#3b444c}
+#modalBody .order-card-workspace .order-card-heading{display:flex!important;justify-content:space-between;align-items:flex-start;gap:12px;margin:0 0 13px!important;padding:0!important;border:0!important;background:none!important;min-width:0;box-shadow:none!important}
+#modalBody .order-card-client{flex:1 1 190px;min-width:0}
+#modalBody .order-card-heading .detail-client-link{font-size:21px!important;line-height:1.28!important;white-space:normal!important;font-weight:750!important;overflow-wrap:anywhere;max-width:100%}
+#modalBody .order-card-heading .detail-meta{margin-top:5px!important}
+#modalBody .order-card-status{display:flex;flex-direction:column;align-items:flex-end;gap:5px;max-width:45%;min-width:0}
+#modalBody .order-card-status :is(.status-pill,.assembly-indicator){white-space:normal!important;max-width:100%;overflow-wrap:anywhere;line-height:1.25;text-align:right}
+#modalBody .order-card-progress{display:grid;gap:8px;background:var(--card-surface);border:1px solid var(--card-line);border-radius:13px;padding:13px;margin-bottom:12px;color:var(--card-text)}
+#modalBody .order-card-progress-label,#modalBody .order-card-progress-meta{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}
+#modalBody .order-card-progress-label>b{font-size:13px;font-weight:700}
+#modalBody .order-card-progress-label>strong{color:var(--card-accent);font-size:16px;font-variant-numeric:tabular-nums}
+#modalBody .order-card-progress-label>strong>span{font-size:12px;font-weight:600}
+#modalBody .order-card-progress progress{width:100%;height:7px;border:0;border-radius:8px;overflow:hidden;appearance:none;accent-color:#35ad76;background:var(--card-track)}
+#modalBody .order-card-progress progress::-webkit-progress-bar{background:var(--card-track);border-radius:8px}
+#modalBody .order-card-progress progress::-webkit-progress-value{background:#35ad76;border-radius:8px}
+#modalBody .order-card-progress progress::-moz-progress-bar{background:#35ad76;border-radius:8px}
+#modalBody .order-card-progress-meta{font-size:11px;color:var(--card-muted);line-height:1.4}
+#modalBody .order-card-progress-meta .smart-warning{color:#c75d5d;font-weight:700}
+body.dark-theme #modalBody .order-card-progress-meta .smart-warning{color:#f18c8c}
+#modalBody .order-card-tabs{background:var(--card-panel)!important;border-color:var(--card-line)!important;margin-bottom:12px;padding:5px;gap:4px;border-radius:11px;box-shadow:none}
+#modalBody .order-card-tabs button{border:0!important;background:transparent!important;color:var(--card-muted)!important;min-height:41px;font-size:13px;line-height:1.2;white-space:normal;box-shadow:none!important}
+#modalBody .order-card-tabs button[aria-selected="true"]{background:#29976a25!important;color:var(--card-accent)!important;font-weight:800;box-shadow:inset 0 0 0 1px #29976a65!important}
+#modalBody .order-card-tabs button[aria-selected="true"] b{background:#29976a30}
+#modalBody .order-card-tabs button:focus-visible{outline:2px solid #29976a;outline-offset:1px}
+#modalBody .order-card-tab[hidden],#modalBody .order-card-workspace [hidden]{display:none!important}
+#modalBody .order-card-overview{display:grid;gap:12px;min-width:0}
+#modalBody .order-card-overview .order-card-delivery{display:grid;gap:9px;margin:0;padding:0;white-space:normal;border:0;background:none;min-width:0}
+#modalBody .order-card-info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;min-width:0}
+#modalBody .order-card-info{min-width:0;display:grid;gap:5px;align-content:start;padding:14px;border:1px solid var(--card-line);border-radius:12px;background:var(--card-panel);color:var(--card-text)}
+#modalBody .order-card-info>span{width:32px;height:32px;display:grid;place-items:center;background:#29976a18;border-radius:9px;color:var(--card-accent);font-size:22px;line-height:1}
+#modalBody .order-card-info>small,#modalBody .order-card-details small{font-size:12px;color:var(--card-muted);line-height:1.4}
+#modalBody .order-card-info>b{font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+#modalBody .order-card-details{display:grid;gap:11px;border:1px solid var(--card-line);border-radius:12px;background:var(--card-panel);padding:13px;color:var(--card-text)}
+#modalBody .order-card-details>div{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+#modalBody .order-card-details>div+div{border-top:1px solid var(--card-line);padding-top:11px}
+#modalBody .order-card-details b,#modalBody .order-card-details p{margin:0;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+#modalBody .order-card-start{min-height:46px;width:100%;border-radius:11px;font-size:14px}
+#modalBody .order-card-overview .order-latest-event{border:1px solid var(--card-line);background:var(--card-panel);border-radius:12px;margin:0;padding:12px;gap:6px}
+#modalBody .order-card-overview .order-latest-event>button{justify-self:start;min-height:35px;margin-top:2px}
+#modalBody .order-card-management{border:1px solid var(--card-line);border-radius:12px;background:var(--card-panel);min-width:0}
+#modalBody .order-card-management>summary{display:flex;align-items:center;gap:10px;list-style:none;cursor:pointer;min-height:48px;padding:10px 13px;color:var(--card-text);font-size:14px}
+#modalBody .order-card-management>summary::-webkit-details-marker{display:none}
+#modalBody .order-card-management>summary>span{font-size:23px;line-height:1;color:var(--card-accent)}
+#modalBody .order-card-management>summary::after{content:'';width:8px;height:8px;border-right:2px solid var(--card-muted);border-bottom:2px solid var(--card-muted);transform:rotate(45deg);margin-left:auto;margin-right:4px;margin-bottom:4px}
+#modalBody .order-card-management[open]>summary::after{transform:rotate(225deg);margin-bottom:0}
+#modalBody .order-card-management-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;border-top:1px solid var(--card-line);padding:10px}
+#modalBody .order-card-management-list>button{min-height:42px;width:100%;margin:0;white-space:normal!important;overflow-wrap:anywhere;min-width:0;font-size:12px;line-height:1.35;border-radius:9px}
+#modalBody .order-card-management-list>button[data-action="delete-order"]{grid-column:1/-1}
+#modalBody .order-card-attention{margin:0 0 12px;line-height:1.5}
+#modalBody .order-card-attention p{margin:4px 0 0;font-size:12px}
+#modalBody .order-card-attention .small-button{min-height:38px;margin-top:7px;white-space:normal}
+#modalBody .order-card-tab-heading{display:flex;align-items:center;justify-content:space-between;gap:9px;margin:0 0 11px;flex-wrap:wrap}
+#modalBody .order-card-tab-heading h3{margin:0;font-size:16px;color:var(--card-text)}
+#modalBody .order-card-tab-heading>span{color:var(--card-muted);font-size:12px}
+#modalBody .order-card-assembly-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+#modalBody .order-card-assembly-actions>button{min-height:42px;white-space:normal!important;border-radius:9px;font-size:12px;min-width:0;margin:0}
+#modalBody .order-card-filters{padding:10px;background:var(--card-panel);border-color:var(--card-line);margin-bottom:12px}
+#modalBody #orderCardArticles .order-article-view{border-radius:12px;margin-bottom:9px}
+#modalBody #orderCardArticles .order-article-primary button[data-action^="toggle-collected:"]{font-weight:700}
+#modalBody #orderCardArticles .order-article-primary button[data-action^="toggle-collected:"][aria-pressed=true]{background:#29976a22!important;border-color:#29976a!important;color:var(--card-accent)!important}
+#modalBackdrop:has(.order-card-workspace) #modalFoot{display:flex!important;gap:9px}
+#modalBackdrop:has(.order-card-workspace) #modalFoot button{min-height:44px}
+#modalBackdrop:has(.order-card-workspace) #modalFoot [data-action="add-comment"]{flex:1 1 auto;border-radius:10px}
+@media(max-width:560px){
+ #modalBody .order-card-workspace .order-card-heading{flex-wrap:wrap;gap:7px}
+ #modalBody .order-card-client{flex:1 1 100%}
+ #modalBody .order-card-status{flex-direction:row;flex-wrap:wrap;align-items:center;max-width:100%}
+ #modalBody .order-card-status :is(.status-pill,.assembly-indicator){text-align:left}
+ #modalBody .order-card-heading .detail-client-link{font-size:19px!important}
+ #modalBody .order-card-info{padding:11px}
+ #modalBody .order-card-tabs button{font-size:12px;min-height:43px}
+ #modalBody .order-card-management-list{grid-template-columns:1fr}
+ #modalBody .order-card-management-list>button{min-height:44px;text-align:left;justify-content:flex-start}
+ #modalBody .order-card-assembly-actions>button{min-height:44px}
+}

@@ -1,4 +1,5 @@
-import {formatDefectDescription} from '../order-history.mjs';
+import {formatDefectDescription,assemblyProgress,buildOrderHistory,getOrderCreator,getLatestOrderEvent,orderWorkflowTimes,formatWorkflowDuration} from '../order-history.mjs';
+import {orderDeliveryLabels,orderPaymentLabel,storedOrderDeliveryDetails} from '../order-delivery.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -333,7 +334,7 @@ test('article quick filters combine state and case-insensitive search, retaining
   const body={querySelectorAll:key=>key==='[data-assembly-filter]'?controls:rows};
   const context={console, $:key=>({modalBody:body,assemblyFilter:select,assemblyArticleSearch:search,assemblyEmpty:empty,assemblyMatches:summary})[key],
     normalizeSearch:value=>String(value).normalize('NFKC').toLowerCase(),matchesSearch:(value,query)=>query.toLowerCase().split(/\s+/).filter(Boolean).every(word=>value.includes(word))};
-  vm.createContext(context);vm.runInContext(between('function wireOrderCardNavigation(', 'function renderOrderHistoryItem('),context);
+  vm.createContext(context);vm.runInContext(between('function setOrderCardTab(', 'function renderOrderHistoryItem('),context);
   context.wireArticleFilters('remaining','apbm2802',{start:2,end:2});
   assert.deepEqual(rows.map(row=>row.hidden),[false,true,true,true]);
   assert.equal(summary.textContent,'Показано 1 из 4');
@@ -346,12 +347,63 @@ test('article quick filters combine state and case-insensitive search, retaining
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,true,false]);
 });
 
-test('order card quick navigation scrolls to target without hiding content or covering it with the sticky bar',()=>{
- const controls=['orderCardActions','orderCardArticles','orderCardHistory'].map(orderJump=>({dataset:{orderJump}}));
- const nav={querySelectorAll:()=>controls,offsetHeight:48},body={scrollTop:100,getBoundingClientRect:()=>({top:90}),scrollTo(options){this.lastScroll=options;}};
- const targets=Object.fromEntries(controls.map((control,i)=>[control.dataset.orderJump,{getBoundingClientRect:()=>({top:200+i*500})}]));
- const context={$:key=>({modalBody:body,orderCardJump:nav,...targets})[key],window:{matchMedia:()=>({matches:true})}};
- vm.createContext(context);vm.runInContext(between('function wireOrderCardNavigation(', 'function renderOrderHistoryItem('),context);
- context.wireOrderCardNavigation();controls[2].onclick();
- assert.equal(body.lastScroll.top,1150);assert.equal(body.lastScroll.behavior,'auto');
+test('order card shows only the chosen tab, supports keyboard and shortcut navigation',()=>{
+ const controls=['orderCardActions','orderCardArticles','orderCardHistory'].map(orderJump=>({dataset:{orderJump},setAttribute(key,val){this[key]=val;},focus(){this.focused=true;}}));
+ const shortcut={dataset:{orderOpenTab:'orderCardArticles'},hasAttribute:()=>false};
+ const nav={querySelectorAll:()=>controls},body={scrollTop:100,querySelectorAll:()=>[shortcut]};
+ const targets=Object.fromEntries(controls.map(control=>[control.dataset.orderJump,{hidden:true}]));
+ const modal={dataset:{}};
+ const context={$:key=>({modalBody:body,orderCardJump:nav,...targets})[key],modal};
+ vm.createContext(context);vm.runInContext(between('function setOrderCardTab(', 'function renderOrderHistoryItem('),context);
+ context.wireOrderCardNavigation('orderCardHistory');
+ assert.equal(modal.dataset.orderCardTab,'orderCardHistory');
+ assert.deepEqual(Object.values(targets).map(x=>x.hidden),[true,true,false]);
+ assert.deepEqual(controls.map(x=>x['aria-selected']),['false','false','true']);
+ assert.deepEqual(controls.map(x=>x.tabIndex),[-1,-1,0]);
+ assert.equal(body.scrollTop,100,'restoring a selected tab must not reset the scroll');
+ shortcut.onclick();
+ assert.deepEqual(Object.values(targets).map(x=>x.hidden),[true,false,true]);
+ assert.equal(controls[1].focused,true);
+ assert.equal(body.scrollTop,0);
+ let prevented=false;controls[1].onkeydown({key:'ArrowRight',preventDefault(){prevented=true;}});
+ assert.equal(prevented,true);assert.equal(modal.dataset.orderCardTab,'orderCardHistory');
+ controls[0].onclick();assert.deepEqual(Object.values(targets).map(x=>x.hidden),[false,true,true]);
+ assert.equal(context.setOrderCardTab('unknown'),false);
+});
+
+test('real order-card rendering retains all actions and keeps the active tab across data refreshes',()=>{
+ const order={...base(),client:'Клиент <пример>',deliveryType:'city',paymentType:'bank_transfer',deliveryAddress:'Адрес',mainComment:'Комментарий',author:'Анна',createdAt:'2026-12-05T12:00:00Z'};
+ const modal={hidden:true,dataset:{}},body={scrollTop:0},title={textContent:''},management={open:false},rendered=[];
+ const esc=s=>String(s??'').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+ const context={
+  $,modal,state:{orders:[order],role:'warehouse'},selectedId:null,pendingOrderEntryFocus:null,signedInUser:{uid:'worker'},entryUnsubscribes:new Map(),
+  orderReturnModalSnapshot:null,canManageUsers:false,staffDirectory:new Map(),serverEntriesLoaded:new Set([order.id]),document:{activeElement:null},
+  watchOrderEntries(){},isManagerRole:()=>context.state.role==='manager',hasPendingDefect:o=>o.entries.some(e=>e.kind==='defect'&&!e.decision),
+  isShipmentLocked:o=>o.status==='Отгружен кладовщиком',esc,button:(label,action,cls='small-button')=>'<button data-action="'+action+'" class="'+cls+'">'+label+'</button>',
+  assemblyProgress,buildOrderHistory,getOrderCreator,getLatestOrderEvent,orderWorkflowTimes,formatWorkflowDuration,orderDeliveryLabels,orderPaymentLabel,storedOrderDeliveryDetails,
+  statusPill:s=>'<span>'+s+'</span>',assemblyIndicator:()=>'',fmtDateTime:()=> '05.12.2026',plural:(n,a,b,c)=>c,
+  renderOrderHistoryItem:e=>'<article data-order-history-id="'+e.id+'">'+e.title+'</article>',loadWarehouseMapAddresses(){},focusPendingOrderEntry(){},
+  showModal(t,html,foot){title.textContent=t;modal.hidden=false;rendered.push({html,foot});},
+  wireOrderCardNavigation(tab){modal.dataset.orderCardTab=tab;},wireHistoryFilters(){},wireArticleFilters(){}
+ };
+ function $(id){return {modalBody:body,modalTitle:title,orderCardManagement:management}[id]||null;}
+ vm.createContext(context);vm.runInContext(between('function orderDeliverySummary(', 'function openOrderActionCategory('),context);
+ context.openOrder(order.id);
+ assert.equal(modal.dataset.orderCardTab,'orderCardActions');
+ const first=rendered.at(-1);
+ for(const panel of ['orderCardActions','orderCardArticles','orderCardHistory'])assert.match(first.html,new RegExp('id="'+panel+'"'));
+ for(const action of ['toggle-collected:0','show-on-map','article-defect-history:0','open-pick-route','open-warehouse-actions','open-edit-menu','open-return','add-defect'])assert.match(first.html,new RegExp('data-action="'+action+'"'));
+ assert.match(first.html,/detail-client-link[^>]*>Клиент &lt;пример&gt;/);
+ assert.match(first.html,/data-order-open-tab="orderCardArticles"/);
+ assert.match(first.foot.join(''),/data-action="add-comment"/);
+ assert.doesNotMatch(first.html,/data-action="open-manager-actions"/);
+ modal.dataset.orderCardTab='orderCardArticles';body.scrollTop=250;context.openOrder(order.id);
+ assert.equal(modal.dataset.orderCardTab,'orderCardArticles');assert.equal(body.scrollTop,250);
+ context.pendingOrderEntryFocus={orderId:order.id,entryId:'entry-1'};context.openOrder(order.id);
+ assert.equal(modal.dataset.orderCardTab,'orderCardHistory');assert.equal(body.scrollTop,0);
+ context.pendingOrderEntryFocus=null;context.state.role='manager';order.entries=[{id:'defect',kind:'defect',articleIndex:1,article:'B',text:'Скол',createdAt:'2026-12-05T12:05:00Z'}];
+ context.openOrder(order.id);
+ const manager=rendered.at(-1).html;
+ assert.match(manager,/data-order-open-defects/);assert.match(manager,/data-action="open-manager-actions"/);
+ assert.doesNotMatch(manager,/data-action="toggle-collected:0"/);assert.doesNotMatch(manager,/data-action="delete-order"/);
 });

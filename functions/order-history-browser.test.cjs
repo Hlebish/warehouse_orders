@@ -24,8 +24,9 @@ const application=[
 const photo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK9sAAAAASUVORK5CYII=';
 const fixture=`
 ${historyImport.replace("'./order-history", "'/order-history").replace('"./order-history', '"/order-history')}
-import {orderPaymentLabel,orderPaymentLabels,isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails} from '/order-delivery.mjs';
+import {orderDeliveryLabels,orderPaymentLabel,orderPaymentLabels,isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails} from '/order-delivery.mjs';
 import {eventSearchText,matchesSearch,normalizeSearch} from '/order-search.mjs';
+import {parseTrustedOrderClipboard,createOrderClipboardWatcher,ORDER_CLIPBOARD_INTERVAL} from '/order-create-wizard.mjs';
 const historySearchIndex=new Map(), searchDate=value=>fmtDateTime(value);
 import {decorateDefectPhotoActions} from '/photo-sharing.mjs';
 const $=id=>document.getElementById(id),modal=$('modalBackdrop');
@@ -38,7 +39,7 @@ let directChatUnsubscribe=null,activeEntryDraft=null,modalHistoryEntry=false;
 const photoSharing={isOpen:()=>false,close(){}},persistOpenEntryDraft=()=>{},decoratePhotoSharing=()=>{};
 const openStaffPanel=()=>{},isAndroidWarehouse=()=>false,orderEditSnapshot=x=>x;
 const generatorScreen={close(){}},persistOrderFormDraft=()=>{},activateOrderFormDraft=()=>{};let activeOrderFormDraft=null;
-const loadProductsCatalog=()=>{},articlesEditorHtml=()=>'',canEditOrder=o=>!isShipmentLocked(o);
+const readArticles=()=>[],loadProductsCatalog=()=>{},articlesEditorHtml=()=>'',canEditOrder=o=>!isShipmentLocked(o);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const renderChatText=esc;
 const asDate=value=>{if(!value)return null;if(typeof value.toDate==='function')return value.toDate();if(typeof value.toMillis==='function')return new Date(value.toMillis());if(typeof value==='object'&&Number.isFinite(value.seconds))return new Date(value.seconds*1000);const date=new Date(value);return Number.isNaN(date.getTime())?null:date;};
@@ -66,7 +67,7 @@ window.qa={toasts:[]};
 ${application}
 Object.assign(window.qa,{
  ready:true,
- createOrder:openNewOrder,
+ createOrder:()=>openNewOrder({autoImport:false}),
  readDelivery:readOrderDeliveryFields,
  editDelivery:()=>{Object.assign(state.orders[0],{status:'Создан',paymentType:'deferred',deliveryAddress:'Улица 12',mainComment:'Вход со двора'});selectedId=seed.id;editOrderInfo();},
  open:(role='warehouse')=>{state.role=role;openOrder(seed.id);},
@@ -106,18 +107,28 @@ async function run(){
   await page.goto(url);await page.waitForFunction(()=>window.qa?.ready);
   await page.evaluate(()=>window.qa.createOrder());
   assert.equal(await page.locator('#orderPaymentType').inputValue(),'');
-  assert.equal(await page.evaluate(()=>window.qa.readDelivery()),null);
-  await page.locator('#orderPaymentType').selectOption('unknown');
-  assert.deepEqual(await page.evaluate(()=>window.qa.readDelivery()),{paymentType:'unknown',deliveryAddress:'',mainComment:''});
-  await page.locator('#orderPaymentType').selectOption({label:'Безналичные'});
-  assert.equal((await page.evaluate(()=>window.qa.readDelivery())).paymentType,'cashless');
+  assert.equal(await page.locator('#wizardManual').evaluate(node=>node.open),false);
+  assert.equal(await page.locator('#wizardNext').isDisabled(),true);
+  await page.locator('#wizardManual summary').click();
+  await page.locator('#orderNumber').fill('QA-18');
+  await page.locator('#clientName').fill('Клиент');
+  await page.locator('#wizardNext').click();
   const address=page.locator('#orderDeliveryAddress');
   for(const type of ['city','kamyanske','post','pickup']){
-   await page.locator('#deliveryType').selectOption(type);
+   await page.locator('[data-wizard-select="deliveryType"] [data-wizard-choice="'+type+'"]').click();
+   assert.equal(await page.locator('#deliveryType').inputValue(),type);
    assert.equal(await address.evaluate(input=>input.required),false);
    assert.equal(await address.inputValue(),'');
    assert.equal(await page.locator('label[for="orderDeliveryAddress"]').textContent(),'Адрес доставки (необязательно)');
   }
+  await page.locator('#wizardNext').click();
+  assert.equal(await page.evaluate(()=>window.qa.readDelivery()),null);
+  await page.locator('[data-wizard-select="orderPaymentType"] [data-wizard-choice="unknown"]').click();
+  assert.deepEqual(await page.evaluate(()=>window.qa.readDelivery()),{paymentType:'unknown',deliveryAddress:'',mainComment:''});
+  await page.locator('[data-wizard-select="orderPaymentType"] [data-wizard-choice="cashless"]').click();
+  assert.equal((await page.evaluate(()=>window.qa.readDelivery())).paymentType,'cashless');
+  await page.locator('#wizardNext').click();
+  assert.equal(await page.locator('[data-action="create-order"]').isVisible(),true);
   await page.evaluate(()=>window.qa.editDelivery());
   assert.equal(await page.locator('#orderPaymentType').inputValue(),'deferred');
   assert.equal(await page.locator('#orderDeliveryAddress').inputValue(),'Улица 12');
@@ -127,18 +138,23 @@ async function run(){
   await page.evaluate(()=>window.qa.open());
   assert.equal(await page.locator('#orderCardJump button').count(),3);
   await page.locator('[data-order-jump=orderCardArticles]').click();
+  assert.equal(await page.locator('#orderCardActions').isVisible(),false);
+  assert.equal(await page.locator('#orderCardArticles').isVisible(),true);
+  assert.equal(await page.locator('#orderCardHistory').isVisible(),false);
+  assert.equal(await page.locator('.order-card-progress').isVisible(),true);
   await page.locator('#assemblyArticleSearch').fill('деталь-17');
   assert.equal(await page.locator('[data-assembly-state]:visible').count(),1);
   await page.locator('[data-assembly-filter=remaining]').click();
   assert.equal(await page.locator('[data-assembly-state]:visible').count(),0);
   await page.locator('[data-assembly-filter=all]').click();
   await page.locator('#assemblyArticleSearch').fill('');
-  assert.match(await page.locator('.order-delivery-summary').textContent(),/Оплата: Неизвестно/);
+  assert.match(await page.locator('.order-delivery-summary').textContent(),/Оплата\s*Неизвестно/);
   assert.equal(await page.locator('[data-action="print-driver-order"]').count(),0);
   assert.equal(await page.locator('.order-summary').count(),0);
   assert.doesNotMatch(await page.locator('#modalBody').textContent(),/Коротко по заказу|Следующее действие/);
   assert.match(await page.locator('.order-detail-head').textContent(),/Анна Создатель/);
   assert.match(await page.locator('.order-detail-head').textContent(),/17.*2026/);
+  await page.locator('[data-order-jump=orderCardHistory]').click();
   await page.locator('#timelineQuery').fill('галИна ДЛИННЫЙАРТИКУЛ');
   assert.equal(await page.locator('[data-order-history-id]:visible').count(),1);
   await page.locator('#timelineKind').selectOption('created');
@@ -148,6 +164,7 @@ async function run(){
   assert.equal(await page.locator('.order-history-loading').count(),2);
   await page.evaluate(()=>window.qa.loaded());
   assert.equal(await page.locator('.order-history-loading').count(),0);
+  assert.equal(await page.locator('[data-order-jump=orderCardHistory]').getAttribute('aria-selected'),'true','server refresh preserves the active tab');
   console.log('PASS actual order card removes the green summary and updates cached history after server confirmation');
 
   const ids=await page.locator('[data-order-entry-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.orderEntryId));
@@ -178,12 +195,16 @@ async function run(){
   assert.equal(await page.locator('[data-action="defect-confirm:entry-defect"]').count(),0);
   assert.equal(await page.locator('[data-action="toggle-assembly"]').isEnabled(),true);
   assert.equal(await page.locator('[data-action="open-warehouse-actions"]').isEnabled(),true);
-  assert.equal(await page.getByRole('button',{name:'📋 Менеджер',exact:true}).isDisabled(),true);
+  await page.locator('[data-order-jump=orderCardActions]').click();
+  await page.locator('#orderCardManagement summary').click();
+  assert.equal(await page.locator('#orderCardManagement').evaluate(node=>node.open),true);
+  assert.equal(await page.locator('#orderCardManagement .manager-category').isDisabled(),true);
   console.log('PASS legacy creator lookup and existing manager/warehouse action permissions');
 
   await page.evaluate(()=>window.qa.focus('entry-comment'));
   await page.waitForFunction(()=>document.querySelector('[data-order-entry-id="entry-comment"]')?.classList.contains('entry-notification-focus'));
   assert.equal(await page.evaluate(()=>document.activeElement?.dataset.orderEntryId),'entry-comment');
+  assert.equal(await page.locator('[data-order-jump=orderCardHistory]').getAttribute('aria-selected'),'true');
   await page.waitForFunction(()=>{const target=document.querySelector('[data-order-entry-id="entry-comment"]').getBoundingClientRect(),body=document.getElementById('modalBody').getBoundingClientRect();return target.top<body.bottom&&target.bottom>body.top;});
   console.log('PASS notification targeting focuses the exact original rich history entry');
 
@@ -198,6 +219,7 @@ async function run(){
    await page.setViewportSize({width,height:844});
    await page.evaluate(dark=>document.body.classList.toggle('dark-theme',dark),dark);
    await page.evaluate(()=>{window.qa.reset();window.qa.open();window.qa.loaded();document.getElementById('modalBody').scrollTop=0;document.querySelector('.modal').scrollTop=0;});
+   await page.locator('[data-order-jump=orderCardActions]').click();
    const layout=await page.locator('.modal').evaluate(dialog=>({
     dialogOverflow:dialog.scrollWidth>dialog.clientWidth+1,
     bodyOverflow:document.getElementById('modalBody').scrollWidth>document.getElementById('modalBody').clientWidth+1,
@@ -219,6 +241,7 @@ async function run(){
    if(width===390){
     console.log('COLORS',dark?'dark':'light',JSON.stringify({creator:layout.creatorColor,creatorFont:layout.creatorFont,historyActor:layout.historyActorColor}));
     await page.screenshot({path:path.join(os.tmpdir(),'order-history-'+(dark?'dark':'light')+'-390.png')});
+    await page.locator('[data-order-jump=orderCardHistory]').click();
     await page.locator('.order-history').evaluate(node=>node.scrollIntoView({block:'start',behavior:'instant'}));
     await page.screenshot({path:path.join(os.tmpdir(),'order-history-'+(dark?'dark':'light')+'-timeline-390.png')});
    }

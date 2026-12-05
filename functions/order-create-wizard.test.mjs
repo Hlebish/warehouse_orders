@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {parseTrustedOrderClipboard,createOrderClipboardWatcher} from '../order-create-wizard.mjs';
+
+const invoice = (rows='| APBM2802 | Крыло переднее | 1,000 |\n| APBM2802A | Крыло заднее | 2 шт. |') => `**Замовлення покупця № АМП-3285 від 05.12.2026**
+| Покупець: | Андрій Петренко |
+| Артикул | Номенклатура | Кількість |
+| --- | --- | --- |
+${rows}
+| Разом: | | 3 |`;
+const expected={number:'АМП-3285',client:'Андрій Петренко',articles:[{article:'APBM2802 Крыло переднее',quantity:1},{article:'APBM2802A Крыло заднее',quantity:2}]};
+test('recognizes only a complete 1C order with actual codes and explicit quantities',()=>{
+ assert.deepEqual(parseTrustedOrderClipboard(invoice()),expected);
+ assert.deepEqual(parseTrustedOrderClipboard('Заказ покупателя № 3285\nПокупатель:\tООО Авто\nАртикул\tТовар\tКоличество\nAPBM2802\tКрыло\t2'),{number:'3285',client:'ООО Авто',articles:[{article:'APBM2802 Крыло',quantity:2}]});
+});
+test('rejects unrelated text, partial orders, vague quantity, malformed rows and missing header',()=>{
+ for(const raw of ['случайный текст APBM2802', 'Заказ № 3285\nПокупатель: Андрей', 'Артикул\tКоличество\nAPBM2802\t2',invoice('| APBM2802 | Крыло | ? |'),invoice('| APBM2802 | Крыло | 1.5 |'),invoice('| APBM2802 | Крыло | 0 |'),invoice('| APBM2802 | Крыло | 1 |\n| произвольный текст | | 2 |'),invoice().replace('Покупець','Менеджер'),invoice().replace('Артикул','Название')]){
+  assert.equal(parseTrustedOrderClipboard(raw),null,raw);
+ }
+});
+test('retains duplicate lines and up to 500 positions, rejects truncation',()=>{
+ const line='| APBM2802 | Крыло | 2 |';
+ assert.equal(parseTrustedOrderClipboard(invoice(Array(500).fill(line).join('\n'))).articles.length,500);
+ assert.equal(parseTrustedOrderClipboard(invoice(Array(501).fill(line).join('\n'))),null);
+});
+function clock(){
+ let time=0,id=0;
+ const tasks=new Map();
+ const settle=()=>Promise.resolve().then(()=>Promise.resolve());
+ return {now:()=>time,setTimer:(fn,delay)=>{tasks.set(++id,{fn,time:time+delay});return id;},clearTimer:id=>tasks.delete(id),async advance(ms){const end=time+ms;while(true){const next=[...tasks.entries()].filter(([,t])=>t.time<=end).sort((a,b)=>a[1].time-b[1].time)[0];if(!next)break;const [key,task]=next;tasks.delete(key);time=task.time;task.fn();await settle();}time=end;await settle();}};
+}
+function harness(){
+ const c=clock();let clipboard='',readCount=0,active=true,focused=true,fail=false;
+ const accepted=[],states=[];
+ const watcher=createOrderClipboardWatcher({read:async()=>{readCount++;if(fail)throw Error('denied');return clipboard;},active:()=>active,focused:()=>focused,accept:order=>accepted.push(order),report:(status,remaining)=>states.push([status,remaining]),...c});
+ return {watcher,c,accepted,states,readCount:()=>readCount,setClipboard:value=>{clipboard=value;},setActive:value=>{active=value;},setFocused:value=>{focused=value;},fail:()=>{fail=true;}};
+}
+test('checks on opening, retries every five seconds, stops after a valid order',async()=>{
+ const h=harness();h.setClipboard('random');h.watcher.start();await h.c.advance(0);
+ assert.equal(h.readCount(),1);assert.deepEqual(h.states.at(-1),['waiting',5000]);assert.deepEqual(h.accepted,[]);
+ h.setClipboard(invoice());await h.c.advance(4999);assert.equal(h.readCount(),1);
+ await h.c.advance(1);assert.equal(h.readCount(),2);assert.deepEqual(h.accepted,[expected]);await h.c.advance(15000);assert.equal(h.readCount(),2);
+});
+test('stops after closing or editing and never reads while unfocused',async()=>{
+ const h=harness();h.watcher.start();await h.c.advance(0);h.setFocused(false);await h.c.advance(10000);assert.equal(h.readCount(),1);
+ h.setClipboard(invoice());h.setFocused(true);await h.c.advance(100);assert.deepEqual(h.accepted,[expected]);
+ const h2=harness();h2.watcher.start();await h2.c.advance(0);h2.setActive(false);h2.setClipboard(invoice());await h2.c.advance(10000);assert.equal(h2.readCount(),1);assert.deepEqual(h2.accepted,[]);
+});
+test('blocked clipboard falls back and does not repeatedly prompt',async()=>{
+ const h=harness();h.fail();h.watcher.start();await h.c.advance(15000);
+ assert.equal(h.readCount(),1);assert.deepEqual(h.states.at(-1),['unavailable',0]);
+});
+test('an in-flight read cannot fill a closed or manually edited form',async()=>{
+ let resolve,active=true,accepted=[];
+ const watcher=createOrderClipboardWatcher({read:()=>new Promise(r=>resolve=r),active:()=>active,focused:()=>true,accept:order=>accepted.push(order),report:()=>{}});
+ watcher.start();active=false;watcher.stop();resolve(invoice());await Promise.resolve();await Promise.resolve();
+ assert.deepEqual(accepted,[]);
+});
+test('wizard preserves existing field IDs and has only one final authorized save action',()=>{
+ const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ const part=source.slice(source.indexOf('function openNewOrder('),source.indexOf('async function readNewOrderClipboard('));
+ for(const id of ['orderNumber','clientName','deliveryType','orderPaymentType','orderDeliveryAddress','orderMainComment','startStatus'])assert.match(part,new RegExp('id="'+id+'"'));
+ assert.equal((part.match(/data-wizard-step="/g)||[]).length,4);
+ assert.match(part,/<details id="wizardManual"/);
+ assert.match(part,/data-action="create-order" class="primary-button" hidden/);
+ assert.doesNotMatch(part,/id="orderClipboardText"/);
+});
+test('prefers the explicit article column over an internal item code',()=>{
+ assert.equal(parseTrustedOrderClipboard('Заказ № 3285\nПокупатель: ООО Авто\nКод\tАртикул\tКол-во, шт.\n3001\tAPBM2802A\t1').articles[0].article,'APBM2802A');
+});
+test('a previously created order is skipped until a new invoice appears',async()=>{
+ const c=clock();let clipboard=invoice(),readCount=0;const accepted=[],states=[];
+ const watcher=createOrderClipboardWatcher({read:async()=>{readCount++;return clipboard;},active:()=>true,focused:()=>true,
+  accept:parsed=>{if(parsed.number==='АМП-3285')return false;accepted.push(parsed);return true;},report:(...args)=>states.push(args),...c});
+ watcher.start();await c.advance(0);assert.equal(readCount,1);assert.deepEqual(accepted,[]);assert.equal(states.at(-1)[2],'duplicate');
+ clipboard=invoice().replace('АМП-3285','АМП-3286');await c.advance(5000);assert.equal(accepted[0].number,'АМП-3286');await c.advance(15000);assert.equal(readCount,2);
+});

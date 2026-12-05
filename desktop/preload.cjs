@@ -4,6 +4,9 @@ contextBridge.exposeInMainWorld('warehouseDesktop', {
   isDesktopApp: true,
   platform: process.platform,
   opensViberWithoutMessage: true,
+  readOrderClipboard() {
+    return ipcRenderer.invoke('warehouse:read-order-clipboard');
+  },
   getAppVersion() {
     return ipcRenderer.invoke('warehouse:get-app-version');
   },

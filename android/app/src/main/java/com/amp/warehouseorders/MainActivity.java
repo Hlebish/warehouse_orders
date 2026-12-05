@@ -6,6 +6,8 @@ import android.app.NotificationManager;
 import android.content.SharedPreferences;
 import android.content.Intent;
 import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ClipDescription;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -56,6 +58,8 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
@@ -239,6 +243,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidWarehouse");
+        installOrderClipboardBridge();
         // Restore the page after Android recreates this Activity to avoid a fresh startup.
         boolean restoredWebView = savedInstanceState != null && webView.restoreState(savedInstanceState) != null;
         if (!restoredWebView) {
@@ -1032,6 +1037,37 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         printView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+
+    // Clipboard text is only exposed to the trusted, foreground, top-level Orders
+    // page. Do not use a general JavascriptInterface: it is visible to subframes.
+    private void installOrderClipboardBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        WebViewCompat.addWebMessageListener(webView, "WarehouseOrderClipboard",
+            Collections.singleton("https://hlebish.github.io"),
+            (view, message, sourceOrigin, isMainFrame, reply) -> {
+                if (!isMainFrame || view != webView || !"https".equals(sourceOrigin.getScheme())
+                        || !"hlebish.github.io".equals(sourceOrigin.getHost())
+                        || view.getUrl() == null || !view.getUrl().startsWith(SITE_URL)) return;
+                try {
+                    JSONObject request = new JSONObject(message.getData());
+                    String id = request.optString("id");
+                    if (id.length() > 100 || !"read-order-clipboard".equals(request.optString("action"))) return;
+                    JSONObject result = new JSONObject().put("id", id).put("ok", true).put("text", "");
+                    if (activityResumed && hasWindowFocus() && view.isShown()) {
+                        ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        ClipDescription description = manager == null ? null : manager.getPrimaryClipDescription();
+                        if (description != null && (description.hasMimeType("text/plain") || description.hasMimeType("text/html"))) {
+                            ClipData clip = manager.getPrimaryClip();
+                            CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
+                            if (text != null && text.length() <= 500000) result.put("text", text.toString());
+                        }
+                    }
+                    reply.postMessage(result.toString());
+                } catch (Exception ignored) {
+                    // No clipboard content is logged or persisted by the native bridge.
+                }
+            });
     }
 
     private class AndroidBridge {

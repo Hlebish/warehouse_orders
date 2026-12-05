@@ -432,6 +432,13 @@ function createTray() {
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
   ipcMain.handle('warehouse:get-app-version', () => app.getVersion());
+  ipcMain.handle('warehouse:read-order-clipboard', event => {
+    if (!mainWindow || event.sender !== mainWindow.webContents ||
+        event.senderFrame !== event.sender.mainFrame ||
+        !event.senderFrame.url.startsWith(APP_URL) || !mainWindow.isFocused()) return '';
+    const text = clipboard.readText();
+    return text.length <= 500000 ? text : '';
+  });
   ipcMain.on('warehouse:retry-app-connection', event => {
     if (mainWindow && event.sender === mainWindow.webContents) retryAppConnection();
   });

@@ -8923,3 +8923,78 @@ body.dark-theme .orders-panel #newOrderButton:hover{background:#50b985!important
  .orders-panel #newOrderButton{min-height:44px;padding:8px 10px;font-size:13px;gap:5px}
  .orders-panel #newOrderButton svg{width:18px;height:18px}
 }
+
+/* New order: compact, four-step wizard; automatic import is the primary path. */
+#modalBody:has(#newOrderForm){--wizard-surface:#edf5ef;--wizard-panel:#f7faf7;--wizard-line:#c6d9cc;--wizard-accent:#287b52;--wizard-muted:#62756a;--wizard-text:#203b2c;--wizard-ring:#d0e0d3}
+body.dark-theme #modalBody:has(#newOrderForm){--wizard-surface:#192a23;--wizard-panel:#1c222a;--wizard-line:#35493e;--wizard-accent:#78d5ae;--wizard-muted:#9ca9ab;--wizard-text:#e6edf3;--wizard-ring:#35443b}
+#newOrderForm{display:grid;gap:16px;min-width:0}
+#newOrderForm .order-wizard-progress{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:2px 0 8px}
+#newOrderForm .order-wizard-progress>div{display:grid;gap:7px;text-align:center;min-width:0;color:var(--wizard-muted)}
+#newOrderForm .order-wizard-progress>div>span{height:4px;background:var(--wizard-ring);border-radius:4px}
+#newOrderForm .order-wizard-progress>div>b{font-size:12px;font-weight:600;line-height:1.3}
+#newOrderForm .order-wizard-progress .is-current{color:var(--wizard-accent)}
+#newOrderForm .order-wizard-progress .is-current>span,#newOrderForm .order-wizard-progress .is-complete>span{background:#35ad76}
+#newOrderForm [data-wizard-step]{display:grid;gap:13px;min-width:0}
+#newOrderForm h3{margin:0;color:var(--wizard-text);font-size:19px;font-weight:750;line-height:1.35}
+#newOrderForm .wizard-step-hint{font-size:13px;color:var(--wizard-muted);margin:-7px 0 2px;line-height:1.5}
+#newOrderForm .order-wizard-import{display:grid;justify-items:center;text-align:center;gap:11px;padding:24px 18px;background:var(--wizard-surface);border:1px solid var(--wizard-line);border-radius:18px}
+#newOrderForm .order-wizard-import p{max-width:380px;margin:0;font-size:14px;color:var(--wizard-muted);line-height:1.55}
+#newOrderForm .order-wizard-import>small{font-size:12px;color:var(--wizard-accent);font-weight:650;min-height:16px}
+#newOrderForm .wizard-countdown{--clipboard-progress:100%;display:grid;place-items:center;width:78px;height:78px;position:relative;border-radius:50%;background:conic-gradient(#35ad76 var(--clipboard-progress),var(--wizard-ring) 0)}
+#newOrderForm .wizard-countdown::before{content:'';position:absolute;inset:5px;border-radius:50%;background:var(--wizard-surface)}
+#newOrderForm .wizard-countdown>span{position:relative;color:var(--wizard-accent);font-size:30px;font-weight:750;font-variant-numeric:tabular-nums}
+#newOrderForm .wizard-countdown.is-reading{background:conic-gradient(#35ad76 30%,var(--wizard-ring) 0);animation:order-clipboard-spin 1s linear infinite}
+#newOrderForm .wizard-countdown.is-reading>span{animation:order-clipboard-spin 1s linear infinite reverse}
+@keyframes order-clipboard-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#newOrderForm .wizard-countdown.is-reading,#newOrderForm .wizard-countdown.is-reading>span{animation:none}}
+#newOrderForm .order-wizard-manual{border:1px solid var(--wizard-line);border-radius:12px;background:var(--wizard-panel);min-width:0}
+#newOrderForm .order-wizard-manual summary{display:flex;align-items:center;gap:10px;min-height:46px;padding:11px 14px;cursor:pointer;list-style:none;color:var(--wizard-text);font-size:14px}
+#newOrderForm .order-wizard-manual summary::-webkit-details-marker{display:none}
+#newOrderForm .order-wizard-manual summary>span{color:var(--wizard-accent);font-size:19px}
+#newOrderForm .order-wizard-manual summary::after{content:'';display:block;width:8px;height:8px;border-right:2px solid var(--wizard-muted);border-bottom:2px solid var(--wizard-muted);transform:rotate(45deg);margin-left:auto;margin-right:3px;margin-bottom:4px}
+#newOrderForm .order-wizard-manual[open] summary::after{transform:rotate(225deg);margin-bottom:0}
+#newOrderForm .order-wizard-manual-fields{display:grid;gap:8px;padding:5px 12px 12px}
+#newOrderForm .order-wizard-summary,#newOrderForm .order-wizard-review{display:grid;gap:12px;border:1px solid var(--wizard-line);border-radius:15px;background:var(--wizard-surface);padding:16px;min-width:0;color:var(--wizard-text)}
+#newOrderForm .wizard-summary-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+#newOrderForm .wizard-summary-head>div{display:grid;gap:3px;min-width:0}
+#newOrderForm .wizard-summary-head strong{color:var(--wizard-accent);font-size:23px;overflow-wrap:anywhere}
+#newOrderForm .wizard-summary-badge{background:#35ad7620;border-radius:20px;padding:5px 10px;color:var(--wizard-accent);font-size:11px;font-weight:700;white-space:nowrap}
+#newOrderForm .wizard-summary-client{font-size:16px;overflow-wrap:anywhere}
+#newOrderForm .wizard-article-list{display:grid;gap:0;min-width:0}
+#newOrderForm .wizard-article-list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--wizard-line);font-size:13px}
+#newOrderForm .wizard-article-list>div>span{overflow-wrap:anywhere}
+#newOrderForm .wizard-article-list>div>b{white-space:nowrap}
+#newOrderForm .order-wizard-summary small,#newOrderForm .order-wizard-review small{color:var(--wizard-muted);font-size:12px}
+#newOrderForm .order-wizard-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;min-width:0}
+#newOrderForm button.order-wizard-choice{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;align-items:center;gap:7px;min-width:0;min-height:85px;text-align:left;padding:12px;border:1px solid var(--wizard-line)!important;border-radius:12px;background:var(--wizard-panel)!important;color:var(--wizard-text)!important;font-size:14px;font-weight:700;line-height:1.35;box-shadow:none!important}
+#newOrderForm button.order-wizard-choice[aria-pressed=true]{background:var(--wizard-surface)!important;border-color:#35ad76!important;box-shadow:inset 0 0 0 1px #35ad76!important}
+#newOrderForm .order-wizard-choice-icon{font-size:22px;color:var(--wizard-accent);line-height:1}
+#newOrderForm .order-wizard-choice>span:nth-child(2){grid-column:1/-1;grid-row:2;overflow-wrap:anywhere}
+#newOrderForm .order-wizard-check{grid-column:2;grid-row:1;visibility:hidden;font-size:17px;color:var(--wizard-accent)}
+#newOrderForm .order-wizard-choice[aria-pressed=true] .order-wizard-check{visibility:visible}
+#newOrderForm .order-wizard-payments .order-wizard-choice{min-height:65px}
+#newOrderForm .wizard-review-details{display:grid;gap:10px;border-top:1px solid var(--wizard-line);padding-top:12px}
+#newOrderForm .wizard-review-details>div{display:grid;gap:3px;overflow-wrap:anywhere}
+#newOrderForm #wizardPasteFallback{width:100%;display:grid;gap:7px;text-align:left}
+#newOrderForm #wizardPasteFallback label{font-size:12px;color:var(--wizard-muted);line-height:1.5}
+#newOrderForm #wizardPasteText{width:100%;min-height:52px;resize:vertical}
+#modalBody:has(#newOrderForm)>.order-draft-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+#modalBody:has(#newOrderForm)>.order-draft-banner .draft-status{margin:0;padding:0;border:0;font-size:11px}
+#modalBody:has(#newOrderForm)>.order-draft-banner .small-button{font-size:11px;white-space:nowrap;min-height:32px}
+#modalBackdrop:has(#newOrderForm) #modalFoot{display:flex!important;gap:9px}
+#modalBackdrop:has(#newOrderForm) #modalFoot button{min-height:44px}
+#modalBackdrop:has(#newOrderForm) #modalFoot :is(#wizardNext,[data-action="create-order"]){flex:1 1 auto}
+#modalBackdrop:has(#newOrderForm) #modalFoot #wizardNext:disabled{opacity:.48;cursor:not-allowed}
+@media(max-width:720px){
+ #newOrderForm{gap:12px}
+ #newOrderForm .order-wizard-progress>div>b{font-size:11px}
+ #newOrderForm .order-wizard-import{padding:22px 12px;gap:10px}
+ #newOrderForm .order-wizard-manual-fields{padding:5px 9px 10px}
+ #newOrderForm button.order-wizard-choice{min-height:78px;font-size:13px;padding:10px}
+ #modalBody:has(#newOrderForm)>.order-draft-banner{flex-wrap:wrap}
+}
+
+/* A wizard step must not be exposed by legacy mobile flex/button rules. */
+#modalBody:has(#newOrderForm)>.order-draft-banner[hidden],
+#newOrderForm [hidden],
+#modalBackdrop:has(#newOrderForm) #modalFoot button[hidden]{display:none!important}

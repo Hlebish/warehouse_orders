@@ -140,6 +140,7 @@ async function run(){
   await page.locator('[data-order-jump=orderCardArticles]').click();
   assert.equal(await page.locator('#orderCardActions').isVisible(),false);
   assert.equal(await page.locator('#orderCardArticles').isVisible(),true);
+  assert.equal(await page.locator('#orderCardManagement summary').isVisible(),true);
   assert.equal(await page.locator('#orderCardHistory').isVisible(),false);
   assert.equal(await page.locator('.order-card-progress').isVisible(),true);
   assert.equal(await page.locator('#assemblyArticleSearch,[data-action="toggle-assembly"],[data-action="add-defect"]').count(),0);

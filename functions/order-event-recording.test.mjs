@@ -395,6 +395,8 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  for(const action of ['toggle-collected:0','show-on-map','article-defect-history:0','open-pick-route','open-warehouse-actions','open-edit-menu','open-return','add-defect:0','add-defect:1'])assert.match(first.html,new RegExp('data-action="'+action+'"'));
  assert.match(first.html,/detail-client-link[^>]*>Клиент &lt;пример&gt;/);
  assert.doesNotMatch(first.html,/order-card-start|order-latest-event|assemblyArticleSearch|data-action="(?:toggle-assembly|add-defect)"/);
+ assert.match(first.html,/order-card-heading[\s\S]*id="orderCardManagement"[\s\S]*order-card-progress[\s\S]*id="orderCardJump"/);
+ assert.equal((first.html.match(/id="orderCardManagement"/g)||[]).length,1);
  const overview=first.html.split('id="orderCardActions" class=')[1].split('id="orderCardArticles" class=')[0];
  assert.match(overview,/order-delivery-summary[\s\S]*order-card-comments[\s\S]*data-order-comment-id="comment-2"[\s\S]*data-order-comment-id="comment-1"/);
  assert.doesNotMatch(overview,/data-order-history-id|Служебное событие/);

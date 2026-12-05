@@ -372,7 +372,7 @@ test('order card shows only the chosen tab, supports keyboard and shortcut navig
 });
 
 test('real order-card rendering retains all actions and keeps the active tab across data refreshes',()=>{
- const order={...base(),client:'Клиент <пример>',deliveryType:'city',paymentType:'bank_transfer',deliveryAddress:'Адрес',mainComment:'Комментарий',author:'Анна',createdAt:'2026-12-05T12:00:00Z'};
+ const order={...base(),client:'Клиент <пример>',deliveryType:'city',paymentType:'bank_transfer',deliveryAddress:'Адрес',mainComment:'Комментарий',author:'Анна',createdAt:'2026-12-05T12:00:00Z',entries:[{id:'comment-1',kind:'comment',text:'Проверить упаковку',author:'Анна',createdAt:'2026-12-05T12:02:00Z'},{id:'comment-2',kind:'comment',text:'Позвонить клиенту',author:'Иван',createdAt:'2026-12-05T12:03:00Z'},{id:'system-1',kind:'system',text:'Служебное событие',createdAt:'2026-12-05T12:04:00Z'}]};
  const modal={hidden:true,dataset:{}},body={scrollTop:0},title={textContent:''},management={open:false},rendered=[];
  const esc=s=>String(s??'').replace(/</g,'&lt;').replace(/>/g,'&gt;');
  const context={
@@ -382,7 +382,7 @@ test('real order-card rendering retains all actions and keeps the active tab acr
   isShipmentLocked:o=>o.status==='Отгружен кладовщиком',esc,button:(label,action,cls='small-button')=>'<button data-action="'+action+'" class="'+cls+'">'+label+'</button>',
   assemblyProgress,buildOrderHistory,getOrderCreator,getLatestOrderEvent,orderWorkflowTimes,formatWorkflowDuration,orderDeliveryLabels,orderPaymentLabel,storedOrderDeliveryDetails,
   statusPill:s=>'<span>'+s+'</span>',assemblyIndicator:()=>'',fmtDateTime:()=> '05.12.2026',plural:(n,a,b,c)=>c,
-  renderOrderHistoryItem:e=>'<article data-order-history-id="'+e.id+'">'+e.title+'</article>',loadWarehouseMapAddresses(){},focusPendingOrderEntry(){},
+  renderOrderHistoryItem:(e,o,opts)=>'<article '+(opts.overview?'data-order-comment-id':'data-order-history-id')+'="'+e.id+'">'+esc(e.text||e.title)+'</article>',loadWarehouseMapAddresses(){},focusPendingOrderEntry(){},
   showModal(t,html,foot){title.textContent=t;modal.hidden=false;rendered.push({html,foot});},
   wireOrderCardNavigation(tab){modal.dataset.orderCardTab=tab;},wireHistoryFilters(){},wireArticleFilters(){}
  };
@@ -394,7 +394,13 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  for(const panel of ['orderCardActions','orderCardArticles','orderCardHistory'])assert.match(first.html,new RegExp('id="'+panel+'"'));
  for(const action of ['toggle-collected:0','show-on-map','article-defect-history:0','open-pick-route','open-warehouse-actions','open-edit-menu','open-return','add-defect'])assert.match(first.html,new RegExp('data-action="'+action+'"'));
  assert.match(first.html,/detail-client-link[^>]*>Клиент &lt;пример&gt;/);
- assert.match(first.html,/data-order-open-tab="orderCardArticles"/);
+ assert.doesNotMatch(first.html,/order-card-start|order-latest-event/);
+ const overview=first.html.split('id="orderCardActions" class=')[1].split('id="orderCardArticles" class=')[0];
+ assert.match(overview,/order-delivery-summary[\s\S]*order-card-comments[\s\S]*data-order-comment-id="comment-2"[\s\S]*data-order-comment-id="comment-1"/);
+ assert.doesNotMatch(overview,/data-order-history-id|Служебное событие/);
+ const history=first.html.split('id="orderCardHistory" class=')[1];
+ for(const id of ['comment-1','comment-2','system-1'])assert.match(history,new RegExp('data-order-history-id="'+id+'"'));
+ assert.doesNotMatch(history,/data-order-comment-id/);
  assert.match(first.foot.join(''),/data-action="add-comment"/);
  assert.doesNotMatch(first.html,/data-action="open-manager-actions"/);
  modal.dataset.orderCardTab='orderCardArticles';body.scrollTop=250;context.openOrder(order.id);

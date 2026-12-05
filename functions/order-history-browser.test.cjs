@@ -173,16 +173,22 @@ async function run(){
   assert.deepEqual(events.map(event=>event.id),['milestone:created','milestone:assemblyStartedAt','entry-assembled','entry-question','entry-comment','entry-reply','entry-defect','decision:entry-defect','entry-shipped','return:return-1','return-cancelled:return-1']);
   assert.deepEqual(events.map(event=>event.at),[...events.map(event=>event.at)].sort());
   assert.equal(new Set(events.map(event=>event.id)).size,events.length,'duplicate history events');
-  assert.match(await page.locator('.order-latest-event').textContent(),/Возврат отменён.*Директор/s);
+  assert.equal(await page.locator('.order-latest-event,.order-card-start').count(),0);
+  await page.locator('[data-order-jump=orderCardActions]').click();
+  assert.deepEqual(await page.locator('[data-order-comment-id]:visible').evaluateAll(nodes=>nodes.map(node=>node.dataset.orderCommentId)),['entry-reply','entry-comment']);
+  assert.match(await page.locator('[data-order-comment-id="entry-comment"]').textContent(),/Галина Бухгалтер.*Комментарий с фотографией/s);
+  assert.equal(await page.locator('[data-order-comment-id="entry-comment"] [data-photo]').count(),1);
+  assert.equal(await page.locator('[data-order-comment-id="entry-comment"] [data-action="reply-entry:entry-comment"]').isVisible(),true);
+  await page.locator('[data-order-jump=orderCardHistory]').click();
   const text=await page.locator('#modalBody').textContent();
   for(const expected of ['Иван Кладовщик','Мария Менеджер','Клиент согласовал скол','Не подошёл размер','Возврат отменён'])assert.ok(text.includes(expected),expected);
   assert.equal(await page.locator('[data-order-entry-id="entry-comment"] [data-photo]').count(),1);
   assert.equal(await page.locator('[data-order-entry-id="entry-defect"] [data-photo]').count(),1);
-  assert.equal(await page.locator('[data-action="reply-entry:entry-comment"]').count(),1);
+  assert.equal(await page.locator('#orderCardHistory [data-action="reply-entry:entry-comment"]').count(),1);
   assert.equal(await page.locator('[data-action="add-comment"]').isEnabled(),true);
   assert.match(await page.locator('[data-order-entry-id="entry-reply"] .timeline-reply-reference').textContent(),/Галина Бухгалтер/);
   assert.equal(await page.locator('[data-order-entry-id="entry-comment"] script').count(),0);
-  assert.equal(await page.locator('[data-copy-photo]').count(),2);
+  assert.equal(await page.locator('#orderCardHistory [data-viber-photo]').count(),2);
   console.log('PASS chronological rich entries retain comments, replies, photos, decision details and return events');
 
   await page.evaluate(()=>window.qa.legacyCreator());
@@ -210,7 +216,7 @@ async function run(){
 
   await page.evaluate(()=>window.qa.activeReturn());
   assert.equal(await page.locator('[data-order-history-id="return:return-1"] [data-action="cancel-return:order-history:return-1"]').isEnabled(),true);
-  assert.equal(await page.locator('[data-action^="delete-entry:"]').count(),6);
+  assert.equal(await page.locator('#orderCardHistory [data-action^="delete-entry:"]').count(),6);
   await page.evaluate(()=>{window.qa.reset();window.qa.open();window.qa.loaded();window.qa.pickup();});
   assert.match(await page.locator('[data-order-history-id="milestone:shippedAt"]').textContent(),/Заказ выдан самовывозом/);
   console.log('PASS return cancellation remains on its history event and legacy self pickup gets a dated event');

@@ -8901,3 +8901,31 @@ body.dark-theme #modalBody .order-card-jump{background:#171d24}
  .article-copy-button{width:40px;height:40px;flex-basis:40px}
 }
 @media(max-width:360px){.assembly-filter-chips{grid-template-columns:repeat(2,minmax(0,1fr))}.order-card-jump button{font-size:10px}.order-card-jump b{font-size:9px;min-width:16px}}
+
+/* One create action: in the order heading on desktop, within thumb reach on mobile. */
+.orders-panel .panel-heading{gap:12px}
+.orders-heading-main{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1 1 auto;min-width:0}
+.orders-heading-main>div{min-width:0}
+.orders-panel #newOrderButton{
+ display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;gap:8px;
+ min-height:40px;padding:9px 15px;border:1px solid #2b6b49!important;border-radius:10px;
+ background:#347c55!important;color:#fff!important;font-size:14px;font-weight:700;
+ line-height:1.2;white-space:nowrap;box-shadow:0 3px 10px #163d2922!important;
+ touch-action:manipulation;
+}
+.orders-panel #newOrderButton svg{flex:none}
+.orders-panel #newOrderButton:hover{background:#286b47!important}
+body.dark-theme .orders-panel #newOrderButton{background:#35a671!important;border-color:#5bc590!important;color:#08271b!important}
+body.dark-theme .orders-panel #newOrderButton:hover{background:#50b985!important}
+.orders-panel #newOrderButton:focus-visible{outline:3px solid #7dc9a4;outline-offset:3px}
+@media(max-width:720px){
+ .orders-heading-main{flex-basis:100%}
+ .orders-panel #newOrderButton{
+  position:fixed;z-index:45;right:calc(14px + env(safe-area-inset-right,0px));
+  bottom:calc(16px + env(safe-area-inset-bottom,0px));min-height:52px;padding:13px 17px;
+  border-radius:28px;font-size:15px;box-shadow:0 5px 20px #0005!important;
+ }
+ .app-shell>.main-area>.content{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))!important}
+ body.overlay-window-open .orders-panel #newOrderButton,
+ html.warehouse-staff-drawer-open .orders-panel #newOrderButton{visibility:hidden;pointer-events:none}
+}

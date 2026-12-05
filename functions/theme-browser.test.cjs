@@ -57,6 +57,19 @@ async function run(){
     const transitions=controls.flatMap(node=>node.getAnimations().filter(animation=>animation instanceof CSSTransition));
     await Promise.allSettled(transitions.map(transition=>transition.finished));
    },dark);
+   const create=await page.locator('#newOrderButton').evaluate(button=>{
+    const box=button.getBoundingClientRect(),heading=button.closest('.panel-heading').getBoundingClientRect();
+    return {position:getComputedStyle(button).position,top:box.top,bottom:box.bottom,left:box.left,right:box.right,height:box.height,headingTop:heading.top,headingBottom:heading.bottom,headingRight:heading.right};
+   });
+   assert.equal(await page.locator('.create-order-row').count(),0);
+   assert.ok(create.left>=0&&create.right<=width+1,'create action stays inside viewport');
+   if(width<=720){
+    assert.equal(create.position,'fixed');
+    assert.ok(create.height>=48&&create.bottom<=1000&&create.bottom>=968,'mobile action is accessible at the bottom');
+   }else{
+    assert.notEqual(create.position,'fixed');
+    assert.ok(create.top>=create.headingTop&&create.bottom<=create.headingBottom&&create.right<=create.headingRight,'desktop action is inside the heading');
+   }
    const metrics=await page.locator('.stat-card:visible').evaluateAll(nodes=>nodes.map(node=>{
     const badge=node.querySelector('.stat-icon'),icon=badge.querySelector('svg'),count=node.querySelector('strong'),label=node.querySelector('.stat-label');
     const box=node.getBoundingClientRect(),badgeBox=badge.getBoundingClientRect(),numberBox=count.getBoundingClientRect(),labelBox=label.getBoundingClientRect();

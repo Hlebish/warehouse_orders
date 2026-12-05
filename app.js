@@ -2953,25 +2953,6 @@ function wireOrderCardNavigation(initialTab='orderCardActions'){
  }
  if(!setOrderCardTab(initialTab,{scroll:false}))setOrderCardTab('orderCardActions',{scroll:false});
 }
-function wireArticleFilters(priorFilter='all'){
- const select=$('assemblyFilter'),empty=$('assemblyEmpty');
- if(!select||!empty)return;
- const controls=[...$('modalBody').querySelectorAll('[data-assembly-filter]')];
- const rows=[...$('modalBody').querySelectorAll('[data-assembly-state]')];
- if(controls.some(control=>control.dataset.assemblyFilter===priorFilter))select.value=priorFilter;
- const apply=()=>{
-  let count=0;
-  for(const row of rows){
-   row.hidden=select.value!=='all'&&row.dataset.assemblyState!==select.value;
-   if(!row.hidden)count++;
-  }
-  for(const control of controls)control.setAttribute('aria-pressed',String(control.dataset.assemblyFilter===select.value));
-  empty.hidden=count>0;
-  $('assemblyMatches').textContent='Показано '+count+' из '+rows.length;
- };
- for(const control of controls)control.onclick=()=>{select.value=control.dataset.assemblyFilter;apply();};
- select.addEventListener('change',apply);apply();
-}
 async function copyOrderArticle(index){
  const order=state.orders.find(o=>o.id===selectedId),article=mapArticleQuery(order?.articles?.[index]?.article);
  if(!article)return;
@@ -2993,8 +2974,8 @@ function orderDeliverySummary(order){
 }
 function openOrder(id,{fromForm=false,tab=null}={}){
  const sameCard=!modal.hidden&&modal.dataset.orderDetail===id;
- const priorTab=(!modal.hidden&&modal.dataset.orderCardTabOrder===id&&(sameCard||fromForm||selectedId===id))?modal.dataset.orderCardTab:null;
- const initialTab=pendingOrderEntryFocus?.orderId===id?'orderCardHistory':tab||priorTab||'orderCardActions';
+ const priorTab=(!modal.hidden&&modal.dataset.orderCardTabOrder===id&&(sameCard||fromForm||selectedId===id))?(modal.dataset.orderCardTab==='orderCardArticles'?'orderCardActions':modal.dataset.orderCardTab):null;
+ const initialTab=pendingOrderEntryFocus?.orderId===id?'orderCardHistory':(tab==='orderCardArticles'?'orderCardActions':tab)||priorTab||'orderCardActions';
  const priorScroll=sameCard&&priorTab===initialTab&&!pendingOrderEntryFocus?$('modalBody').scrollTop:null;
  const priorMenuOpen=sameCard&&!!$('orderCardManagement')?.open;
 const o=state.orders.find(x=>x.id===id);if(!o){if(id&&signedInUser&&pendingNotificationLoadId!==id){pendingNotificationOrderId=id;void openPendingNotificationOrder();}return;}if(selectedId&&selectedId!==id){entryUnsubscribes.get(selectedId)?.();entryUnsubscribes.delete(selectedId);}watchOrderEntries(id);if(!fromForm&&!modal.hidden&&!orderReturnModalSnapshot&&!/^Заказ №/.test($('modalTitle').textContent)){orderReturnModalSnapshot={title:$('modalTitle').textContent,eyebrow:$('modalEyebrow').textContent,body:$('modalBody').innerHTML,foot:$('modalFoot').innerHTML,noticeSearch:$('notificationSearch')?.value||'',noticeFilter:$('notificationFilter')?.value||'',directChatPeer:$('modalTitle').textContent==='Личный чат'?directChatTarget:null,directChatThreadId:directChatActiveThreadId};}selectedId=id;const isManager=isManagerRole()||canManageUsers,isWarehouse=state.role==='warehouse'||canManageUsers,isDirector=state.role==='director',hasOpenDefect=hasPendingDefect(o),shipmentLocked=isShipmentLocked(o);const locked=shipmentLocked;const lockedButton=(label,action,cls='small-button',reason='Недоступно для вашей роли')=>'<button type="button" class="'+cls+' role-action-locked" disabled aria-disabled="true" title="'+esc(reason)+'"><span class="role-action-ban" aria-hidden="true">🚫</span>'+label+'</button>';const actionButton=(label,action,cls,allowed,reason)=>allowed?button(label,action,cls):lockedButton(label,action,cls,reason);const actions=[
@@ -3005,8 +2986,8 @@ const o=state.orders.find(x=>x.id===id);if(!o){if(id&&signedInUser&&pendingNotif
  ...(!hasOpenDefect?[actionButton('🗑 Удалить карточку','delete-order','small-button danger',canManageUsers&&!locked,'Удалять заказы может только администратор или директор')]:[])
  ].join('');
  const attention=shipmentLocked?'<div class="danger-note order-card-attention">🔒 После отгрузки или статуса «Клиент забрал самовывозом» менеджер, бухгалтер и главный бухгалтер больше не могут редактировать, отменять или удалять заказ.</div>':hasOpenDefect?'<div class="defect-order-lock-note order-card-attention"><div><b>⚠ Требуется решение по дефекту</b><p>Сборку и редактирование можно продолжать; смена статуса доступна после решения.</p></div><button type="button" class="small-button danger" data-order-open-tab="orderCardHistory" data-order-open-defects>Открыть дефекты</button></div>':'';
- const progress=assemblyProgress(o),priorAssemblyFilter=sameCard?$('assemblyFilter')?.value||'all':'all';let articlesHtml='<div class="order-card-tab-heading"><h3>Состав заказа</h3><span>'+progress.lines.length+' поз.</span></div>';
-if(progress.lines.length)articlesHtml+=`<section class="smart-assembly order-card-filters"><select id="assemblyFilter" hidden aria-hidden="true" tabindex="-1"><option value="all">Все</option><option value="remaining">Не собраны</option><option value="defect">С дефектом на согласовании</option><option value="ready">Готовые</option><option value="removed">Исключено</option></select><div class="assembly-filter-chips" role="group" aria-label="Фильтр позиций">${[['all','Все',progress.lines.length],['remaining','Осталось',progress.remaining],['defect','Дефекты',progress.defects],['ready','Готово',progress.ready],...(progress.removed?[['removed','Исключено',progress.removed]]:[])].map(([value,label,count])=>`<button type="button" data-assembly-filter="${value}" aria-pressed="${value==='all'}"><span>${label}</span><b>${count}</b></button>`).join('')}</div><small id="assemblyMatches" class="assembly-matches" role="status"></small><p id="assemblyEmpty" class="field-hint" hidden>Нет подходящих позиций.</p>${progress.remaining&&isWarehouse&&!shipmentLocked?`<button type="button" class="small-button good smart-pick-route" data-action="open-pick-route">🗺 Маршрут сборки · ${progress.remaining} поз.</button>`:''}</section>`;
+ const progress=assemblyProgress(o);let articlesHtml=progress.remaining&&isWarehouse&&!shipmentLocked?`<button type="button" class="small-button good smart-pick-route" data-action="open-pick-route">🗺 3D-маршрут сборки · ${progress.remaining} поз.</button>`:'';
+
 if(hasOpenDefect){articlesHtml+='<div class="defect-click-hint"><span class="defect-click-hint-icon">⚠</span><span><b>Детали с дефектами выделены красным</b><small>Нажмите на позицию, чтобы открыть фото и решение.</small></span><span class="defect-click-arrow">↓</span></div>';}
 if((o.articles||[]).length){
   articlesHtml+='<div class="order-articles-list">'+o.articles.map((x,i)=>{
@@ -3030,17 +3011,17 @@ const historyLoaded=serverEntriesLoaded.has(id),history=buildOrderHistory(o,{his
   <div class="order-detail-head order-card-heading"><div class="order-card-client"><button type="button" class="detail-number detail-client-link" data-open-client-card="${esc(o.client)}" data-open-client-id="${esc(o.clientId||'')}" title="Открыть карточку клиента">${esc(o.client)}</button><div class="detail-meta"><div class="detail-meta-line order-created-by"><b>Создал:</b> ${esc(getOrderCreator(o,{staffDirectory}))} · ${fmtDateTime(createdEvent?.createdAt)}</div></div></div><div class="order-card-status">${statusPill(o.status)}${assemblyIndicator(o)}${badge}</div></div>
   <details class="order-card-management" id="orderCardManagement"${priorMenuOpen?' open':''}><summary><span aria-hidden="true">⋯</span><b>Управление заказом</b></summary><div class="order-card-management-list">${actions}</div></details>
   ${progressHeader}
-  <nav id="orderCardJump" class="order-card-jump order-card-tabs" role="tablist" aria-label="Разделы карточки заказа">${[['orderCardActions','Обзор',''],['orderCardArticles','Товары',progress.lines.length],['orderCardHistory','История',history.length]].map(([id,label,count])=>`<button id="tab-${id}" type="button" role="tab" aria-controls="${id}" aria-selected="false" tabindex="-1" data-order-jump="${id}">${label}${count!==''?` <b>${count}</b>`:''}</button>`).join('')}</nav>
+  <nav id="orderCardJump" class="order-card-jump order-card-tabs" role="tablist" aria-label="Разделы карточки заказа">${[['orderCardActions','Заказ',''],['orderCardHistory','История',history.length]].map(([id,label,count])=>`<button id="tab-${id}" type="button" role="tab" aria-controls="${id}" aria-selected="false" tabindex="-1" data-order-jump="${id}">${label}${count!==''?` <b>${count}</b>`:''}</button>`).join('')}</nav>
   ${attention}
   <section id="orderCardActions" class="order-card-overview order-card-tab" role="tabpanel" aria-labelledby="tab-orderCardActions" hidden>
     ${orderDeliverySummary(o)}
     ${commentsHtml}
+    <section id="orderCardArticles" class="order-card-articles" aria-label="Товары заказа">${articlesHtml}</section>
   </section>
-  <section id="orderCardArticles" class="order-card-articles order-card-tab" role="tabpanel" aria-labelledby="tab-orderCardArticles" hidden>${articlesHtml}</section>
   <section id="orderCardHistory" class="order-history order-card-tab" role="tabpanel" aria-labelledby="tab-orderCardHistory" hidden><div class="order-history-heading"><h3 class="detail-section-title">История заказа</h3><span>${history.length} ${plural(history.length,'событие','события','событий')}</span></div>${!historyLoaded?'<p class="order-history-loading" role="status">Загружаем события и комментарии…</p>':''}${timingHtml}<div class="order-search-fields"><label>Поиск в истории<input type="search" id="timelineQuery" placeholder="Сотрудник, текст, артикул…"></label><label>Тип события<select id="timelineKind"><option value="">Все события</option></select></label><small id="timelineMatches" role="status"></small></div><div class="timeline">${entries}</div></section>
  </div>`,[button('Закрыть','close'),button('＋ Комментарий','add-comment','primary-button')],'КАРТОЧКА ЗАКАЗА');
  modal.dataset.orderDetail=id;modal.dataset.orderCardTabOrder=id;
- wireOrderCardNavigation(initialTab);wireHistoryFilters(history,priorFilters);wireArticleFilters(priorAssemblyFilter);
+ wireOrderCardNavigation(initialTab);wireHistoryFilters(history,priorFilters);
  if(priorScroll!==null)$('modalBody').scrollTop=priorScroll;else $('modalBody').scrollTop=0;
  loadWarehouseMapAddresses(o.articles);focusPendingOrderEntry();
 }

@@ -326,48 +326,27 @@ test('defect annotation slider resizes the last circle only and sets the next di
   assert.deepEqual(arcs.map(mark=>mark.radius),[250]);assert.equal(size.value,'50');
 });
 
-test('article quick filters show only the selected state and retain visible counts',()=>{
-  const element=()=>({listeners:{},hidden:false,addEventListener(name,fn){this.listeners[name]=fn;}});
-  const select={...element(),value:'all',options:['all','remaining','ready','defect','removed'].map(value=>({value}))};
-  const empty=element(),summary=element();
-  const controls=select.options.map(({value})=>({dataset:{assemblyFilter:value},setAttribute(key,val){this[key]=val;}}));
-  const rows=[['APBM2802', 'remaining'],['APBM2802A','ready'],['Капот','defect'],['FP 4819 311','removed']].map(([articleValue,assemblyState])=>({...element(),dataset:{articleValue,assemblyState}}));
-  const body={querySelectorAll:key=>key==='[data-assembly-filter]'?controls:rows};
-  const context={console, $:key=>({modalBody:body,assemblyFilter:select,assemblyEmpty:empty,assemblyMatches:summary})[key],
-    normalizeSearch:value=>String(value).normalize('NFKC').toLowerCase(),matchesSearch:(value,query)=>query.toLowerCase().split(/\s+/).filter(Boolean).every(word=>value.includes(word))};
-  vm.createContext(context);vm.runInContext(between('function setOrderCardTab(', 'function renderOrderHistoryItem('),context);
-  context.wireArticleFilters('remaining');
-  assert.deepEqual(rows.map(row=>row.hidden),[false,true,true,true]);
-  assert.equal(summary.textContent,'Показано 1 из 4');
-  controls[2].onclick();assert.deepEqual(rows.map(row=>row.hidden),[true,false,true,true]);
-  assert.equal(controls[2]['aria-pressed'],'true');
-  rows[2].dataset.assemblyState='ready';controls[3].onclick();
-  assert.equal(empty.hidden,false);assert.equal(summary.textContent,'Показано 0 из 4');
-  controls[4].onclick();
-  assert.deepEqual(rows.map(row=>row.hidden),[true,true,true,false]);
-});
-
-test('order card shows only the chosen tab, supports keyboard and shortcut navigation',()=>{
- const controls=['orderCardActions','orderCardArticles','orderCardHistory'].map(orderJump=>({dataset:{orderJump},setAttribute(key,val){this[key]=val;},focus(){this.focused=true;}}));
- const shortcut={dataset:{orderOpenTab:'orderCardArticles'},hasAttribute:()=>false};
+test('two order card tabs support keyboard and shortcut navigation',()=>{
+ const controls=['orderCardActions','orderCardHistory'].map(orderJump=>({dataset:{orderJump},setAttribute(key,val){this[key]=val;},focus(){this.focused=true;}}));
+ const shortcut={dataset:{orderOpenTab:'orderCardHistory'},hasAttribute:()=>false};
  const nav={querySelectorAll:()=>controls},body={scrollTop:100,querySelectorAll:()=>[shortcut]};
  const targets=Object.fromEntries(controls.map(control=>[control.dataset.orderJump,{hidden:true}]));
  const modal={dataset:{}};
  const context={$:key=>({modalBody:body,orderCardJump:nav,...targets})[key],modal};
  vm.createContext(context);vm.runInContext(between('function setOrderCardTab(', 'function renderOrderHistoryItem('),context);
- context.wireOrderCardNavigation('orderCardHistory');
- assert.equal(modal.dataset.orderCardTab,'orderCardHistory');
- assert.deepEqual(Object.values(targets).map(x=>x.hidden),[true,true,false]);
- assert.deepEqual(controls.map(x=>x['aria-selected']),['false','false','true']);
- assert.deepEqual(controls.map(x=>x.tabIndex),[-1,-1,0]);
+ context.wireOrderCardNavigation('orderCardActions');
+ assert.equal(modal.dataset.orderCardTab,'orderCardActions');
+ assert.deepEqual(Object.values(targets).map(x=>x.hidden),[false,true]);
+ assert.deepEqual(controls.map(x=>x['aria-selected']),['true','false']);
+ assert.deepEqual(controls.map(x=>x.tabIndex),[0,-1]);
  assert.equal(body.scrollTop,100,'restoring a selected tab must not reset the scroll');
  shortcut.onclick();
- assert.deepEqual(Object.values(targets).map(x=>x.hidden),[true,false,true]);
+ assert.deepEqual(Object.values(targets).map(x=>x.hidden),[true,false]);
  assert.equal(controls[1].focused,true);
  assert.equal(body.scrollTop,0);
  let prevented=false;controls[1].onkeydown({key:'ArrowRight',preventDefault(){prevented=true;}});
- assert.equal(prevented,true);assert.equal(modal.dataset.orderCardTab,'orderCardHistory');
- controls[0].onclick();assert.deepEqual(Object.values(targets).map(x=>x.hidden),[false,true,true]);
+ assert.equal(prevented,true);assert.equal(modal.dataset.orderCardTab,'orderCardActions');
+ controls[1].onclick();assert.deepEqual(Object.values(targets).map(x=>x.hidden),[true,false]);
  assert.equal(context.setOrderCardTab('unknown'),false);
 });
 
@@ -384,7 +363,7 @@ test('real order-card rendering retains all actions and keeps the active tab acr
   statusPill:s=>'<span>'+s+'</span>',assemblyIndicator:()=>'',fmtDateTime:()=> '05.12.2026',plural:(n,a,b,c)=>c,
   renderOrderHistoryItem:(e,o,opts)=>'<article '+(opts.overview?'data-order-comment-id':'data-order-history-id')+'="'+e.id+'">'+esc(e.text||e.title)+'</article>',loadWarehouseMapAddresses(){},focusPendingOrderEntry(){},
   showModal(t,html,foot){title.textContent=t;modal.hidden=false;rendered.push({html,foot});},
-  wireOrderCardNavigation(tab){modal.dataset.orderCardTab=tab;},wireHistoryFilters(){},wireArticleFilters(){}
+  wireOrderCardNavigation(tab){modal.dataset.orderCardTab=tab;},wireHistoryFilters(){}
  };
  function $(id){return {modalBody:body,modalTitle:title,orderCardManagement:management}[id]||null;}
  vm.createContext(context);vm.runInContext(between('function orderDeliverySummary(', 'function openOrderActionCategory('),context);
@@ -397,16 +376,19 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  assert.doesNotMatch(first.html,/order-card-start|order-latest-event|assemblyArticleSearch|data-action="(?:toggle-assembly|add-defect)"/);
  assert.match(first.html,/order-card-heading[\s\S]*id="orderCardManagement"[\s\S]*order-card-progress[\s\S]*id="orderCardJump"/);
  assert.equal((first.html.match(/id="orderCardManagement"/g)||[]).length,1);
- const overview=first.html.split('id="orderCardActions" class=')[1].split('id="orderCardArticles" class=')[0];
+ const overview=first.html.split('id="orderCardActions" class=')[1].split('id="orderCardHistory" class=')[0];
  assert.match(overview,/order-delivery-summary[\s\S]*order-card-comments[\s\S]*data-order-comment-id="comment-2"[\s\S]*data-order-comment-id="comment-1"/);
- assert.doesNotMatch(overview,/data-order-history-id|Служебное событие/);
+ assert.doesNotMatch(overview,/data-order-history-id|Служебное событие|Состав заказа|assemblyFilter|assemblyMatches|data-assembly-filter/);
+ assert.match(overview,/id="orderCardArticles"[\s\S]*data-action="open-pick-route"[\s\S]*data-assembly-state="ready"[\s\S]*data-assembly-state="remaining"/);
+ assert.equal((first.html.match(/role="tab"/g)||[]).length,2);
+ assert.equal((first.html.match(/role="tabpanel"/g)||[]).length,2);
  const history=first.html.split('id="orderCardHistory" class=')[1];
  for(const id of ['comment-1','comment-2','system-1'])assert.match(history,new RegExp('data-order-history-id="'+id+'"'));
  assert.doesNotMatch(history,/data-order-comment-id/);
  assert.match(first.foot.join(''),/data-action="add-comment"/);
  assert.doesNotMatch(first.html,/data-action="open-manager-actions"/);
  modal.dataset.orderCardTab='orderCardArticles';body.scrollTop=250;context.openOrder(order.id);
- assert.equal(modal.dataset.orderCardTab,'orderCardArticles');assert.equal(body.scrollTop,250);
+ assert.equal(modal.dataset.orderCardTab,'orderCardActions');assert.equal(body.scrollTop,250);
  context.pendingOrderEntryFocus={orderId:order.id,entryId:'entry-1'};context.openOrder(order.id);
  assert.equal(modal.dataset.orderCardTab,'orderCardHistory');assert.equal(body.scrollTop,0);
  context.pendingOrderEntryFocus=null;context.state.role='manager';order.entries=[{id:'defect',kind:'defect',articleIndex:1,article:'B',text:'Скол',createdAt:'2026-12-05T12:05:00Z'}];

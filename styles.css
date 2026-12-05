@@ -8859,18 +8859,12 @@ body.dark-theme #directChatMessages .direct-forwarded-label{color:#b1bac3}
 
 /* Order card: lightweight section navigation and direct, thumb-sized item controls. */
 #modalBody:has(.order-card-jump){scroll-padding-top:68px}
-#modalBody .order-card-jump{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:6px;margin:0 0 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface,#fff);box-shadow:0 3px 8px #00000015;animation:none!important}
+#modalBody .order-card-jump{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:6px;margin:0 0 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface,#fff);box-shadow:0 3px 8px #00000015;animation:none!important}
 body.dark-theme #modalBody .order-card-jump{background:#171d24}
 .order-card-jump button{min-height:38px;min-width:0;padding:5px 3px;border:0;border-radius:7px;background:transparent;color:var(--text,#293c33);font-size:12px;font-weight:700;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:4px}
 .order-card-jump button:hover,.order-card-jump button:focus-visible{background:#289c6a24;outline:1px solid #289c6a}
 .order-card-jump b{display:inline-grid;place-items:center;min-width:20px;padding:2px 4px;border-radius:6px;background:#289c6a22;font-size:10px;color:inherit}
 .order-card-articles{min-width:0}
-.assembly-filter-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-.assembly-filter-chips button{min-width:0;min-height:39px;display:flex;align-items:center;justify-content:center;gap:5px;padding:5px 4px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--text,#31463b);font-size:11px;white-space:normal}
-.assembly-matches{font-size:11px;color:var(--muted)}
-.assembly-filter-chips button b{font-variant-numeric:tabular-nums}
-.assembly-filter-chips button[aria-pressed="true"]{background:#29976a24;border-color:#29976a;color:inherit;font-weight:800}
-.assembly-filter-chips button[data-assembly-filter="defect"] b{color:#cf6269}
 #orderCardArticles .order-article-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);gap:10px;align-items:center;padding:11px 12px}
 #orderCardArticles .order-article-view>.article-main{min-width:0;gap:5px}
 .order-article-identity{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
@@ -8889,10 +8883,9 @@ body.dark-theme #modalBody .order-card-jump{background:#171d24}
  #orderCardArticles .order-article-primary button{min-height:44px;font-size:12px}
  #orderCardArticles .order-article-secondary button{min-height:39px}
  .order-card-jump button{min-height:42px;font-size:11px}
- .assembly-filter-chips button{min-height:42px;font-size:11px;gap:3px}
  .article-copy-button{width:40px;height:40px;flex-basis:40px}
 }
-@media(max-width:360px){.assembly-filter-chips{grid-template-columns:repeat(2,minmax(0,1fr))}.order-card-jump button{font-size:10px}.order-card-jump b{font-size:9px;min-width:16px}}
+@media(max-width:360px){.order-card-jump button{font-size:10px}.order-card-jump b{font-size:9px;min-width:16px}}
 
 /* Keep one compact create action in the order heading on all screen sizes. */
 .orders-panel .panel-heading{gap:12px}
@@ -9053,10 +9046,8 @@ body.dark-theme #modalBody .order-card-progress-meta .smart-warning{color:#f18c8
 #modalBody .order-card-attention{margin:0 0 12px;line-height:1.5}
 #modalBody .order-card-attention p{margin:4px 0 0;font-size:12px}
 #modalBody .order-card-attention .small-button{min-height:38px;margin-top:7px;white-space:normal}
-#modalBody .order-card-tab-heading{display:flex;align-items:center;justify-content:space-between;gap:9px;margin:0 0 11px;flex-wrap:wrap}
-#modalBody .order-card-tab-heading h3{margin:0;font-size:16px;color:var(--card-text)}
-#modalBody .order-card-tab-heading>span{color:var(--card-muted);font-size:12px}
-#modalBody .order-card-filters{padding:10px;background:var(--card-panel);border-color:var(--card-line);margin-bottom:12px}
+#modalBody #orderCardArticles{display:grid;gap:10px;min-width:0}
+#modalBody #orderCardArticles .smart-pick-route{margin:0;min-height:44px;border-radius:10px}
 #modalBody #orderCardArticles .order-article-view{border-radius:12px;margin-bottom:9px}
 #modalBody #orderCardArticles .order-article-primary button[data-action^="toggle-collected:"]{font-weight:700}
 #modalBody #orderCardArticles .order-article-primary button[data-action^="toggle-collected:"][aria-pressed=true]{background:#29976a22!important;border-color:#29976a!important;color:var(--card-accent)!important}
@@ -9074,6 +9065,3 @@ body.dark-theme #modalBody .order-card-progress-meta .smart-warning{color:#f18c8
  #modalBody .order-card-management-list{grid-template-columns:1fr}
  #modalBody .order-card-management-list>button{min-height:44px;text-align:left;justify-content:flex-start}
 }
-
-body.dark-theme #modalBody .assembly-filter-chips button{color:var(--card-muted)}
-body.dark-theme #modalBody .assembly-filter-chips button[aria-pressed=true]{color:var(--card-accent)}

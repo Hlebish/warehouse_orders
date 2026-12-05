@@ -7,10 +7,10 @@
  display:grid;gap:12px;min-width:0;color:var(--gen-text);
 }
 body.dark-theme #generatorScreen{
- --gen-panel:#1c232b;--gen-border:#333c46;--gen-text:#e6edf3;--gen-muted:#a0aab5;
- --gen-hero:#192922;--gen-accent:#75d6a1;--gen-start:#296c4b;--gen-start-text:#f3fff8;
- --gen-stop:#41282b;--gen-stop-text:#f4b3b9;--gen-stop-line:#825058;
- --gen-disabled:#20262d;--gen-disabled-text:#77818c;
+ --gen-panel:var(--wo-raised);--gen-border:var(--wo-line);--gen-text:var(--wo-text);--gen-muted:var(--wo-muted);
+ --gen-hero:var(--wo-surface);--gen-accent:var(--wo-accent);--gen-start:var(--wo-primary);--gen-start-text:#fff;
+ --gen-stop:#2d1618;--gen-stop-text:#ff7b72;--gen-stop-line:#663137;
+ --gen-disabled:var(--wo-button);--gen-disabled-text:var(--wo-muted);
 }
 #generatorScreen .generator-status-line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #generatorScreen .generator-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch}

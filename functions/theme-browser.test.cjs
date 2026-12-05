@@ -103,6 +103,13 @@ async function run(){
    assert.equal(new Set(metrics.map(metric=>metric.stroke)).size,4,'counter icons retain status colors');
    assert.deepEqual(await readable(dashboardText),[],'dashboard text contrast');
    assert.deepEqual(await page.locator('.app-shell button').evaluateAll(nodes=>nodes.filter(node=>getComputedStyle(node).backgroundImage.includes('gradient')).map(node=>node.id||node.className)),[],'buttons must have flat fills in both themes');
+   if(dark){
+    const paint=selector=>page.locator(selector).first().evaluate(node=>getComputedStyle(node).backgroundColor);
+    assert.equal(await paint('body'),'rgb(1, 4, 9)','dark canvas');
+    assert.equal(await paint('.orders-panel'),'rgb(13, 17, 23)','dark panel');
+    assert.equal(await paint('#newOrderButton'),'rgb(35, 134, 54)','primary action');
+    assert.equal(await paint('.filter-button'),'rgb(33, 38, 45)','neutral control');
+   }
    if(!dark){const bad=await inspect();assert.deepEqual(bad,[],'dark surfaces on light dashboard');assert.deepEqual(await readable(lightThemeText),[],'light dashboard text contrast');const bg=await page.locator('body').evaluate(node=>getComputedStyle(node).backgroundColor);assert.notEqual(bg,'rgb(255, 255, 255)');}
    if([1920,1440,390].includes(width))await page.screenshot({path:path.join(os.tmpdir(),'warehouse-theme-'+(dark?'dark':'light')+'-'+width+'.png'),fullPage:true});
   }

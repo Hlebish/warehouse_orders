@@ -9068,3 +9068,159 @@ body.dark-theme #modalBody #orderCardArticles .order-article-view.article-defect
  #modalBody .order-card-management-list{grid-template-columns:1fr}
  #modalBody .order-card-management-list>button{min-height:44px;text-align:left;justify-content:flex-start}
 }
+
+/* Deep graphite palette: one shared set of dark surfaces and controls.
+   Keep light mode and semantic status/defect colors independent. */
+html:has(body.dark-theme){background:#010409!important}
+html body.dark-theme{
+  --wo-bg:#010409;
+  --wo-surface:#0d1117;
+  --wo-raised:#161b22;
+  --wo-surface-2:var(--wo-raised);
+  --wo-button:#21262d;
+  --wo-button-hover:#30363d;
+  --wo-surface-hover:var(--wo-button);
+  --wo-line:#30363d;
+  --wo-border:var(--wo-line);
+  --wo-text:#e6edf3;
+  --wo-muted:#8b949e;
+  --wo-primary:#238636;
+  --wo-primary-hover:#1f732d;
+  --wo-accent:#56d364;
+  --wo-focus:#58a6ff;
+  --canvas:var(--wo-bg);--surface:var(--wo-surface);--surface-soft:var(--wo-raised);--surface-inset:var(--wo-bg);
+  --line:var(--wo-line);--text:var(--wo-text);--muted:var(--wo-muted);--green:var(--wo-accent);
+  background:var(--wo-bg)!important;
+  color:var(--wo-text)!important;
+}
+html body.dark-theme :is(.app-shell,.main-area,.content,.auth-gate){
+  background:var(--wo-bg)!important;background-image:none!important;
+}
+html body.dark-theme :is(.sidebar,.topbar,.orders-panel,.panel-heading,.table-footer,.table-pagination,.table-toolbar,.modal:not(.chat-dialog),.modal-head,.modal-body,.modal-foot,.auth-card,.directory-modal,.products-directory-modal,.report-panel,.returns-panel,.shipment-panel,.history-panel,.filter-menu,.create-order-row,.create-order-banner){
+  background:var(--wo-surface)!important;background-image:none!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme #modalBackdrop>.modal:not(.chat-dialog)>:is(.modal-head,.modal-body,.modal-foot){
+  background:var(--wo-surface)!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme :is(.online-card,.profile-button,.sidebar .user-card,.sidebar .chat-entry,.notice-item,.timeline-item:not(.timeline-item-important),.decision-row,.upload-box,.client-card,.product-card,.directory-item,.inspection-item:not(.has-defect),.inspection-add-panel,.shipment-order-card,.shipment-order-header,.shipment-item,.shipment-category,.report-card,.stat-order-item,.notification-entry,.notification-setting,.profile-setting,.client-detail-row,.article-editor,.draft-status,.return-card,.workflow-times>div,.article-row,.timeline-reply-reference,.directory-stat,.shipment-check-progress,.photo-share-dialog){
+  background:var(--wo-raised)!important;background-image:none!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme .app-shell{
+  --dashboard-control-surface:var(--wo-button);
+  --dashboard-control-hover:var(--wo-button-hover);
+  --dashboard-control-icon:var(--wo-raised);
+}
+html body.dark-theme .app-shell .content .stats-grid .stat-card:not(:has(#statOrderDefects[data-active])){
+  background:var(--wo-surface)!important;background-image:none!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme .app-shell .content .stats-grid .stat-card:not(:has(#statOrderDefects[data-active])):hover{
+  background:var(--wo-raised)!important;
+}
+html body.dark-theme .sidebar .nav-item:not(.active){background:var(--wo-surface)!important}
+html body.dark-theme .sidebar .nav-item:is(:hover,:focus-visible,.active){background:var(--wo-button)!important}
+html body.dark-theme .orders-panel #ordersBody>tr.order-card-row:not(.date-separator){
+  background:var(--wo-raised)!important;background-image:none!important;border-color:var(--wo-line)!important;
+}
+@media(min-width:721px){
+  html body.dark-theme .orders-panel #ordersBody>tr.order-card-row:not(.date-separator)>td{
+    background:var(--wo-surface)!important;border-color:var(--wo-line)!important;
+  }
+  html body.dark-theme .orders-panel #ordersBody>tr.order-card-row:not(.date-separator):hover>td{
+    background:var(--wo-raised)!important;
+  }
+}
+@media(max-width:720px){
+  html body.dark-theme .orders-panel #ordersBody>tr.order-card-row:not(.date-separator)>td,
+  html body.dark-theme .orders-panel #ordersBody>tr.order-card-row:not(.date-separator):is(:hover,:focus-visible)>td{
+    background:transparent!important;
+  }
+}
+html body.dark-theme :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),textarea,select,.search-box){
+  background:var(--wo-bg)!important;background-image:none!important;border-color:var(--wo-line)!important;color:var(--wo-text)!important;
+}
+html body.dark-theme .search-box input{background:transparent!important}
+html body.dark-theme :is(input,textarea)::placeholder{color:var(--wo-muted)!important}
+html body.dark-theme :is(.field input,.field textarea,.field select,.search-box):focus-within{
+  border-color:var(--wo-focus)!important;box-shadow:0 0 0 2px #58a6ff26!important;
+}
+html body.dark-theme :is(.secondary-button,.small-button:not(.good):not(.danger):not(.primary-soft),.filter-button,.top-history-button,.row-menu,.icon-button,.role-choice button:not(.selected),.chat-sidebar-button,.mobile-menu,.warehouse-map-panel>header button){
+  background:var(--wo-button)!important;background-image:none!important;border-color:var(--wo-line)!important;color:var(--wo-text)!important;box-shadow:none!important;
+}
+html body.dark-theme :is(.secondary-button,.small-button:not(.good):not(.danger):not(.primary-soft),.filter-button,.top-history-button,.row-menu,.icon-button,.role-choice button:not(.selected),.chat-sidebar-button,.mobile-menu,.warehouse-map-panel>header button):hover{
+  background:var(--wo-button-hover)!important;border-color:var(--wo-muted)!important;
+}
+html body.dark-theme :is(.primary-button,.smart-pick-route,.buyback-add),
+html body.dark-theme .app-shell .orders-panel #newOrderButton,
+html body.dark-theme #modalBackdrop #modalFoot .primary-button,
+html body.dark-theme #modalBackdrop #modalBody :is(.chat-form,#chatForm,.chat-composer) .primary-button,
+html body.dark-theme #modalBackdrop #modalBody #orderCardArticles .smart-pick-route{
+  background:var(--wo-primary)!important;background-image:none!important;color:#fff!important;border-color:#ffffff26!important;box-shadow:none!important;
+}
+html body.dark-theme :is(.primary-button,.smart-pick-route,.buyback-add):enabled:hover,
+html body.dark-theme .app-shell .orders-panel #newOrderButton:enabled:hover,
+html body.dark-theme #modalBackdrop #modalFoot .primary-button:enabled:hover,
+html body.dark-theme #modalBackdrop #modalBody :is(.chat-form,#chatForm,.chat-composer) .primary-button:enabled:hover,
+html body.dark-theme #modalBackdrop #modalBody #orderCardArticles .smart-pick-route:enabled:hover{
+  background:var(--wo-primary-hover)!important;
+}
+html body.dark-theme :is(.primary-button,.smart-pick-route,.buyback-add):disabled,
+html body.dark-theme #modalBackdrop #modalFoot .primary-button:disabled{
+  background:var(--wo-button)!important;color:var(--wo-muted)!important;border-color:var(--wo-line)!important;opacity:.75;
+}
+html body.dark-theme .small-button.good{background:#12261e!important;color:var(--wo-accent)!important;border-color:#238636!important}
+html body.dark-theme .small-button.danger{background:#2d1618!important;color:#ff7b72!important;border-color:#663137!important}
+html body.dark-theme #modalBody #orderCardArticles .order-article-view.article-defect-pending:hover{background:var(--wo-button)!important}
+html body.dark-theme #modalBody #orderCardArticles .order-article-primary button[data-action^="toggle-collected:"][aria-pressed=true]{
+  background:#12261e!important;border-color:var(--wo-primary)!important;color:var(--wo-accent)!important;
+}
+html body.dark-theme #modalBody:has(#newOrderForm){
+  --wizard-surface:var(--wo-raised);--wizard-panel:var(--wo-raised);--wizard-line:var(--wo-line);--wizard-accent:var(--wo-accent);--wizard-muted:var(--wo-muted);--wizard-text:var(--wo-text);--wizard-ring:var(--wo-line);
+}
+html body.dark-theme #modalBody .order-card-workspace{
+  --card-surface:var(--wo-raised);--card-panel:var(--wo-raised);--card-line:var(--wo-line);--card-muted:var(--wo-muted);--card-text:var(--wo-text);--card-accent:var(--wo-accent);--card-track:var(--wo-line);
+}
+html body.dark-theme .chat-dialog{
+  --chat-bg:var(--wo-bg);--chat-panel:var(--wo-surface);--chat-bubble:var(--wo-raised);--chat-mine:#15251a;--chat-line:var(--wo-line);--chat-text:var(--wo-text);--chat-muted:var(--wo-muted);--chat-accent:var(--wo-accent);
+}
+html body.dark-theme #modalBackdrop .modal.chat-dialog #modalBody :is(#chatMessages,#directChatMessages) .chat-message:not(.direct-chat-forwarded){
+  background:var(--chat-bubble)!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme #modalBackdrop .modal.chat-dialog #modalBody :is(#chatMessages,#directChatMessages) .chat-message.mine:not(.direct-chat-forwarded){
+  background:var(--chat-mine)!important;
+}
+html body.dark-theme .staff-presence-panel{
+  --drawer-bg:var(--wo-surface);--drawer-line:var(--wo-line);--drawer-text:var(--wo-text);--drawer-muted:var(--wo-muted);--drawer-hover:var(--wo-button);--drawer-accent:var(--wo-accent);--drawer-soft:#12261e;
+}
+html body.dark-theme :is(.buyback-window,.buyback-stat-dialog,.buyback-quantity-dialog,.buyback-quantity-window,.buyback-head,.buyback-body,.buyback-summary,.buyback-form,.buyback-supplier-filter,.buyback-supplier-group,.buyback-edit-footer,.buyback-manual-content,.warehouse-map-panel){
+  background:var(--wo-surface)!important;border-color:var(--wo-line)!important;background-image:none!important;
+}
+html body.dark-theme :is(.buyback-stat-card,.buyback-stat-item,.buyback-manual-add,.buyback-edit-note,.buyback-supplier-items){
+  background:var(--wo-raised)!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme .buyback-supplier-items .buyback-card{
+  background:var(--wo-raised)!important;border-top-color:var(--wo-line)!important;border-right-color:var(--wo-line)!important;border-bottom-color:var(--wo-line)!important;
+}
+html body.dark-theme :is(.buyback-supplier-toggle,.buyback-chip,.buyback-cancel-edit,.buyback-manual-add>summary){
+  background:var(--wo-button)!important;border-color:var(--wo-line)!important;color:var(--wo-text)!important;
+}
+html body.dark-theme #modalBody :is(.directory-toolbar,.directory-table-wrap,.directory-table,.directory-table tbody tr,.directory-table td,.directory-help,.shipment-order-card summary){
+  background:var(--wo-surface)!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme #modalBody :is(.directory-table th,.directory-table thead,.directory-help){
+  background:var(--wo-raised)!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme :is(#buybackInvoiceImport,#buybackInvoiceImport>summary,#buybackInvoiceImport .invoice-content){
+  background:var(--wo-raised)!important;border-color:var(--wo-line)!important;
+}
+html body.dark-theme .photo-share-options>:is(button,a){
+  background:var(--wo-button)!important;border-color:var(--wo-line)!important;color:var(--wo-text)!important;
+}
+html body.dark-theme .small-button.primary-soft{
+  background:#142436!important;border-color:#28476c!important;color:#79c0ff!important;
+}
+html body.dark-theme .buyback-supplier-items .buyback-card.warn{background:#1d1a12!important}
+html body.dark-theme .buyback-supplier-items .buyback-card:is(.critical,.expired){background:#201417!important}
+@media(max-width:720px){
+  html body.dark-theme .app-shell .content>.stats-grid>.stat-card.stat-created{background:#101923!important;border-color:#293b4b!important}
+  html body.dark-theme .app-shell .content>.stats-grid>.stat-card.stat-assembled{background:#101e16!important;border-color:#294336!important}
+}

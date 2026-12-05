@@ -140,6 +140,14 @@ async function run(){
   await page.locator('[data-order-jump=orderCardActions]').click();
   assert.equal(await page.locator('#orderCardActions').isVisible(),true);
   assert.equal(await page.locator('#orderCardArticles').isVisible(),true);
+  const sectionSpacing=await page.locator('#orderCardArticles').evaluate(section=>{
+   const delivery=section.previousElementSibling,first=section.firstElementChild;
+   const style=getComputedStyle(section);
+   return {space:first.getBoundingClientRect().top-delivery.getBoundingClientRect().bottom,border:parseFloat(style.borderTopWidth)};
+  });
+  assert.ok(sectionSpacing.space>=32,'delivery and articles have a clear visual break');
+  assert.equal(sectionSpacing.border,1,'articles have a subtle divider');
+
   assert.equal(await page.locator('#orderCardManagement summary').isVisible(),true);
   assert.equal(await page.locator('#orderCardHistory').isVisible(),false);
   assert.equal(await page.locator('.order-card-progress').isVisible(),true);

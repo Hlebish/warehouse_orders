@@ -9046,7 +9046,11 @@ body.dark-theme #modalBody .order-card-progress-meta .smart-warning{color:#f18c8
 #modalBody .order-card-attention{margin:0 0 12px;line-height:1.5}
 #modalBody .order-card-attention p{margin:4px 0 0;font-size:12px}
 #modalBody .order-card-attention .small-button{min-height:38px;margin-top:7px;white-space:normal}
+/* Separate order details from the picking list without adding another card or tab. */
 #modalBody #orderCardArticles{display:grid;gap:10px;min-width:0}
+#modalBody .order-card-overview>#orderCardArticles{
+ margin-top:8px;padding-top:16px;border-top:1px solid var(--card-line);
+}
 #modalBody #orderCardArticles .smart-pick-route{margin:0;min-height:44px;border-radius:10px}
 #modalBody #orderCardArticles .order-article-view{border-radius:12px;margin-bottom:9px}
 body.dark-theme #modalBody #orderCardArticles .order-article-view{background:var(--card-panel)!important;border-color:var(--card-line)!important;color:var(--card-text)!important}

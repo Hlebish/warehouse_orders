@@ -24,6 +24,7 @@ const application=[
 const photo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK9sAAAAASUVORK5CYII=';
 const fixture=`
 ${historyImport.replace("'./order-history", "'/order-history").replace('"./order-history', '"/order-history')}
+import {mapArticleQuery} from '/warehouse-map-panel.mjs';
 import {orderDeliveryLabels,orderPaymentLabel,orderPaymentLabels,isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails} from '/order-delivery.mjs';
 import {eventSearchText,matchesSearch,normalizeSearch} from '/order-search.mjs';
 import {parseTrustedOrderClipboard,createOrderClipboardWatcher,ORDER_CLIPBOARD_INTERVAL} from '/order-create-wizard.mjs';
@@ -54,7 +55,7 @@ const collection=(_db,...segments)=>segments.join('/'),entryFromCloud=(id,data)=
 const listeners=new Map();
 function onSnapshot(ref,options,callback){if(options.includeMetadataChanges!==true)throw Error('Missing history metadata updates');listeners.set(ref,callback);queueMicrotask(()=>{if(listeners.get(ref)===callback)callback(snapshot(ref,true));});return ()=>listeners.delete(ref);}
 function snapshot(ref,fromCache){const order=state.orders.find(item=>ref==='orders/'+item.id+'/entries');return {docs:(order?.entries||[]).map(entry=>({id:entry.id,data:()=>({...entry})})),metadata:{fromCache}};}
-const seed={id:'order-history',number:'QA-17',client:'Клиент с длинным названием для проверки карточки',status:'Отгружен кладовщиком',deliveryType:'city',author:'Анна Создатель',createdBy:'creator',createdAt:'2026-11-17T08:00:00Z',assemblyStartedAt:'2026-11-17T08:05:00Z',assemblyStartedByName:'Иван Кладовщик',assembledAt:'2026-11-17T08:10:00Z',shippedAt:'2026-11-17T08:35:00Z',articles:[{article:'ДЕТАЛЬ-17',quantity:2,collected:true}],returns:[{id:'return-1',author:'Иван Кладовщик',createdAt:'2026-11-17T08:40:00Z',items:[{article:'ДЕТАЛЬ-17',quantity:1}],reason:'Не подошёл размер',status:'cancelled',cancelledAt:'2026-11-17T08:50:00Z',cancelledByName:'Директор'}],entries:[
+const seed={id:'order-history',number:'QA-17',client:'Клиент с длинным названием для проверки карточки',status:'Отгружен кладовщиком',deliveryType:'city',author:'Анна Создатель',createdBy:'creator',createdAt:'2026-11-17T08:00:00Z',assemblyStartedAt:'2026-11-17T08:05:00Z',assemblyStartedByName:'Иван Кладовщик',assembledAt:'2026-11-17T08:10:00Z',shippedAt:'2026-11-17T08:35:00Z',articles:[{article:'ДЕТАЛЬ-17 Бампер передній',quantity:2,collected:true}],returns:[{id:'return-1',author:'Иван Кладовщик',createdAt:'2026-11-17T08:40:00Z',items:[{article:'ДЕТАЛЬ-17',quantity:1}],reason:'Не подошёл размер',status:'cancelled',cancelledAt:'2026-11-17T08:50:00Z',cancelledByName:'Директор'}],entries:[
  {id:'entry-shipped',kind:'system',author:'Иван Кладовщик',text:'Статус: Собран → Отгружен кладовщиком',statusTo:'Отгружен кладовщиком',createdAt:'2026-11-17T08:35:00Z'},
  {id:'entry-comment',kind:'comment',author:'Галина Бухгалтер',text:'Комментарий с фотографией '+ 'ДЛИННЫЙАРТИКУЛ'.repeat(14)+' <script>не выполнять</script>',photos:[${JSON.stringify(photo)}],important:true,createdAt:'2026-11-17T08:20:00Z'},
  {id:'entry-defect',kind:'defect',author:'Иван Кладовщик',article:'ДЕТАЛЬ-17',articleIndex:0,text:'Небольшой скол на краю',photos:[${JSON.stringify(photo)}],createdAt:'2026-11-17T08:25:00Z',decision:'Подтверждён',decidedAt:'2026-11-17T08:30:00Z',decidedByName:'Мария Менеджер',decisionText:'Клиент согласовал скол'},
@@ -149,6 +150,19 @@ async function run(){
   assert.equal(sectionSpacing.border,1,'articles have a subtle divider');
 
   assert.equal(await page.locator('#orderCardManagement summary').isVisible(),true);
+  assert.equal(await page.locator('.modal-head #orderCardManagement').count(),1);
+  assert.equal(await page.locator('.modal-head .order-card-status').count(),1);
+  assert.equal(await page.locator('#modalEyebrow').isVisible(),false);
+  assert.equal(await page.locator('#modalFoot [data-action="close"]').count(),0);
+  assert.equal(await page.locator('.order-article-identity>b').textContent(),'ДЕТАЛЬ-17');
+  assert.equal(await page.locator('.order-article-description').textContent(),'Бампер передній');
+  assert.equal(await page.locator('[data-map-article]').getAttribute('data-map-article'),'ДЕТАЛЬ-17 Бампер передній');
+  const defectHistory=page.locator('[data-action="article-defect-history:0"]');
+  assert.equal(await defectHistory.isVisible(),false);
+  await page.locator('.order-article-menu summary').click();
+  assert.equal(await defectHistory.isVisible(),true);
+  await page.locator('.order-article-menu summary').click();
+  assert.equal(await defectHistory.isVisible(),false);
   assert.equal(await page.locator('#orderCardHistory').isVisible(),false);
   assert.equal(await page.locator('.order-card-progress').isVisible(),true);
   assert.equal(await page.locator('#assemblyArticleSearch,#assemblyFilter,[data-action="toggle-assembly"],[data-action="add-defect"]').count(),0);
@@ -247,6 +261,11 @@ async function run(){
    assert.equal(layout.bodyOverflow,false,'body overflow '+width+' '+dark);
    assert.equal(layout.outsideViewport,false,'dialog outside viewport '+width+' '+dark);
    assert.equal(layout.rows,6);
+   if(width<=720){
+    const bounds=await page.locator('.modal').boundingBox();
+    assert.ok(Math.abs(bounds.width-width)<2,'mobile order card uses full width');
+    assert.ok(Math.abs(bounds.height-844)<2,'mobile order card uses full height');
+   }
    assert.equal(layout.creatorFont,'12px');
    assert.equal(layout.creatorColor,dark?'rgb(186, 199, 209)':'rgb(83, 105, 92)');
    if(!dark)assert.equal(layout.historyActorColor,'rgb(38, 62, 54)');

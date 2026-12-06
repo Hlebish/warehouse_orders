@@ -9293,3 +9293,93 @@ html body.dark-theme .orders-panel #ordersBody>tr.date-separator:is(.transferred
   html body.dark-theme .app-shell .secondary-stats>button:not([hidden]){min-height:44px}
   .orders-panel .panel-heading .orders-heading-main>div{overflow-wrap:anywhere}
 }
+
+/* Compact order card: give the picking list the space, not the chrome. */
+#modalBackdrop:has(.order-card-workspace) .modal{
+ --compact-menu-bg:var(--surface-soft,#f8faf7);
+ --compact-menu-line:var(--line,#d1ded3);
+ --compact-menu-text:var(--text,#253d30);
+}
+body.dark-theme #modalBackdrop:has(.order-card-workspace) .modal{
+ --compact-menu-bg:var(--wo-raised);--compact-menu-line:var(--wo-line);--compact-menu-text:var(--wo-text);
+}
+#modalBackdrop:has(.order-card-workspace) .modal-head{
+ position:relative;z-index:12;display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:12px 18px!important;
+}
+#modalBackdrop:has(.order-card-workspace) .modal-head>div:first-child{flex:1;min-width:0}
+#modalBackdrop:has(.order-card-workspace) #modalEyebrow{display:none}
+#modalBackdrop:has(.order-card-workspace) #modalTitle{margin:0;font-size:20px!important;line-height:1.25;overflow-wrap:anywhere}
+#modalBackdrop:has(.order-card-workspace) .modal-head .order-card-status{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:5px}
+#modalBackdrop:has(.order-card-workspace) .modal-head .order-card-status :is(.status-pill,.assembly-indicator){font-size:11px;white-space:normal;overflow-wrap:anywhere}
+.order-card-icon{width:17px;height:17px;flex:0 0 17px;display:inline-block;vertical-align:middle}
+#modalBackdrop:has(.order-card-workspace) .modal-head .close-button,
+#orderCardManagement>summary,.order-article-menu>summary{
+ display:grid;place-items:center;width:44px;height:44px;min-height:44px;flex:0 0 44px;padding:0;border:1px solid var(--compact-menu-line);border-radius:9px;color:var(--compact-menu-text);background:transparent;cursor:pointer;list-style:none;
+}
+#orderCardManagement>summary::-webkit-details-marker,.order-article-menu>summary::-webkit-details-marker{display:none}
+#orderCardManagement>summary .order-card-icon,.order-article-menu>summary .order-card-icon{width:21px;height:21px}
+#orderCardManagement[open]>summary,.order-article-menu[open]>summary{background:var(--compact-menu-line)}
+#orderCardManagement>summary:focus-visible,.order-article-menu>summary:focus-visible{outline:2px solid #29976a;outline-offset:2px}
+#orderCardManagement{flex:0 0 44px}
+#orderCardManagement .order-card-management-list{
+ position:absolute;z-index:15;top:calc(100% - 2px);right:16px;width:min(280px,calc(100% - 32px));max-height:min(55vh,400px);overflow:auto;display:grid;gap:6px;padding:8px;border:1px solid var(--compact-menu-line);border-radius:12px;background:var(--compact-menu-bg);box-shadow:0 8px 24px #0004;
+}
+#orderCardManagement .order-card-management-list button{width:100%;min-height:44px;margin:0;text-align:left;white-space:normal!important;overflow-wrap:anywhere;font-size:13px}
+#modalBackdrop:has(.order-card-workspace) #modalBody{padding:12px 18px!important;scroll-padding-top:48px}
+#modalBody .order-card-workspace .order-card-heading{margin-bottom:10px!important}
+#modalBody .order-card-heading .detail-client-link{font-size:16px!important;line-height:1.35!important;text-align:left;text-decoration:none!important}
+#modalBody .order-card-heading .detail-client-link:hover{text-decoration:underline!important}
+#modalBody .order-card-heading .detail-meta{margin-top:3px!important}
+#modalBody .order-card-progress{padding:9px 11px;gap:5px;border-radius:9px;margin-bottom:8px}
+#modalBody .order-card-progress-label>b{display:inline-flex;align-items:center;gap:4px;font-size:12px}
+#modalBody .order-card-progress-label>strong{font-size:14px}
+#modalBody .order-card-progress progress{height:5px}
+#modalBody .order-card-tabs{padding:0;gap:0;border:0!important;border-bottom:1px solid var(--card-line)!important;background:var(--card-surface)!important;border-radius:0;margin-bottom:10px}
+#modalBody .order-card-tabs button{min-height:44px;border-radius:0;border-bottom:2px solid transparent!important}
+#modalBody .order-card-tabs button[aria-selected="true"]{background:transparent!important;box-shadow:none!important;border-bottom-color:var(--card-accent)!important}
+#modalBody .order-card-info-grid{gap:0;border:1px solid var(--card-line);border-radius:9px;overflow:hidden;background:var(--card-panel)}
+#modalBody .order-card-info{display:grid;grid-template-columns:17px minmax(0,1fr);gap:2px 6px;align-items:center;padding:8px 10px;border:0;border-radius:0}
+#modalBody .order-card-info+.order-card-info{border-left:1px solid var(--card-line)}
+#modalBody .order-card-info .order-card-icon{grid-row:1/3;color:var(--card-muted)}
+#modalBody .order-card-info>small{font-size:10px}
+#modalBody .order-card-info>b{font-size:12px;font-weight:650}
+#modalBody .order-card-overview{gap:10px}
+#modalBody .order-card-overview>#orderCardArticles{margin-top:8px;padding-top:16px;gap:8px}
+#modalBody .order-card-articles-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--card-text)}
+#modalBody .order-card-articles-heading h3{font-size:15px;margin:0}
+#modalBody .order-card-articles-heading>span{font-size:11px;color:var(--card-muted);background:var(--card-panel);border:1px solid var(--card-line);padding:3px 7px;border-radius:7px}
+#modalBody #orderCardArticles .order-article-view{padding:9px 10px;gap:8px;margin-bottom:7px;grid-template-columns:minmax(0,1fr) minmax(0,325px)}
+#modalBody #orderCardArticles .order-article-view>.article-main{gap:2px}
+#modalBody .order-article-identity{flex-wrap:nowrap;gap:4px}
+#modalBody .order-article-identity>b{font-size:15px;flex:0 1 auto;min-width:0}
+#modalBody .article-copy-button{border:0;min-height:44px;height:44px;width:44px;flex:0 0 44px;border-radius:8px;color:var(--card-muted)}
+#modalBody .article-copy-button:hover{background:var(--card-track);color:var(--card-text)}
+#modalBody .order-article-quantity{margin-left:auto;color:var(--card-text);flex:0 0 auto}
+#modalBody .order-article-description{font-size:13px;color:var(--card-text);line-height:1.35;overflow-wrap:anywhere}
+#modalBody .order-article-location{display:flex;align-items:center;gap:5px;color:var(--card-muted);min-width:0}
+#modalBody .order-article-location .warehouse-map-address{opacity:1;color:inherit!important;font-size:11px}
+#modalBody .order-article-location .order-card-icon{width:14px;height:14px;flex-basis:14px}
+#modalBody #orderCardArticles .order-article-controls{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+#modalBody #orderCardArticles .order-article-controls>.small-button{width:auto;flex:1 1 74px;min-width:0;min-height:44px;margin:0;padding:5px 6px;border-radius:8px;font-size:11px;display:flex;justify-content:center;align-items:center;gap:3px}
+#modalBody #orderCardArticles .order-article-controls>.small-button .order-card-icon{width:14px;height:14px;flex-basis:14px}
+#modalBody .order-article-menu{position:relative;flex:0 0 44px}
+#modalBody .order-article-menu>summary{width:44px}
+#modalBody .order-article-menu-content{position:absolute;right:0;bottom:calc(100% + 4px);z-index:8;min-width:155px;padding:5px;background:var(--card-panel);border:1px solid var(--card-line);border-radius:9px;box-shadow:0 4px 16px #0004}
+#modalBody #orderCardArticles .order-article-menu-content button{width:100%;min-height:44px;margin:0}
+#modalBackdrop:has(.order-card-workspace) #modalFoot{padding:8px 18px!important}
+#modalBackdrop:has(.order-card-workspace) #modalFoot button{margin:0}
+@media(max-width:720px){
+ #modalBackdrop:has(.order-card-workspace):not([hidden]){padding:0!important;align-items:stretch!important}
+ #modalBackdrop:has(.order-card-workspace):not([hidden])>.modal{
+  width:100%!important;max-width:100%!important;height:100dvh!important;max-height:100dvh!important;
+  border:0!important;border-radius:0!important;padding:0!important;margin:0!important;
+ }
+ #modalBackdrop:has(.order-card-workspace) .modal-head{padding:calc(8px + env(safe-area-inset-top)) 12px 8px!important}
+ #modalBackdrop:has(.order-card-workspace) #modalBody{padding:10px 12px!important}
+ #modalBackdrop:has(.order-card-workspace) #modalFoot{padding:8px 12px calc(8px + env(safe-area-inset-bottom))!important}
+ #modalBody #orderCardArticles .order-article-view{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:360px){
+ #modalBody #orderCardArticles .order-article-controls>.small-button .order-card-icon{display:none}
+ #modalBody #orderCardArticles .order-article-controls>.small-button{flex-basis:64px}
+}

@@ -1,5 +1,6 @@
 import {formatDefectDescription,assemblyProgress,buildOrderHistory,getOrderCreator,getLatestOrderEvent,orderWorkflowTimes,formatWorkflowDuration} from '../order-history.mjs';
 import {orderDeliveryLabels,orderPaymentLabel,storedOrderDeliveryDetails} from '../order-delivery.mjs';
+import {mapArticleQuery} from '../warehouse-map-panel.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -359,14 +360,14 @@ test('real order-card rendering retains all actions and keeps the active tab acr
   orderReturnModalSnapshot:null,canManageUsers:false,staffDirectory:new Map(),serverEntriesLoaded:new Set([order.id]),document:{activeElement:null},
   watchOrderEntries(){},isManagerRole:()=>context.state.role==='manager',hasPendingDefect:o=>o.entries.some(e=>e.kind==='defect'&&!e.decision),
   isShipmentLocked:o=>o.status==='Отгружен кладовщиком',esc,button:(label,action,cls='small-button')=>'<button data-action="'+action+'" class="'+cls+'">'+label+'</button>',
-  assemblyProgress,buildOrderHistory,getOrderCreator,getLatestOrderEvent,orderWorkflowTimes,formatWorkflowDuration,orderDeliveryLabels,orderPaymentLabel,storedOrderDeliveryDetails,
+  assemblyProgress,buildOrderHistory,getOrderCreator,getLatestOrderEvent,orderWorkflowTimes,formatWorkflowDuration,mapArticleQuery,orderDeliveryLabels,orderPaymentLabel,storedOrderDeliveryDetails,
   statusPill:s=>'<span>'+s+'</span>',assemblyIndicator:()=>'',fmtDateTime:()=> '05.12.2026',plural:(n,a,b,c)=>c,
   renderOrderHistoryItem:(e,o,opts)=>'<article '+(opts.overview?'data-order-comment-id':'data-order-history-id')+'="'+e.id+'">'+esc(e.text||e.title)+'</article>',loadWarehouseMapAddresses(){},focusPendingOrderEntry(){},
   showModal(t,html,foot){title.textContent=t;modal.hidden=false;rendered.push({html,foot});},
   wireOrderCardNavigation(tab){modal.dataset.orderCardTab=tab;},wireHistoryFilters(){}
  };
  function $(id){return {modalBody:body,modalTitle:title,orderCardManagement:management}[id]||null;}
- vm.createContext(context);vm.runInContext(between('function orderDeliverySummary(', 'function openOrderActionCategory('),context);
+ vm.createContext(context);vm.runInContext(between('function orderCardIcon(', 'function openOrderActionCategory('),context);
  context.openOrder(order.id);
  assert.equal(modal.dataset.orderCardTab,'orderCardActions');
  const first=rendered.at(-1);
@@ -386,6 +387,14 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  for(const id of ['comment-1','comment-2','system-1'])assert.match(history,new RegExp('data-order-history-id="'+id+'"'));
  assert.doesNotMatch(history,/data-order-comment-id/);
  assert.match(first.foot.join(''),/data-action="add-comment"/);
+ assert.doesNotMatch(first.foot.join(''),/data-action="close"/);
+ assert.match(overview,/<details class="order-article-menu">[\s\S]*data-action="article-defect-history:0"/);
+ assert.match(overview,/id="orderCardArticlesTitle">Товары/);
+ assert.equal(context.orderArticleDisplay('KH8118 900 Бампер передній').code,'KH8118 900');
+ assert.equal(context.orderArticleDisplay('KH8118 900 Бампер передній').description,'Бампер передній');
+ assert.equal(context.orderArticleDisplay('APBM2802A').code,'APBM2802A');
+ assert.equal(context.orderArticleDisplay('APBM2802A').description,'');
+
  assert.doesNotMatch(first.html,/data-action="open-manager-actions"/);
  modal.dataset.orderCardTab='orderCardArticles';body.scrollTop=250;context.openOrder(order.id);
  assert.equal(modal.dataset.orderCardTab,'orderCardActions');assert.equal(body.scrollTop,250);

@@ -76,3 +76,23 @@ test('a previously created order is skipped until a new invoice appears',async()
  watcher.start();await c.advance(0);assert.equal(readCount,1);assert.deepEqual(accepted,[]);assert.equal(states.at(-1)[2],'duplicate');
  clipboard=invoice().replace('АМП-3285','АМП-3286');await c.advance(5000);assert.equal(accepted[0].number,'АМП-3286');await c.advance(15000);assert.equal(readCount,2);
 });
+
+test('desktop transient clipboard errors retry every five seconds and do not overwrite or prompt',async()=>{
+ const c=clock();let reads=0,focused=true;const accepted=[],reports=[];
+ const watcher=createOrderClipboardWatcher({read:async()=>{reads++;if(reads<=2)throw Error('clipboard busy');return invoice();},
+  active:()=>true,focused:()=>focused,accept:x=>accepted.push(x),report:(...args)=>reports.push(args),retryReadErrors:3,...c});
+ watcher.start();await c.advance(0);
+ assert.deepEqual(reports.at(-1),['waiting',5000,'read-error']);
+ await c.advance(5000);assert.equal(reads,2);
+ focused=false;await c.advance(10000);assert.equal(reads,2);
+ focused=true;await c.advance(100);assert.equal(reads,3);assert.deepEqual(accepted,[expected]);
+ await c.advance(10000);assert.equal(reads,3);
+});
+
+test('desktop persistent clipboard failures stop after the bounded retries',async()=>{
+ const c=clock();let reads=0;const reports=[];
+ const watcher=createOrderClipboardWatcher({read:async()=>{reads++;throw Error('unavailable');},active:()=>true,focused:()=>true,
+  accept:()=>assert.fail('must not accept'),report:(...args)=>reports.push(args),retryReadErrors:3,...c});
+ watcher.start();await c.advance(0);for(let i=0;i<3;i++)await c.advance(5000);assert.equal(reads,4);
+ assert.deepEqual(reports.at(-1),['unavailable',0]);
+});

@@ -56,8 +56,8 @@ export function parseTrustedOrderClipboard(raw) {
   return articles.length ? {number,client,articles} : null;
 }
 
-export function createOrderClipboardWatcher({read,active,focused,accept,report,interval=ORDER_CLIPBOARD_INTERVAL,now=Date.now,tickMs=100,setTimer=setTimeout,clearTimer=clearTimeout}) {
-  let running=false, busy=false, timer=null, due=0, generation=0, lastReason='';
+export function createOrderClipboardWatcher({read,active,focused,accept,report,retryReadErrors=0,interval=ORDER_CLIPBOARD_INTERVAL,now=Date.now,tickMs=100,setTimer=setTimeout,clearTimer=clearTimeout}) {
+  let running=false, busy=false, timer=null, due=0, generation=0, lastReason='', readErrors=0;
   function stop() { running=false; generation++; if(timer!==null)clearTimer(timer);timer=null; }
   function schedule(delay=tickMs){if(running&&timer===null)timer=setTimer(tick,delay);}
   async function tick() {
@@ -73,17 +73,23 @@ export function createOrderClipboardWatcher({read,active,focused,accept,report,i
       const raw=await read();
       if(!running||token!==generation||!active())return;
       if(!focused()){due=now();return;}
+      readErrors=0;
       const parsed=parseTrustedOrderClipboard(raw);
       if(parsed&&accept(parsed)!==false){stop();return;}
       lastReason=parsed?'duplicate':'';
       due=now()+interval;
       report('waiting',interval,lastReason);
     }catch{
-      if(running&&token===generation&&active()){if(!focused()){due=now();}else{stop();report('unavailable',0);}}
+      if(running&&token===generation&&active()){
+        if(!focused()){due=now();}
+        else if(++readErrors<=retryReadErrors){
+          lastReason='read-error';due=now()+interval;report('waiting',interval,lastReason);
+        }else{stop();report('unavailable',0);}
+      }
     }finally{
       busy=false;
       if(running&&active())schedule();
     }
   }
-  return {start(){if(running)return;running=true;due=now();lastReason='';if(busy){schedule();return;}void tick();},stop};
+  return {start(){if(running)return;running=true;due=now();lastReason='';readErrors=0;if(busy){schedule();return;}void tick();},stop};
 }

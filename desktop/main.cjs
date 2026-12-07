@@ -243,7 +243,7 @@ async function checkForSiteUpdates() {
     // Never reload while the employee is editing a form or has an open modal;
     // retry on the next check so unsaved work is not discarded.
     const canReload = await mainWindow.webContents.executeJavaScript(`(() => {
-      const modal = document.getElementById('modal');
+      const modal = document.getElementById('modalBackdrop');
       const active = document.activeElement;
       const editing = active && (
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) ||
@@ -429,16 +429,20 @@ function createTray() {
   tray.on('double-click', () => { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } });
 }
 
+// Electron's native clipboard doesn't need Chromium's clipboard-read permission.
+function readOrderClipboard(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+      !event.senderFrame.url.startsWith(APP_URL) || !mainWindow.isFocused()) return '';
+  // Let transient clipboard lock errors reach the wizard's bounded retry.
+  const text = clipboard.readText();
+  return typeof text === 'string' && text.length <= 500000 ? text : '';
+}
+
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
   ipcMain.handle('warehouse:get-app-version', () => app.getVersion());
-  ipcMain.handle('warehouse:read-order-clipboard', event => {
-    if (!mainWindow || event.sender !== mainWindow.webContents ||
-        event.senderFrame !== event.sender.mainFrame ||
-        !event.senderFrame.url.startsWith(APP_URL) || !mainWindow.isFocused()) return '';
-    const text = clipboard.readText();
-    return text.length <= 500000 ? text : '';
-  });
+  ipcMain.handle('warehouse:read-order-clipboard', readOrderClipboard);
   ipcMain.on('warehouse:retry-app-connection', event => {
     if (mainWindow && event.sender === mainWindow.webContents) retryAppConnection();
   });

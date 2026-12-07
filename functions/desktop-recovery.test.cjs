@@ -80,3 +80,39 @@ test('manual and timer retries share one in-flight connectivity check', async ()
   h.setNavigation('success'); resolve({ ok: true }); await first;
   assert.equal(h.calls(), 2); assert.equal(h.offline(), false);
 });
+
+test('native order clipboard reads only in the focused main app frame', () => {
+  const start=source.indexOf('function readOrderClipboard('),end=source.indexOf('app.whenReady()',start);
+  assert.ok(start>0&&end>start);
+  let focused=true,value='test 1C invoice',reads=0;
+  const frame={url:APP_URL},contents={mainFrame:frame};
+  const mainWindow={isDestroyed:()=>false,isFocused:()=>focused,webContents:contents};
+  const ctx={APP_URL,mainWindow,clipboard:{readText:()=>{reads++;return value;}}};
+  vm.createContext(ctx);vm.runInContext(source.slice(start,end),ctx);
+  const event={sender:contents,senderFrame:frame};
+  assert.equal(ctx.readOrderClipboard(event),value);assert.equal(reads,1);
+  focused=false;assert.equal(ctx.readOrderClipboard(event),'');
+  focused=true;assert.equal(ctx.readOrderClipboard({...event,senderFrame:null}),'');
+  assert.equal(ctx.readOrderClipboard({...event,senderFrame:{url:APP_URL}}),'');
+  assert.equal(ctx.readOrderClipboard({...event,sender:{mainFrame:frame}}),'');
+  frame.url='https://untrusted.example/';assert.equal(ctx.readOrderClipboard(event),'');
+  assert.equal(reads,1);
+  frame.url=APP_URL;value='x'.repeat(500001);assert.equal(ctx.readOrderClipboard(event),'');
+  assert.match(source,/ipcMain\.handle\('warehouse:read-order-clipboard', readOrderClipboard\)/);
+  assert.match(fs.readFileSync(require.resolve('../desktop/preload.cjs'),'utf8'),/ipcRenderer\.invoke\('warehouse:read-order-clipboard'\)/);
+});
+
+test('web importer uses native Electron clipboard and never asks old desktop for browser permissions',async()=>{
+  const appSource=fs.readFileSync(require.resolve('../app.js'),'utf8');
+  const start=appSource.indexOf('async function readNewOrderClipboard('),end=appSource.indexOf('function wireNewOrderWizard(',start);
+  const window={warehouseDesktop:{isDesktopApp:true}};
+  let nativeReads=0,browserReads=0;
+  const navigator={userAgent:'Electron/39.0.0',clipboard:{readText:async()=>{browserReads++;return 'wrong';}}};
+  const ctx={window,navigator};vm.createContext(ctx);vm.runInContext(appSource.slice(start,end),ctx);
+  await assert.rejects(ctx.readNewOrderClipboard(),/desktop clipboard update required/);
+  assert.equal(browserReads,0);
+  window.warehouseDesktop.readOrderClipboard=async()=>{nativeReads++;return '1C invoice';};
+  assert.equal(await ctx.readNewOrderClipboard(),'1C invoice');assert.equal(nativeReads,1);assert.equal(browserReads,0);
+  delete window.warehouseDesktop;navigator.userAgent='Chrome';
+  assert.equal(await ctx.readNewOrderClipboard(),'wrong');assert.equal(browserReads,1);
+});

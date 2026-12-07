@@ -1,4 +1,4 @@
-import { parseTrustedOrderClipboard, createOrderClipboardWatcher, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.05.03';
+import { parseTrustedOrderClipboard, createOrderClipboardWatcher, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.07.1';
 import { createFormDraftStore, mapLimited, pushDiagnosticText } from './client-reliability.mjs?v=2026.11.27.01';
 import { createPhotoTransfer } from './photo-transfer.mjs?v=2026.11.27.01';
 import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.11.30.02';
@@ -2150,7 +2150,10 @@ function openNewOrder({autoImport=true}={}){
 }
 
 async function readNewOrderClipboard(){
-  if(window.warehouseDesktop?.readOrderClipboard) return await window.warehouseDesktop.readOrderClipboard();
+  if(typeof window.warehouseDesktop?.readOrderClipboard==='function')return await window.warehouseDesktop.readOrderClipboard();
+  // Older Electron builds cannot grant this browser API. Don't ask Chromium
+  // for a permission the desktop shell deliberately denies.
+  if(window.warehouseDesktop?.isDesktopApp||/Electron\//i.test(navigator.userAgent))throw new Error('desktop clipboard update required');
   const bridge=window.WarehouseOrderClipboard;
   if(bridge?.postMessage){
     return await new Promise((resolve,reject)=>{
@@ -2180,6 +2183,8 @@ function wireNewOrderWizard({autoImport=true}={}){
   const retry=$('wizardRetryClipboard'),fallback=$('wizardPasteFallback'),pasteText=$('wizardPasteText');
   const importTitle=$('wizardImportTitle'),status=$('wizardImportStatus'),countdown=$('wizardCountdown'),timerText=$('wizardImportTimerText'),timerValue=$('wizardCountdownValue');
   let step=1,accepted=false,manualMode=false;
+  const desktopRuntime=window.warehouseDesktop?.isDesktopApp===true||/Electron\//i.test(navigator.userAgent);
+  const desktopClipboard=typeof window.warehouseDesktop?.readOrderClipboard==='function';
   const live=()=>root.isConnected&&!modal.hidden&&signedInUser?.uid===owner;
   const hasOrder=()=>!!(number.value.trim()||client.value.trim()||readArticles().length);
   const complete=()=>!!(number.value.trim()&&client.value.trim());
@@ -2192,15 +2197,17 @@ function wireNewOrderWizard({autoImport=true}={}){
     countdown.hidden=!waiting;countdown.classList.toggle('is-reading',mode==='reading');
     countdown.style.setProperty('--clipboard-progress',mode==='reading'?'100%':Math.max(0,Math.min(100,remaining/ORDER_CLIPBOARD_INTERVAL*100))+'%');
     text(timerValue,mode==='reading'?'…':String(Math.max(1,Math.ceil(remaining/1000))));
-    retry.hidden=mode!=='unavailable'&&mode!=='manual';fallback.hidden=mode!=='unavailable';
+    retry.hidden=mode!=='unavailable'&&mode!=='manual';fallback.hidden=mode!=='unavailable'&&reason!=='read-error';
     if(mode==='unavailable'){
-      text(importTitle,'Вставьте накладную из 1С');text(status,'Автоматический доступ к буферу обмена недоступен.');text(timerText,'Можно повторить проверку или вставить текст вручную.');
+      text(importTitle,'Вставьте накладную из 1С');
+      text(status,desktopRuntime&&!desktopClipboard?'Нужно обновить Windows-приложение (версия 1.0.39 или новее).':'Автоматический доступ к буферу обмена недоступен.');
+      text(timerText,desktopRuntime&&!desktopClipboard?'Нажмите правой кнопкой на значок приложения в трее → Проверить обновления. Пока можно вставить текст вручную.':'Можно повторить проверку или вставить текст вручную.');
     }else if(mode==='manual'){
       text(importTitle,'Ожидание приостановлено');text(status,'Заполните заказ вручную или возобновите проверку буфера.');text(timerText,'');
     }else if(mode==='paused'){
       text(importTitle,'Ожидаем накладную из 1С');text(status,'Скопируйте заказ и вернитесь в приложение.');text(timerText,'Проверим буфер, когда вы вернётесь.');
     }else{
-      text(importTitle,'Ожидаем накладную из 1С');text(status,reason==='duplicate'?'Этот заказ уже создан. Скопируйте новую накладную из 1С.':'Скопируйте накладную. Номер, клиент и артикулы подставятся автоматически.');
+      text(importTitle,'Ожидаем накладную из 1С');text(status,reason==='read-error'?'Буфер обмена временно недоступен. Попробуем снова автоматически.':reason==='duplicate'?'Этот заказ уже создан. Скопируйте новую накладную из 1С.':'Скопируйте накладную. Номер, клиент и артикулы подставятся автоматически.');
       text(timerText,mode==='reading'?'Проверяем буфер обмена…':'Следующая попытка через '+Math.max(1,Math.ceil(remaining/1000))+' сек.');
     }
   }
@@ -2234,7 +2241,7 @@ function wireNewOrderWizard({autoImport=true}={}){
     $('orderArticlesRows').innerHTML=parsed.articles.map(item=>articleRowHtml(item)).join('');
     persistOrderFormDraft();paint();return true;
   }
-  const watcher=createOrderClipboardWatcher({read:readNewOrderClipboard,active,focused,accept,report});
+  const watcher=createOrderClipboardWatcher({read:readNewOrderClipboard,active,focused,accept,report,retryReadErrors:desktopClipboard?3:0});
   function showStep(value){
     if(!live())return;
     watcher.stop();step=value;

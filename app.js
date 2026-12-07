@@ -1,4 +1,4 @@
-import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.07.3';
+import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.07.4';
 import { createFormDraftStore, mapLimited, pushDiagnosticText } from './client-reliability.mjs?v=2026.11.27.01';
 import { createPhotoTransfer } from './photo-transfer.mjs?v=2026.11.27.01';
 import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.11.30.02';
@@ -2189,7 +2189,9 @@ function wireNewOrderWizard({autoImport=true}={}){
   const hasOrder=()=>!!(number.value.trim()||client.value.trim()||readArticles().length);
   const complete=()=>!!(number.value.trim()&&client.value.trim());
   const active=()=>live()&&step===1&&!manualMode&&!manual.open&&!hasOrder()&&!accepted&&!pasteEditing;
-  const focused=()=>document.visibilityState==='visible'&&document.hasFocus();
+  // The native main process enforces the real foreground window; Electron's
+  // renderer can briefly report hasFocus=false when switching from 1C.
+  const focused=()=>document.visibilityState==='visible'&&(desktopClipboard||document.hasFocus());
   const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
   function report(mode,remaining=0,reason=''){
     if(!live()||hasOrder())return;
@@ -2242,7 +2244,7 @@ function wireNewOrderWizard({autoImport=true}={}){
     $('orderArticlesRows').innerHTML=parsed.articles.map(item=>articleRowHtml(item)).join('');
     persistOrderFormDraft();paint();return true;
   }
-  const watcher=createOrderClipboardWatcher({read:()=>readOrderClipboardWithTimeout(readNewOrderClipboard),active,focused,accept,report,retryReadErrors:desktopClipboard?3:0});
+  const watcher=createOrderClipboardWatcher({read:()=>readOrderClipboardWithTimeout(readNewOrderClipboard),active,focused,accept,report,retryReadErrors:desktopClipboard?Infinity:0});
   function showStep(value){
     if(!live())return;
     watcher.stop();step=value;
@@ -2269,7 +2271,10 @@ function wireNewOrderWizard({autoImport=true}={}){
       if(parsed&&accept(parsed))return;
       watcher.start({delay:ORDER_CLIPBOARD_INTERVAL,reason:parsed?'duplicate':raw?.trim()?'unrecognized':'empty'});
     }catch{
-      if(attempt===manualReadGeneration&&live()&&step===1&&!hasOrder()&&!manual.open)report('unavailable');
+      if(attempt===manualReadGeneration&&live()&&step===1&&!hasOrder()&&!manual.open){
+        if(desktopClipboard)watcher.start({delay:ORDER_CLIPBOARD_INTERVAL,reason:'read-error'});
+        else report('unavailable');
+      }
     }finally{if(attempt===manualReadGeneration&&live())retry.disabled=false;}
   });
   function tryPasted(raw){
@@ -2316,7 +2321,15 @@ function wireNewOrderWizard({autoImport=true}={}){
     else{manualMode=true;report('manual');}
   }
   // Stop immediately when the modal closes or is replaced; never read in another screen.
-  const observer=new MutationObserver(()=>{if(!live()){watcher.stop();observer.disconnect();}});
+  const wakeClipboard=()=>{if(desktopClipboard&&active())watcher.wake();};
+  const unsubscribeClipboardFocus=desktopClipboard?window.warehouseDesktop.onOrderClipboardFocus?.(wakeClipboard):null;
+  window.addEventListener('focus',wakeClipboard);
+  document.addEventListener('visibilitychange',wakeClipboard);
+  const observer=new MutationObserver(()=>{if(!live()){
+    watcher.stop();observer.disconnect();unsubscribeClipboardFocus?.();
+    window.removeEventListener('focus',wakeClipboard);
+    document.removeEventListener('visibilitychange',wakeClipboard);
+  }});
   observer.observe(modal,{attributes:true,attributeFilter:['hidden']});
   observer.observe($('modalBody'),{childList:true});
 }

@@ -35,17 +35,21 @@ function parseQuantityCell(cell) {
 
 export function parseTrustedOrderClipboard(raw) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > ORDER_CLIPBOARD_LIMIT) return null;
-  const text = raw.replace(/\u00a0/g, ' ').replace(/\r/g, '');
+  const text = raw.replace(/^[\uFEFF]/, '').replace(/\u0000+$/, '').replace(/\u00a0/g, ' ').replace(/\r/g, '');
   const lines = logicalOrderLines(text);
   if (!lines) return null;
-  const heading = text.match(/(?:^|[\n|\t])\s*\**\s*(?:Замовлення\s+покупця|Заказ\s*(?:покупателя)?)\s*№\s*([\p{L}\p{N}_/-]+)(?=[\s*|]|$)/iu);
-  if (!heading || !/\d/.test(heading[1]) || heading[1].length > 100) return null;
-  const number = heading[1];
+  const heading = text.match(/(?:^|[\n|\t])\s*\**\s*(Замовлення\s+покупця|Заказ\s*(?:покупателя)?|Прибуткова\s+накладна|Приходная\s+накладная)\s*№\s*([\p{L}\p{N}_/-]+)(?=[\s*|]|$)/iu);
+  if (!heading || !/\d/.test(heading[2]) || heading[2].length > 100) return null;
+  const number = heading[2];
+  // For incoming invoices the counterparty is the supplier, not our warehouse.
+  const counterparty = /^При(?:буткова|ходная)/i.test(heading[1])
+    ? /^(?:Постачальник|Поставщик)\s*:?\s*(.*)$/i
+    : /^(?:Покупець|Покупатель)\s*:?\s*(.*)$/i;
   let client = '';
   for (const line of lines) {
     const cells = line.split(/[|\t]/).map(clean).filter(Boolean);
     for (let i = 0; i < cells.length; i++) {
-      const match = cells[i].match(/^(?:Покупець|Покупатель)\s*:?\s*(.*)$/i);
+      const match = cells[i].match(counterparty);
       if (!match) continue;
       const candidate = clean(match[1] || cells[i + 1] || '');
       if (candidate && !/^(?:Тел\.?|Телефон|ІПН|ЄДРПОУ|Адреса|Адрес)\s*:/i.test(candidate)) client = candidate;
@@ -136,5 +140,9 @@ export function createOrderClipboardWatcher({read,active,focused,accept,report,r
       if(running&&active())schedule();
     }
   }
-  return {start({delay=0,reason=''}={}){if(running)return;running=true;due=now()+delay;lastReason=reason;readErrors=0;if(busy){schedule();return;}void tick();},stop};
+  return {
+    start({delay=0,reason=''}={}){if(running)return;running=true;due=now()+delay;lastReason=reason;readErrors=0;if(busy){schedule();return;}void tick();},
+    wake(){if(!running||!active()||!focused())return;due=now();if(busy)return;if(timer!==null)clearTimer(timer);timer=null;void tick();},
+    stop
+  };
 }

@@ -116,3 +116,24 @@ test('web importer uses native Electron clipboard and never asks old desktop for
   delete window.warehouseDesktop;navigator.userAgent='Chrome';
   assert.equal(await ctx.readNewOrderClipboard(),'wrong');assert.equal(browserReads,1);
 });
+
+test('desktop web update compares loaded assets rather than the server version at startup',async()=>{
+ const start=source.indexOf('let loadedAssetVersion'),end=source.indexOf('function createWindow()',start);
+ let current='old|style1',canReload=false,reloads=0;
+ const mainWindow={isDestroyed:()=>false,webContents:{isLoading:()=>false,
+   executeJavaScript:async code=>code.includes('document.scripts')?current:canReload,
+   reloadIgnoringCache:()=>{reloads++;current='new|style1';}}};
+ const ctx={mainWindow,showingOfflinePage:false,APP_URL,console:{warn:()=>{}},fetch:async()=>({ok:true,text:async()=>'<script src="app.js?v=new"></script><link href="styles.css?v=style1">'})};
+ vm.createContext(ctx);vm.runInContext(source.slice(start,end),ctx);
+ await ctx.checkForSiteUpdates();assert.equal(reloads,0,'preserves editing');
+ canReload=true;await ctx.checkForSiteUpdates();assert.equal(reloads,1,'reloads stale startup assets');
+ await ctx.checkForSiteUpdates();assert.equal(reloads,1,'does not reload current assets');
+});
+test('Windows focus signal is scoped to the main app window and bridged via preload',()=>{
+ assert.match(source,/mainWindow\.on\('focus',[\s\S]*?webContents\.getURL\(\)\.startsWith\(APP_URL\)[\s\S]*?send\('warehouse:order-clipboard-focus'\)/);
+ const preload=fs.readFileSync(require.resolve('../desktop/preload.cjs'),'utf8');
+ assert.match(preload,/onOrderClipboardFocus\(callback\)[\s\S]*?ipcRenderer\.on\('warehouse:order-clipboard-focus', listener\)[\s\S]*?ipcRenderer\.removeListener\('warehouse:order-clipboard-focus', listener\)/);
+ const web=fs.readFileSync(require.resolve('../app.js'),'utf8');
+ assert.match(web,/retryReadErrors:desktopClipboard\?Infinity:0/);
+ assert.match(web,/onOrderClipboardFocus\?\.\(wakeClipboard\)/);
+});

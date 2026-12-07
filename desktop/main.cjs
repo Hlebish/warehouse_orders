@@ -234,11 +234,15 @@ async function checkForSiteUpdates() {
   checkingForSiteUpdates = true;
   try {
     const publishedVersion = await readPublishedAssetVersion();
-    if (!loadedAssetVersion) {
-      loadedAssetVersion = publishedVersion;
-      return;
-    }
-    if (publishedVersion === loadedAssetVersion) return;
+    // Compare against the actual loaded DOM, never assume a cached startup
+    // page already matches the newest published version.
+    loadedAssetVersion = await mainWindow.webContents.executeJavaScript(`(() => {
+      const version = url => new URL(url, location.href).searchParams.get('v') || '';
+      const script = [...document.scripts].find(node => node.src && new URL(node.src).pathname.endsWith('/app.js'));
+      const style = [...document.querySelectorAll('link[rel="stylesheet"]')].find(node => node.href && new URL(node.href).pathname.endsWith('/styles.css'));
+      return (script ? version(script.src) : '') + '|' + (style ? version(style.href) : '');
+    })()`).catch(() => '');
+    if (!loadedAssetVersion || !publishedVersion || publishedVersion === loadedAssetVersion) return;
 
     // Never reload while the employee is editing a form or has an open modal;
     // retry on the next check so unsaved work is not discarded.
@@ -253,8 +257,7 @@ async function checkForSiteUpdates() {
     })()`).catch(() => false);
 
     if (canReload) {
-      loadedAssetVersion = publishedVersion;
-      mainWindow.webContents.reload();
+      mainWindow.webContents.reloadIgnoringCache();
     }
   } catch (error) {
     console.warn('[Warehouse Orders] Automatic update check failed:', String(error?.message || error));
@@ -307,6 +310,11 @@ function createWindow() {
     if (!quitting) {
       event.preventDefault();
       mainWindow.hide();
+    }
+  });
+  mainWindow.on('focus', () => {
+    if (mainWindow.webContents.getURL().startsWith(APP_URL)) {
+      mainWindow.webContents.send('warehouse:order-clipboard-focus');
     }
   });
   mainWindow.on('page-title-updated', event => event.preventDefault());
@@ -413,7 +421,7 @@ function refreshTrayMenu() {
     { label: 'Открыть заказы', click: () => { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } } },
     updateAction,
     { label: 'Проверить уведомления Windows', click: () => showTestNotification() },
-    { label: 'Перезагрузить приложение', click: () => { if (mainWindow) mainWindow.webContents.reload(); } },
+    { label: 'Перезагрузить приложение', click: () => { if (mainWindow) mainWindow.webContents.reloadIgnoringCache(); } },
     { type: 'separator' },
     { label: 'Выйти полностью', click: () => { quitting = true; app.quit(); } }
   ];
@@ -435,7 +443,7 @@ function readOrderClipboard(event) {
       !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
       !event.senderFrame.url.startsWith(APP_URL) || !mainWindow.isFocused()) return '';
   // Let transient clipboard lock errors reach the wizard's bounded retry.
-  const text = clipboard.readText();
+  const text = clipboard.readText('clipboard');
   return typeof text === 'string' && text.length <= 500000 ? text : '';
 }
 
@@ -488,11 +496,7 @@ app.whenReady().then(() => {
   setInterval(checkForDesktopUpdates, 120000);
   setInterval(installDownloadedUpdateWhenSafe, 15000);
   // Check for published site changes every two minutes. Reloads are deferred while editing.
-  mainWindow.webContents.once('did-finish-load', () => {
-    readPublishedAssetVersion().then(version => { loadedAssetVersion = version; }).catch(error => {
-      console.warn('[Warehouse Orders] Could not read initial site version:', String(error?.message || error));
-    });
-  });
+  mainWindow.webContents.once('did-finish-load', () => { void checkForSiteUpdates(); });
   setInterval(checkForSiteUpdates, 120000);
   app.on('activate', () => { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } });
 });

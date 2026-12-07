@@ -7,6 +7,12 @@ contextBridge.exposeInMainWorld('warehouseDesktop', {
   readOrderClipboard() {
     return ipcRenderer.invoke('warehouse:read-order-clipboard');
   },
+  onOrderClipboardFocus(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const listener = () => callback();
+    ipcRenderer.on('warehouse:order-clipboard-focus', listener);
+    return () => ipcRenderer.removeListener('warehouse:order-clipboard-focus', listener);
+  },
   getAppVersion() {
     return ipcRenderer.invoke('warehouse:get-app-version');
   },

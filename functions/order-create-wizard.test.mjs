@@ -164,3 +164,28 @@ test('automatic polling accepts printed invoice with merged cells without anothe
  assert.equal(h.accepted[0].number,'3286');
  assert.equal(h.accepted[0].articles[0].quantity,1);
 });
+
+test('incoming 1C invoice uses the supplier, never our own buyer company',()=>{
+ const raw=printedInvoice().replace('Замовлення покупця № 3286','Прибуткова накладна № 910').replace('Тестовий постачальник','ТОВ АвтоНова-Д Плюс').replace('58118AG-050','712121610').replace('Поршень із пальцем +0.50мм (к-кт на двигун) Antara, Cruze, Captiva 2.0 CDTI','Підшипник КПП');
+ const parsed=parseTrustedOrderClipboard('\uFEFF'+raw+'\u0000');
+ assert.deepEqual(parsed,{number:'910',client:'ТОВ АвтоНова-Д Плюс',articles:[{article:'712121610 Підшипник КПП',quantity:1}]});
+ assert.deepEqual(parseTrustedOrderClipboard(raw.replace('Прибуткова накладна','Приходная накладная').replace('Постачальник','Поставщик')),parsed);
+ assert.equal(parseTrustedOrderClipboard(raw.replace('Постачальник','Менеджер')),null);
+});
+test('native importer keeps attempting after temporary clipboard lock and wakes immediately on focus',async()=>{
+ const c=clock();let reads=0,raw='',focused=true,active=true;const reports=[],accepted=[];
+ const watcher=createOrderClipboardWatcher({read:async()=>{if(++reads<=6)throw Error('clipboard locked');return raw;},active:()=>active,focused:()=>focused,accept:order=>accepted.push(order),report:(...args)=>reports.push(args),retryReadErrors:Infinity,...c});
+ watcher.start();await c.advance(0);
+ for(let i=0;i<5;i++)await c.advance(5000);
+ assert.equal(reads,6);assert.deepEqual(reports.at(-1),['waiting',5000,'read-error']);
+ focused=false;await c.advance(1000);assert.equal(reads,6);
+ raw=printedInvoice().replace('Замовлення покупця № 3286','Прибуткова накладна № 910');focused=true;watcher.wake();await c.advance(0);
+ assert.equal(reads,7);assert.equal(accepted[0].number,'910');assert.equal(accepted[0].client,'Тестовий постачальник');
+ watcher.wake();await c.advance(5000);assert.equal(reads,7,'does not read again after successful import');
+});
+test('native focus wake respects manual edits and never overlaps reads',async()=>{
+ const c=clock();let reads=0,resolve,active=true;
+ const watcher=createOrderClipboardWatcher({read:()=>{reads++;return new Promise(r=>resolve=r);},active:()=>active,focused:()=>true,accept:()=>assert.fail('must not accept'),report:()=>{},retryReadErrors:Infinity,...c});
+ watcher.start();watcher.wake();watcher.wake();assert.equal(reads,1);
+ active=false;watcher.stop();resolve(invoice());await c.advance(0);watcher.wake();assert.equal(reads,1);
+});

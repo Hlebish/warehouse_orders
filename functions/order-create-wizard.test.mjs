@@ -189,3 +189,48 @@ test('native focus wake respects manual edits and never overlaps reads',async()=
  watcher.start();watcher.wake();watcher.wake();assert.equal(reads,1);
  active=false;watcher.stop();resolve(invoice());await c.advance(0);watcher.wake();assert.equal(reads,1);
 });
+
+// Another real 1C clipboard layout: rows are flattened rather than tab-separated.
+// Supplier/client details are replaced with synthetic test data.
+function flatInvoice(){
+ return [
+  'Замовлення\u00a0покупця\u00a0№\u00a03289\u00a0від\u00a007\u00a0грудня\u00a02026\u00a0р.',
+  'Постачальник:', 'Тестова фірма','п/р у банку "ТЕСТ",','Тестова адреса',
+  'Покупець:', 'Тестовий клієнт ФОП ("ТехноМир" м.Одеса)', 'Тел.: 000 000 00 00',
+  '№','Артикул','Товар','Місце\u00a0зберігання','Кількість','Ціна','Сума','без\u00a0знижки','Знижка','Сума',
+  '1','35987-050','Кільця поршневі +0.50mm (к-кт на мотор) Toyota Fortuner, Hilux, Land Cruiser 1KD','1','компл','2\u00a0080,00','2\u00a0080,00','416,00','1\u00a0664,00',
+  '2','Доставка товара','1','Послуга','100,00','100,00','100,00',
+  'Разом:','2\u00a0180,00','416,00','1\u00a0764,00',
+  'Всього найменувань 2, на суму 1 764,00 грн.','Виконавець','Замовник'
+ ].join('\n');
+}
+test('flat 1C order with standalone client and delivery service imports only the actual stock item',()=>{
+ const raw=flatInvoice();
+ const parsed={number:'3289',client:'Тестовий клієнт ФОП ("ТехноМир" м.Одеса)',articles:[{article:'35987-050 Кільця поршневі +0.50mm (к-кт на мотор) Toyota Fortuner, Hilux, Land Cruiser 1KD',quantity:1}]};
+ assert.deepEqual(parseTrustedOrderClipboard(raw),parsed);
+ assert.deepEqual(parseTrustedOrderClipboard(raw.replace('\n1\nкомпл','\n1,00\nкомпл')),parsed);
+ assert.deepEqual(parseTrustedOrderClipboard(raw.replace('\n1\nкомпл','\n1 компл')),parsed);
+ assert.deepEqual(parseTrustedOrderClipboard(raw.replace(/\n/g,'\r\n')),parsed);
+ assert.deepEqual(parseTrustedOrderClipboard(raw.split('\n').map(x=>'\t'+x+'\t').join('\n')),parsed);
+ for(const malformed of [
+  raw.replace('\n35987-050\n','\nнет артикула\n'),
+  raw.replace('\n1\nкомпл','\n0\nкомпл'),
+  raw.replace('\n1\nкомпл','\n1.5\nкомпл'),
+  raw.replace('\n1\nкомпл','\nкомпл'),
+  raw.replace('\n1\nкомпл','\n1'),
+  raw.replace('\n2\nДоставка товара','\n3\nДоставка товара'),
+  raw.replace('Всього найменувань 2','Всього найменувань 3'),
+  raw.split('\nРазом:')[0]
+ ])assert.equal(parseTrustedOrderClipboard(malformed),null);
+});
+test('tab-separated invoice with explicit service units skips services without dropping other goods',()=>{
+ const raw='Замовлення покупця № 3289\nПокупець:\tТестовий клієнт\n№\tАртикул\tТовар\tКількість\t\tЦіна\tСума\n1\t35987-050\tКільця\t1\tкомпл\t2080,00\t2080,00\n2\t\tДоставка товара\t1\tПослуга\t100,00\t100,00\n3\t712121610\tПідшипник\t2\tшт\t165,30\t330,60\nРазом:\t\t\t\t\t\t2510,60';
+ const parsed={number:'3289',client:'Тестовий клієнт',articles:[{article:'35987-050 Кільця',quantity:1},{article:'712121610 Підшипник',quantity:2}]};
+ assert.deepEqual(parseTrustedOrderClipboard(raw),parsed);
+ assert.deepEqual(parseTrustedOrderClipboard(raw.replace('1\tПослуга','1 Послуга\t')),parsed);
+ assert.equal(parseTrustedOrderClipboard(raw.replace('1\tПослуга','1\tшт')),null,'an unknown row without an article cannot be silently dropped');
+});
+test('polling recognizes flattened clipboard with paid delivery as soon as it is copied',async()=>{
+ const h=harness();h.watcher.start();await h.c.advance(0);h.setClipboard(flatInvoice());await h.c.advance(5000);
+ assert.equal(h.accepted[0].number,'3289');assert.equal(h.accepted[0].articles.length,1);
+});

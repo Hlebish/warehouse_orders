@@ -25,18 +25,84 @@ function logicalOrderLines(text) {
   return lines;
 }
 
+const serviceUnit = /^(?:послуга|услуга|посл\.?|усл\.?)$/iu;
 const orderUnit = /^(?:шт\.?|од\.?|pcs|компл(?:ект)?\.?|к-т|к-кт|набір|набор|пара|пар\.?|упак\.?|уп\.?)$/iu;
 function parseQuantityCell(cell) {
   const match=cell.match(/^(\d+)(?:[.,]0+)?\s*(.*)$/u);
-  if(!match||(match[2]&&!orderUnit.test(match[2])))return 0;
+  if(!match||(match[2]&&!orderUnit.test(match[2])&&!serviceUnit.test(match[2])))return 0;
   const quantity=Number(match[1]);
   return Number.isSafeInteger(quantity)&&quantity>0&&quantity<=1000000?quantity:0;
 }
 
+const articleHeader = /^(?:артикул(?:\s+(?:товару|товара))?|код(?:\s+(?:товару|товара|запчасти|номенклатури|номенклатуры))?|article)$/i;
+const quantityHeader = /^(?:кількість|кол-?\s*во|количество|quantity|к-сть|к-ть|кіл-ть)(?:\s*[,()]?\s*(?:шт\.?|од\.?|pcs)\)?)?$/i;
+const descriptionHeader = /^(?:товар|номенклатура|наименование|назва|опис|описание|деталь|product|description)$/i;
+const validCode = code => code.length>=2&&code.length<=100&&/^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: +[A-ZА-ЯІЇЄҐ0-9._/-]+)*$/u.test(code)&&/\d/.test(code);
+const totalLine = /^(?:Разом|Итого|Всего|Всього)(?:\s*:|\s*$|\s+(?:найменувань|наименований|по|до сплати))/iu;
+const moneyCell = /^(?:\d+|\d{1,3}(?: \d{3})+)[,.]\d{2}$/u;
+const priceHeader = /^(?:ціна|цена|сума|сумма|знижка|скидка|без знижки|без скидки)(?:\s+(?:з|с|без)\s+(?:ПДВ|НДС|знижки|скидки))?$/iu;
+const rowNumber = /^(?:№|№\s*(?:п\/п|з\/п)|п\/п|з\/п)$/iu;
+const metadataLabel = /^(?:Покупець|Покупатель|Постачальник|Поставщик|Тел\.?|Телефон|ІПН|ЄДРПОУ|Адреса|Адрес|Договір|Договор|п\/р)\s*:/iu;
+function makeArticle(code,description,quantity){
+  if(!validCode(code)||!quantity)return null;
+  const article=description&&description.toLocaleLowerCase('ru')!==code.toLocaleLowerCase('ru')?code+' '+description:code;
+  return article.length<=1000?{article,quantity}:null;
+}
+
+// Some 1C/Windows clipboard formats flatten the table into one field per line.
+// Require ordered headers, sequential row numbers, explicit quantity + unit,
+// monetary columns and a totals boundary. Never guess quantity from a price.
+function parseFlatOrderRows(lines){
+  const start=lines.findIndex((cell,i)=>rowNumber.test(cell)&&articleHeader.test(lines[i+1]||'')&&descriptionHeader.test(lines[i+2]||''));
+  if(start<0)return null;
+  let i=start+3;
+  if(/^(?:Місце зберігання|Место хранения|Склад)$/iu.test(lines[i]||''))i++;
+  if(!quantityHeader.test(lines[i++]||''))return null;
+  let prices=0;
+  while(priceHeader.test(lines[i]||'')){if(!/^(?:без знижки|без скидки)$/iu.test(lines[i]))prices++;i++;}
+  if(prices<2||prices>8||lines[i]!=='1')return null;
+  const articles=[];
+  let expected=1;
+  while(i<lines.length&&!totalLine.test(lines[i])){
+    if(expected>500||lines[i++]!==String(expected++))return null;
+    const fields=[];
+    // Find the quantity and unit, before the first monetary amount. The
+    // first field of a real item is its explicit article code.
+    let quantity=0,service=false;
+    while(i<lines.length&&!totalLine.test(lines[i])){
+      const current=lines[i],next=lines[i+1]||'';
+      if(fields.length&&parseQuantityCell(current)&&(orderUnit.test(next)||serviceUnit.test(next))){
+        quantity=parseQuantityCell(current);service=serviceUnit.test(next);i+=2;break;
+      }
+      const combined=current.match(/^(\d+(?:[.,]0+)?)\s+(.+)$/u);
+      if(fields.length&&combined&&(orderUnit.test(combined[2])||serviceUnit.test(combined[2]))){
+        quantity=parseQuantityCell(current);service=serviceUnit.test(combined[2]);i++;break;
+      }
+      if(moneyCell.test(current)||fields.length>=20)return null;
+      fields.push(current);i++;
+    }
+    if(!quantity||!fields.length)return null;
+    let monetary=0;
+    while(moneyCell.test(lines[i]||'')){monetary++;i++;}
+    // Empty discount/optional amount cells are omitted in flattened output.
+    if(monetary<2||monetary>prices)return null;
+    if(service){if(!fields.some(field=>/\p{L}/u.test(field)))return null;continue;}
+    if(fields.length<2)return null;
+    const item=makeArticle(fields[0],fields.slice(1).join(' '),quantity);
+    if(!item)return null;
+    articles.push(item);
+  }
+  if(!totalLine.test(lines[i]||''))return null;
+  const declaredCount=lines.slice(i).map(line=>line.match(/^(?:Всього найменувань|Всего наименований)\s*:?\s*(\d+)/iu)).find(Boolean);
+  if(declaredCount&&Number(declaredCount[1])!==expected-1)return null;
+  return articles.length?articles:null;
+}
+
 export function parseTrustedOrderClipboard(raw) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > ORDER_CLIPBOARD_LIMIT) return null;
-  const text = raw.replace(/^[\uFEFF]/, '').replace(/\u0000+$/, '').replace(/\u00a0/g, ' ').replace(/\r/g, '');
-  const lines = logicalOrderLines(text);
+  const text = raw.replace(/^[\uFEFF]/, '').replace(/\u0000+$/, '').replace(/[\u00a0\u202f]/g, ' ').replace(/\r/g, '');
+  const flat = text.split('\n').every(line=>!/[|\t]/.test(line.trim()));
+  const lines = flat ? text.split('\n').map(clean).filter(Boolean) : logicalOrderLines(text);
   if (!lines) return null;
   const heading = text.match(/(?:^|[\n|\t])\s*\**\s*(Замовлення\s+покупця|Заказ\s*(?:покупателя)?|Прибуткова\s+накладна|Приходная\s+накладная)\s*№\s*([\p{L}\p{N}_/-]+)(?=[\s*|]|$)/iu);
   if (!heading || !/\d/.test(heading[2]) || heading[2].length > 100) return null;
@@ -46,24 +112,22 @@ export function parseTrustedOrderClipboard(raw) {
     ? /^(?:Постачальник|Поставщик)\s*:?\s*(.*)$/i
     : /^(?:Покупець|Покупатель)\s*:?\s*(.*)$/i;
   let client = '';
-  for (const line of lines) {
+  for (const [lineIndex,line] of lines.entries()) {
     const cells = line.split(/[|\t]/).map(clean).filter(Boolean);
     for (let i = 0; i < cells.length; i++) {
       const match = cells[i].match(counterparty);
       if (!match) continue;
-      const candidate = clean(match[1] || cells[i + 1] || '');
-      if (candidate && !/^(?:Тел\.?|Телефон|ІПН|ЄДРПОУ|Адреса|Адрес)\s*:/i.test(candidate)) client = candidate;
+      const candidate = clean(match[1] || cells[i + 1] || (flat ? lines[lineIndex+1] : '') || '');
+      if (candidate && !metadataLabel.test(candidate)&&!rowNumber.test(candidate)&&!articleHeader.test(candidate)&&!descriptionHeader.test(candidate)&&!quantityHeader.test(candidate)) client = candidate;
       break;
     }
     if (client) break;
   }
   if (!client || client.length > 500 || !/\p{L}/u.test(client)) return null;
+  if(flat){const articles=parseFlatOrderRows(lines);return articles?{number,client,articles}:null;}
   const rows = lines.filter(line => /[|\t]/.test(line)).map(line => ({
     line, cells: line.split(line.includes('\t') ? '\t' : '|').map(clean)
   }));
-  const articleHeader = /^(?:артикул(?:\s+(?:товару|товара))?|код(?:\s+(?:товару|товара|запчасти|номенклатури|номенклатуры))?|article)$/i;
-  const quantityHeader = /^(?:кількість|кол-?\s*во|количество|quantity|к-сть|к-ть|кіл-ть)(?:\s*[,()]?\s*(?:шт\.?|од\.?|pcs)\)?)?$/i;
-  const descriptionHeader = /^(?:товар|номенклатура|наименование|назва|опис|описание|деталь|product|description)$/i;
   const headerIndex = rows.findIndex(({cells}) => cells.some(c => articleHeader.test(c)) && cells.some(c => quantityHeader.test(c)));
   if (headerIndex < 0) return null;
   const header = rows[headerIndex].cells;
@@ -81,16 +145,17 @@ export function parseTrustedOrderClipboard(raw) {
     if (cells.every(c => !c || /^:?-{2,}:?$/.test(c))) continue;
     const code = cells[articleIndex] || '';
     const quantityCells = cells.slice(quantityIndex,quantityEnd).filter(Boolean);
-    // A row must have a real code and explicit positive whole-piece quantity.
-    if (code.length < 2 || code.length > 100 || !/^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: +[A-ZА-ЯІЇЄҐ0-9._/-]+)*$/u.test(code) || !/\d/.test(code)) return null;
-    const quantityValues = quantityCells.filter(c=>!orderUnit.test(c));
+    const quantityValues = quantityCells.filter(c=>!orderUnit.test(c)&&!serviceUnit.test(c));
     if (quantityValues.length!==1) return null;
     const quantity = parseQuantityCell(quantityValues[0]);
     if (!quantity) return null;
     const description = descriptionIndex >= 0 ? cells[descriptionIndex] || '' : '';
-    const article = description && description.toLocaleLowerCase('ru') !== code.toLocaleLowerCase('ru') ? code + ' ' + description : code;
-    if (article.length > 1000 || articles.length >= 500) return null;
-    articles.push({article,quantity});
+    // Explicitly identified non-stock services must not become pick items.
+    const service = quantityCells.some(c=>serviceUnit.test(c))||serviceUnit.test(quantityValues[0].replace(/^\d+(?:[.,]0+)?\s*/, ''));
+    if(service){if(!/\p{L}/u.test(code+' '+description))return null;continue;}
+    const item=makeArticle(code,description,quantity);
+    if(!item||articles.length>=500)return null;
+    articles.push(item);
   }
   return articles.length ? {number,client,articles} : null;
 }

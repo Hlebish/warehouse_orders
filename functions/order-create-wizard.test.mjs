@@ -125,3 +125,42 @@ test('manual import is always visible and takes clipboard permission directly in
  assert.doesNotMatch(source,/fallback\.hidden=(?:true|mode)/);
  assert.match(source,/retry\.addEventListener\('click',async\(\)=>\{[\s\S]*?await readOrderClipboardWithTimeout\(readNewOrderClipboard\)/);
 });
+
+// Regression fixture: 1C uses merged columns, quoted line breaks and separate units.
+// Customer and supplier data are synthetic.
+function printedInvoice({quantity='1',secondQuantity='',unit='компл',secondRow=false}={}){
+ const grid=(cells)=>{const row=Array(45).fill('');for(const [i,value] of Object.entries(cells))row[i]=value;return row.join('\t');};
+ const item=grid({1:'1',3:'58118AG-050',6:'Поршень із пальцем +0.50мм (к-кт на двигун) Antara, Cruze, Captiva 2.0 CDTI',26:quantity,27:secondQuantity,29:unit,31:'11 000,00',34:'11 000,00',38:'2 200,00',42:'8 800,00'});
+ return [
+  grid({0:'Замовлення покупця № 3286 від 04 грудня 2026 р.'}),
+  grid({1:'Постачальник:',6:'Тестовий постачальник'}),
+  grid({6:'"п/р у банку ""ТЕСТ"",\nтестова адреса,\nкод тест"'}),
+  grid({1:'Покупець:',6:'Тестовий клієнт'}),
+  grid({6:'Тел.: 000 000 00 00'}),
+  grid({1:'№',3:'Артикул',6:'Товар',18:'Місце зберігання',26:'Кількість',31:'Ціна з ПДВ',34:'"Сума\nбез знижки"',38:'Знижка',42:'Сума з ПДВ'}),
+  grid({}),item,
+  ...(secondRow?[grid({1:'2',3:'APBM2802',6:'Крыло',28:'3',29:'шт.',31:'2 000,00'})]:[]),
+  grid({}),
+  grid({22:'Разом:',34:'11 000,00',38:'2 200,00',42:'8 800,00'}),
+  grid({24:'У тому числі ПДВ:',42:'0,00'}),
+  grid({1:'Всього найменувань 1, на суму 8 800,00 грн.'}),
+  grid({1:'"Вісім тисяч вісімсот гривень 00 копійок\nУ т.ч. ПДВ: Нуль гривень 00 копійок"'}),
+  grid({1:'Виконавець',21:'Замовник'})
+ ].join('\r\n');
+}
+test('recognizes printed 1C TSV invoice with multi-line quoted headings and merged quantity cells',()=>{
+ const parsed=parseTrustedOrderClipboard(printedInvoice());
+ assert.deepEqual(parsed,{number:'3286',client:'Тестовий клієнт',articles:[{article:'58118AG-050 Поршень із пальцем +0.50мм (к-кт на двигун) Antara, Cruze, Captiva 2.0 CDTI',quantity:1}]});
+ const multiple=parseTrustedOrderClipboard(printedInvoice({quantity:'2',secondRow:true}));
+ assert.deepEqual(multiple.articles.map(x=>x.quantity),[2,3]);
+ assert.equal(parseTrustedOrderClipboard(printedInvoice({quantity:'',unit:'компл'})),null,'must not use the price instead of quantity');
+ assert.equal(parseTrustedOrderClipboard(printedInvoice({quantity:'1',secondQuantity:'2'})),null,'ambiguous quantity must be rejected');
+ assert.equal(parseTrustedOrderClipboard(printedInvoice({quantity:'2,5'})),null);
+ assert.equal(parseTrustedOrderClipboard(printedInvoice({quantity:'2 компл',unit:''})).articles[0].quantity,2);
+});
+test('automatic polling accepts printed invoice with merged cells without another user action',async()=>{
+ const h=harness();h.watcher.start();await h.c.advance(0);
+ h.setClipboard(printedInvoice());await h.c.advance(5000);
+ assert.equal(h.accepted[0].number,'3286');
+ assert.equal(h.accepted[0].articles[0].quantity,1);
+});

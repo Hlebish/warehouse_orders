@@ -4,10 +4,40 @@ export const ORDER_CLIPBOARD_LIMIT = 500_000;
 export const ORDER_CLIPBOARD_INTERVAL = 5000;
 const clean = value => String(value ?? '').replace(/\*/g, '').trim();
 
+// 1C exports spreadsheet cells as TSV, including quoted cells containing
+// newlines and escaped double quotes. Keep the original column offsets.
+function logicalOrderLines(text) {
+  const lines=[];
+  let line='',quoted=false,fieldStart=true;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(quoted){
+      if(ch==='"'&&text[i+1]==='"'){line+='"';i++;continue;}
+      if(ch==='"'&&(/[\t\n]/.test(text[i+1]||'')||i===text.length-1)){quoted=false;continue;}
+      line+=ch;continue;
+    }
+    if(ch==='"'&&fieldStart){quoted=true;fieldStart=false;continue;}
+    if(ch==='\n'){lines.push(line);line='';fieldStart=true;continue;}
+    line+=ch;fieldStart=ch==='\t';
+  }
+  if(quoted)return null;
+  lines.push(line);
+  return lines;
+}
+
+const orderUnit = /^(?:шт\.?|од\.?|pcs|компл(?:ект)?\.?|к-т|к-кт|набір|набор|пара|пар\.?|упак\.?|уп\.?)$/iu;
+function parseQuantityCell(cell) {
+  const match=cell.match(/^(\d+)(?:[.,]0+)?\s*(.*)$/u);
+  if(!match||(match[2]&&!orderUnit.test(match[2])))return 0;
+  const quantity=Number(match[1]);
+  return Number.isSafeInteger(quantity)&&quantity>0&&quantity<=1000000?quantity:0;
+}
+
 export function parseTrustedOrderClipboard(raw) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > ORDER_CLIPBOARD_LIMIT) return null;
   const text = raw.replace(/\u00a0/g, ' ').replace(/\r/g, '');
-  const lines = text.split('\n');
+  const lines = logicalOrderLines(text);
+  if (!lines) return null;
   const heading = text.match(/(?:^|[\n|\t])\s*\**\s*(?:Замовлення\s+покупця|Заказ\s*(?:покупателя)?)\s*№\s*([\p{L}\p{N}_/-]+)(?=[\s*|]|$)/iu);
   if (!heading || !/\d/.test(heading[1]) || heading[1].length > 100) return null;
   const number = heading[1];
@@ -36,18 +66,23 @@ export function parseTrustedOrderClipboard(raw) {
   const explicitArticleIndex = header.findIndex(c => /^(?:артикул(?:\s+(?:товару|товара))?|article)$/i.test(c));
   const articleIndex = explicitArticleIndex >= 0 ? explicitArticleIndex : header.findIndex(c => articleHeader.test(c));
   const quantityIndex = header.findIndex(c => quantityHeader.test(c));
+  // Quantity can occupy several physical cells (number + unit), with
+  // the numeric value aligned anywhere inside the merged header range.
+  const nextHeaderIndex = header.findIndex((c,i)=>i>quantityIndex&&c);
+  const quantityEnd = nextHeaderIndex<0?quantityIndex+1:nextHeaderIndex;
   const descriptionIndex = header.findIndex(c => descriptionHeader.test(c));
   const articles = [];
   for (const {line,cells} of rows.slice(headerIndex + 1)) {
     if (/Разом\s*:|Всього найменувань|У тому числі|Всього до сплати|Итого\s*:|Разом по|^\s*\|?\s*(?:Разом|Итого|Всего|Всього)[ ]*(?:\||\t|$)/i.test(line)) break;
     if (cells.every(c => !c || /^:?-{2,}:?$/.test(c))) continue;
     const code = cells[articleIndex] || '';
-    const quantityCell = cells[quantityIndex] || '';
+    const quantityCells = cells.slice(quantityIndex,quantityEnd).filter(Boolean);
     // A row must have a real code and explicit positive whole-piece quantity.
     if (code.length < 2 || code.length > 100 || !/^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: +[A-ZА-ЯІЇЄҐ0-9._/-]+)*$/u.test(code) || !/\d/.test(code)) return null;
-    const q = quantityCell.match(/^(\d+)(?:[.,]0+)?\s*(?:шт\.?|од\.?|pcs)?$/i);
-    const quantity = q ? Number(q[1]) : 0;
-    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000) return null;
+    const quantityValues = quantityCells.filter(c=>!orderUnit.test(c));
+    if (quantityValues.length!==1) return null;
+    const quantity = parseQuantityCell(quantityValues[0]);
+    if (!quantity) return null;
     const description = descriptionIndex >= 0 ? cells[descriptionIndex] || '' : '';
     const article = description && description.toLocaleLowerCase('ru') !== code.toLocaleLowerCase('ru') ? code + ' ' + description : code;
     if (article.length > 1000 || articles.length >= 500) return null;

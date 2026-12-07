@@ -14,7 +14,8 @@ const historyImport=source.split('\n').find(line=>/^import .*from ['"]\.\/order-
 assert.ok(historyImport,'the order card imports the real history model');
 const application=[
  between('function showModal(', 'function closeModal('),
- between('function button(', 'function articleRowHtml('),
+ between('function button(', 'function normalizeArticles('),
+ between('function parseOrderClipboardText(', 'function orderDeliveryFields('),
  between('function statusClass(', 'const statOrderConfig='),
  between('function orderDeliveryFields(', '/* ===== Справочники клиентов'),
  between('function focusPendingOrderEntry(', 'async function openPendingNotificationOrder('),
@@ -40,7 +41,7 @@ let directChatUnsubscribe=null,activeEntryDraft=null,modalHistoryEntry=false;
 const photoSharing={isOpen:()=>false,close(){}},persistOpenEntryDraft=()=>{},decoratePhotoSharing=()=>{};
 const openStaffPanel=()=>{},isAndroidWarehouse=()=>false,orderEditSnapshot=x=>x;
 const generatorScreen={close(){}},persistOrderFormDraft=()=>{},activateOrderFormDraft=()=>{};let activeOrderFormDraft=null;
-const readArticles=()=>[],loadProductsCatalog=()=>{},articlesEditorHtml=()=>'',canEditOrder=o=>!isShipmentLocked(o);
+const loadProductsCatalog=()=>{},canEditOrder=o=>!isShipmentLocked(o);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const renderChatText=esc;
 const asDate=value=>{if(!value)return null;if(typeof value.toDate==='function')return value.toDate();if(typeof value.toMillis==='function')return new Date(value.toMillis());if(typeof value==='object'&&Number.isFinite(value.seconds))return new Date(value.seconds*1000);const date=new Date(value);return Number.isNaN(date.getTime())?null:date;};
@@ -68,7 +69,7 @@ window.qa={toasts:[]};
 ${application}
 Object.assign(window.qa,{
  ready:true,
- createOrder:()=>openNewOrder({autoImport:false}),
+ createOrder:(autoImport=false)=>openNewOrder({autoImport}),
  readDelivery:readOrderDeliveryFields,
  editDelivery:()=>{Object.assign(state.orders[0],{status:'Создан',paymentType:'deferred',deliveryAddress:'Улица 12',mainComment:'Вход со двора'});selectedId=seed.id;editOrderInfo();},
  open:(role='warehouse')=>{state.role=role;openOrder(seed.id);},
@@ -106,6 +107,31 @@ async function run(){
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',route=>route.request().url().startsWith(url)?route.continue():route.abort());
   await page.goto(url);await page.waitForFunction(()=>window.qa?.ready);
+  const printedInvoice=[
+   'Замовлення покупця № 3286 від 04 грудня 2026 р.',
+   'Покупець:\t\tТестовий клієнт',
+   '№\tАртикул\tТовар\tМісце зберігання\tКількість\t\t\tЦіна з ПДВ\t"Сума\nбез знижки"',
+   '1\t58118AG-050\tПоршень\t\t1\tкомпл\t\t11 000,00\t11 000,00',
+   '\t\t\tРазом:\t\t\t\t11 000,00'
+  ].join('\n');
+  await page.evaluate(raw=>{window.warehouseDesktop={readOrderClipboard:async()=>raw};window.qa.createOrder(true);},printedInvoice);
+  await page.locator('#wizardOrderPreview').waitFor({state:'visible'});
+  assert.equal(await page.locator('#orderNumber').inputValue(),'3286');
+  assert.equal(await page.locator('.order-article-qty').inputValue(),'1');
+  assert.equal(await page.locator('#wizardNext').isEnabled(),true);
+  await page.locator('#wizardNext').click();
+  assert.equal(await page.locator('[data-wizard-step="2"]').isVisible(),true);
+  await page.evaluate(()=>{delete window.warehouseDesktop;window.qa.createOrder();});
+  await page.locator('#wizardPasteText').evaluate((node,raw)=>{
+   const clipboardData=new DataTransfer();clipboardData.setData('text/plain',raw);
+   node.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+  },printedInvoice);
+  await page.locator('#wizardOrderPreview').waitFor({state:'visible'});
+  assert.equal(await page.locator('#clientName').inputValue(),'Тестовий клієнт');
+  assert.equal(await page.locator('.order-article-input').inputValue(),'58118AG-050 Поршень');
+  assert.equal(await page.locator('#wizardNext').isEnabled(),true);
+  await page.locator('#wizardNext').click();
+  assert.equal(await page.locator('[data-wizard-step="2"]').isVisible(),true);
   await page.evaluate(()=>window.qa.createOrder());
   assert.equal(await page.locator('#orderPaymentType').inputValue(),'');
   assert.equal(await page.locator('#wizardManual').evaluate(node=>node.open),false);

@@ -1,4 +1,4 @@
-import { parseTrustedOrderClipboard, createOrderClipboardWatcher, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.07.1';
+import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.07.2';
 import { createFormDraftStore, mapLimited, pushDiagnosticText } from './client-reliability.mjs?v=2026.11.27.01';
 import { createPhotoTransfer } from './photo-transfer.mjs?v=2026.11.27.01';
 import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.11.30.02';
@@ -2113,9 +2113,9 @@ function openNewOrder({autoImport=true}={}){
         <h3 id="wizardImportTitle">Ожидаем накладную из 1С</h3>
         <p id="wizardImportStatus" role="status">Скопируйте заказ в 1С. Мы автоматически распознаем номер, клиента и позиции.</p>
         <small id="wizardImportTimerText">Проверка буфера обмена…</small>
-        <button type="button" id="wizardRetryClipboard" class="small-button" hidden>Повторить проверку</button>
-        <div id="wizardPasteFallback" hidden>
-          <label for="wizardPasteText">Если доступ запрещён, вставьте накладную системной командой «Вставить».</label>
+        <button type="button" id="wizardRetryClipboard" class="small-button primary-soft">Вставить из буфера</button>
+        <div id="wizardPasteFallback">
+          <label for="wizardPasteText">Или вставьте накладную вручную (Ctrl+V).</label>
           <textarea id="wizardPasteText" rows="2" autocomplete="off" placeholder="Нажмите и вставьте текст из 1С"></textarea>
         </div>
       </div>
@@ -2182,13 +2182,13 @@ function wireNewOrderWizard({autoImport=true}={}){
   const next=$('wizardNext'),back=$('wizardBack'),submit=modal.querySelector('[data-action="create-order"]');
   const retry=$('wizardRetryClipboard'),fallback=$('wizardPasteFallback'),pasteText=$('wizardPasteText');
   const importTitle=$('wizardImportTitle'),status=$('wizardImportStatus'),countdown=$('wizardCountdown'),timerText=$('wizardImportTimerText'),timerValue=$('wizardCountdownValue');
-  let step=1,accepted=false,manualMode=false;
+  let step=1,accepted=false,manualMode=false,manualReadGeneration=0,pasteEditing=false;
   const desktopRuntime=window.warehouseDesktop?.isDesktopApp===true||/Electron\//i.test(navigator.userAgent);
   const desktopClipboard=typeof window.warehouseDesktop?.readOrderClipboard==='function';
   const live=()=>root.isConnected&&!modal.hidden&&signedInUser?.uid===owner;
   const hasOrder=()=>!!(number.value.trim()||client.value.trim()||readArticles().length);
   const complete=()=>!!(number.value.trim()&&client.value.trim());
-  const active=()=>live()&&step===1&&!manualMode&&!manual.open&&!hasOrder()&&!accepted;
+  const active=()=>live()&&step===1&&!manualMode&&!manual.open&&!hasOrder()&&!accepted&&!pasteEditing;
   const focused=()=>document.visibilityState==='visible'&&document.hasFocus();
   const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
   function report(mode,remaining=0,reason=''){
@@ -2197,17 +2197,18 @@ function wireNewOrderWizard({autoImport=true}={}){
     countdown.hidden=!waiting;countdown.classList.toggle('is-reading',mode==='reading');
     countdown.style.setProperty('--clipboard-progress',mode==='reading'?'100%':Math.max(0,Math.min(100,remaining/ORDER_CLIPBOARD_INTERVAL*100))+'%');
     text(timerValue,mode==='reading'?'…':String(Math.max(1,Math.ceil(remaining/1000))));
-    retry.hidden=mode!=='unavailable'&&mode!=='manual';fallback.hidden=mode!=='unavailable'&&reason!=='read-error';
+    // Manual paste remains available even during automatic polling or permission prompts.
+    retry.hidden=false;fallback.hidden=false;
     if(mode==='unavailable'){
       text(importTitle,'Вставьте накладную из 1С');
       text(status,desktopRuntime&&!desktopClipboard?'Нужно обновить Windows-приложение (версия 1.0.39 или новее).':'Автоматический доступ к буферу обмена недоступен.');
-      text(timerText,desktopRuntime&&!desktopClipboard?'Нажмите правой кнопкой на значок приложения в трее → Проверить обновления. Пока можно вставить текст вручную.':'Можно повторить проверку или вставить текст вручную.');
+      text(timerText,desktopRuntime&&!desktopClipboard?'Нажмите правой кнопкой на значок приложения в трее → Проверить обновления. Пока можно вставить текст вручную.':'Нажмите «Вставить из буфера» и разрешите доступ, либо вставьте текст вручную.');
     }else if(mode==='manual'){
       text(importTitle,'Ожидание приостановлено');text(status,'Заполните заказ вручную или возобновите проверку буфера.');text(timerText,'');
     }else if(mode==='paused'){
       text(importTitle,'Ожидаем накладную из 1С');text(status,'Скопируйте заказ и вернитесь в приложение.');text(timerText,'Проверим буфер, когда вы вернётесь.');
     }else{
-      text(importTitle,'Ожидаем накладную из 1С');text(status,reason==='read-error'?'Буфер обмена временно недоступен. Попробуем снова автоматически.':reason==='duplicate'?'Этот заказ уже создан. Скопируйте новую накладную из 1С.':'Скопируйте накладную. Номер, клиент и артикулы подставятся автоматически.');
+      text(importTitle,'Ожидаем накладную из 1С');text(status,reason==='read-error'?'Буфер обмена временно недоступен. Попробуем снова автоматически.':reason==='duplicate'?'Этот заказ уже создан. Скопируйте новую накладную из 1С.':reason==='unrecognized'?'Текст в буфере не распознан как полный заказ из 1С. Скопируйте накладную целиком.':'Скопируйте накладную. Номер, клиент и артикулы подставятся автоматически.');
       text(timerText,mode==='reading'?'Проверяем буфер обмена…':'Следующая попытка через '+Math.max(1,Math.ceil(remaining/1000))+' сек.');
     }
   }
@@ -2241,7 +2242,7 @@ function wireNewOrderWizard({autoImport=true}={}){
     $('orderArticlesRows').innerHTML=parsed.articles.map(item=>articleRowHtml(item)).join('');
     persistOrderFormDraft();paint();return true;
   }
-  const watcher=createOrderClipboardWatcher({read:readNewOrderClipboard,active,focused,accept,report,retryReadErrors:desktopClipboard?3:0});
+  const watcher=createOrderClipboardWatcher({read:()=>readOrderClipboardWithTimeout(readNewOrderClipboard),active,focused,accept,report,retryReadErrors:desktopClipboard?3:0});
   function showStep(value){
     if(!live())return;
     watcher.stop();step=value;
@@ -2255,20 +2256,37 @@ function wireNewOrderWizard({autoImport=true}={}){
     next.textContent=['','Далее · Доставка →','Далее · Оплата →','Проверить заказ →'][step]||'';
     $('modalBody').scrollTop=0;paint();
   }
-  retry.addEventListener('click',()=>{
-    if(hasOrder())return;
-    manualMode=false;manual.open=false;fallback.hidden=true;retry.hidden=true;watcher.start();
+  retry.addEventListener('click',async()=>{
+    if(!live()||hasOrder()||step!==1)return;
+    watcher.stop();manualMode=false;manual.open=false;pasteEditing=false;
+    const attempt=++manualReadGeneration;
+    retry.disabled=true;report('reading');
+    try{
+      // Read directly within the button click, not on a delayed timer.
+      const raw=await readOrderClipboardWithTimeout(readNewOrderClipboard);
+      if(attempt!==manualReadGeneration||!live()||step!==1||hasOrder()||manual.open)return;
+      const parsed=parseOrderClipboardText(raw);
+      if(parsed&&accept(parsed))return;
+      watcher.start({delay:ORDER_CLIPBOARD_INTERVAL,reason:parsed?'duplicate':raw?.trim()?'unrecognized':'empty'});
+    }catch{
+      if(attempt===manualReadGeneration&&live()&&step===1&&!hasOrder()&&!manual.open)report('unavailable');
+    }finally{if(attempt===manualReadGeneration&&live())retry.disabled=false;}
   });
   function tryPasted(raw){
-    if(!live()||hasOrder())return;
+    if(!live()||hasOrder()||step!==1)return;
+    manualReadGeneration++;retry.disabled=false;watcher.stop();
+    pasteEditing=true;
     const parsed=parseOrderClipboardText(raw);
-    pasteText.value='';
-    if(parsed){if(accept(parsed))watcher.stop();else text(status,'Этот заказ уже создан. Скопируйте новую накладную из 1С.');}else{text(status,'Текст не похож на полную накладную из 1С. Заказ остался пустым.');}
+    if(parsed&&accept(parsed)){pasteText.value='';return;}
+    pasteText.value=raw;
+    countdown.hidden=true;
+    text(status,parsed?'Этот заказ уже создан. Скопируйте новую накладную из 1С.':'Текст не похож на полную накладную из 1С. Скопируйте документ целиком или заполните заказ вручную.');
+    text(timerText,'Автопроверка приостановлена. Нажмите «Вставить из буфера», чтобы возобновить.');
   }
   pasteText.addEventListener('paste',event=>{const raw=event.clipboardData?.getData('text/plain');if(raw){event.preventDefault();tryPasted(raw);}});
   pasteText.addEventListener('input',()=>{if(pasteText.value.trim())tryPasted(pasteText.value);});
   manual.addEventListener('toggle',()=>{
-    if(manual.open){manualMode=true;watcher.stop();if(!hasOrder())report('manual');}
+    if(manual.open){manualReadGeneration++;retry.disabled=false;manualMode=true;watcher.stop();if(!hasOrder())report('manual');}
     paint();
   });
   root.addEventListener('input',event=>{

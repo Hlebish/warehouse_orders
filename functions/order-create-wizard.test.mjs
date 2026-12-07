@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseTrustedOrderClipboard,createOrderClipboardWatcher} from '../order-create-wizard.mjs';
+import {parseTrustedOrderClipboard,createOrderClipboardWatcher,readOrderClipboardWithTimeout} from '../order-create-wizard.mjs';
 
 const invoice = (rows='| APBM2802 | Крыло переднее | 1,000 |\n| APBM2802A | Крыло заднее | 2 шт. |') => `**Замовлення покупця № АМП-3285 від 05.12.2026**
 | Покупець: | Андрій Петренко |
@@ -95,4 +95,33 @@ test('desktop persistent clipboard failures stop after the bounded retries',asyn
   accept:()=>assert.fail('must not accept'),report:(...args)=>reports.push(args),retryReadErrors:3,...c});
  watcher.start();await c.advance(0);for(let i=0;i<3;i++)await c.advance(5000);assert.equal(reads,4);
  assert.deepEqual(reports.at(-1),['unavailable',0]);
+});
+
+test('browser receives clipboard timeout rather than waiting forever and ignores a late response',async()=>{
+ const c=clock();let done,reads=0;
+ const promise=readOrderClipboardWithTimeout(()=>{reads++;return new Promise(r=>done=r);},{timeoutMs:1000,...c});
+ assert.equal(reads,1,'read starts synchronously during user activation');
+ const rejected=assert.rejects(promise,/clipboard read timeout/);
+ await c.advance(1000);await rejected;done(invoice());await c.advance(0);
+ const result=await readOrderClipboardWithTimeout(()=>Promise.resolve(invoice()),c);
+ assert.equal(result,invoice());
+});
+test('clipboard parser reads real spaced part codes and tab-separated totals',()=>{
+ const raw='Замовлення покупця № АМП-3285\nПокупець:\tАндрій Петренко\nАртикул\tНоменклатура\tКіл-ть\nKH8118 900\tБампер передній\t1\nРазом\t\t1';
+ assert.deepEqual(parseTrustedOrderClipboard(raw),{number:'АМП-3285',client:'Андрій Петренко',articles:[{article:'KH8118 900 Бампер передній',quantity:1}]});
+ assert.equal(parseTrustedOrderClipboard(raw.replace('KH8118 900','not a code 900')),null);
+});
+test('polling distinguishes unrecognized clipboard from an empty one and resumes on replacement',async()=>{
+ const c=clock();let raw='';const reports=[],accepted=[];
+ const watcher=createOrderClipboardWatcher({read:async()=>raw,active:()=>true,focused:()=>true,accept:x=>accepted.push(x),report:(...a)=>reports.push(a),...c});
+ watcher.start();await c.advance(0);assert.deepEqual(reports.at(-1),['waiting',5000,'empty']);
+ raw='not an invoice';await c.advance(5000);assert.deepEqual(reports.at(-1),['waiting',5000,'unrecognized']);
+ raw=invoice();await c.advance(5000);assert.deepEqual(accepted,[expected]);
+});
+test('manual import is always visible and takes clipboard permission directly in its click handler',()=>{
+ const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ assert.match(source,/<button[^>]*id="wizardRetryClipboard"[^>]*>Вставить из буфера<\/button>/);
+ assert.match(source,/<div id="wizardPasteFallback">/);
+ assert.doesNotMatch(source,/fallback\.hidden=(?:true|mode)/);
+ assert.match(source,/retry\.addEventListener\('click',async\(\)=>\{[\s\S]*?await readOrderClipboardWithTimeout\(readNewOrderClipboard\)/);
 });

@@ -27,7 +27,7 @@ ${historyImport.replace("'./order-history", "'/order-history").replace('"./order
 import {mapArticleQuery} from '/warehouse-map-panel.mjs';
 import {orderDeliveryLabels,orderPaymentLabel,orderPaymentLabels,isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails} from '/order-delivery.mjs';
 import {eventSearchText,matchesSearch,normalizeSearch} from '/order-search.mjs';
-import {parseTrustedOrderClipboard,createOrderClipboardWatcher,ORDER_CLIPBOARD_INTERVAL} from '/order-create-wizard.mjs';
+import {parseTrustedOrderClipboard,createOrderClipboardWatcher,readOrderClipboardWithTimeout,ORDER_CLIPBOARD_INTERVAL} from '/order-create-wizard.mjs';
 const historySearchIndex=new Map(), searchDate=value=>fmtDateTime(value);
 import {decorateDefectPhotoActions} from '/photo-sharing.mjs';
 const $=id=>document.getElementById(id),modal=$('modalBackdrop');

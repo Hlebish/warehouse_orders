@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 import {parseTrustedOrderClipboard,createOrderClipboardWatcher,readOrderClipboardWithTimeout} from '../order-create-wizard.mjs';
 
 const invoice = (rows='| APBM2802 | Крыло переднее | 1,000 |\n| APBM2802A | Крыло заднее | 2 шт. |') => `**Замовлення покупця № АМП-3285 від 05.12.2026**
@@ -252,4 +253,20 @@ test('clipboard watcher reports diagnostic code and clears it on valid input',as
  const watcher=createOrderClipboardWatcher({read:async()=>raw,active:()=>true,focused:()=>true,accept:()=>true,report:()=>{},onImportIssue:code=>issues.push(code),...c});
  watcher.start();await c.advance(0);assert.deepEqual(issues,['heading']);
  raw=invoice();await c.advance(5000);assert.deepEqual(issues,['heading','']);
+});
+
+
+test('only meaningful new order data should be retained as a local draft',()=>{
+ const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ const context=vm.createContext({});
+ vm.runInContext(source.slice(source.indexOf('function hasNewOrderDraftData('),source.indexOf('function persistOrderFormDraft(')),context);
+ const hasData=context.hasNewOrderDraftData;
+ const empty={fields:{orderNumber:{value:' '},clientName:{value:''},startStatus:{value:'Создан'}},articles:[{article:'',quantity:'1'},{article:' ',quantity:'1'}],baseline:'old order'};
+ assert.equal(hasData(empty),false);
+ assert.equal(hasData({...empty,articles:[]}),false);
+ for(const [id,value] of [['orderNumber','123'],['clientName','Клиент'],['deliveryType','city'],['orderPaymentType','unknown'],['orderDeliveryAddress','Адрес'],['orderMainComment','Комментарий'],['startStatus','Собран']]){
+  assert.equal(hasData({...empty,fields:{...empty.fields,[id]:{value}}}),true,id);
+ }
+ assert.equal(hasData({...empty,articles:[{article:'APBM2802',quantity:'1'}]}),true);
+ assert.equal(hasData({...empty,articles:[{article:'',quantity:'2'}]}),true);
 });

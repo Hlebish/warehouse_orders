@@ -9422,3 +9422,5 @@ body.dark-theme #newOrderForm #wizardIssue[data-kind="info"]:not([hidden]){
 .order-create-access-error{padding:18px;border:2px solid #dc2626;border-radius:12px;background:#fef2f2;color:#991b1b;font-size:16px}
 .order-create-access-error strong{font-size:20px}
 body.dark-theme .order-create-access-error{background:#35191e;color:#fecaca;border-color:#f87171}
+
+#newOrderForm #wizardRestartImport:not([hidden]){width:100%;min-height:44px;font-size:14px;font-weight:700;margin:0 0 8px;white-space:normal}

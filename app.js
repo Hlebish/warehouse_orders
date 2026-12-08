@@ -1805,12 +1805,20 @@ function readOrderFormDraft(session){
  const articles=rows?[...rows.querySelectorAll('.order-article-row')].map(row=>({article:row.querySelector('.order-article-input').value,quantity:row.querySelector('.order-article-qty').value,sourceIndex:Number(row.dataset.sourceIndex??-1)})):null;
  return {fields,articles,baseline:modal.dataset.orderBaseline||'',...(session.sourceConflict?{sourceConflict:true}:{})};
 }
+// The default empty article row and modal baseline do not constitute a new order.
+function hasNewOrderDraftData(value){
+ const fields=value?.fields||{};
+ const field=id=>String(fields[id]?.value??'').trim();
+ return ['orderNumber','clientName','deliveryType','orderPaymentType','orderDeliveryAddress','orderMainComment'].some(id=>field(id))||
+  Boolean(field('startStatus')&&field('startStatus')!=='Создан')||
+  Boolean(value?.articles?.some(item=>String(item.article??'').trim()||Number(item.quantity)>1));
+}
 function persistOrderFormDraft(){
  const session=activeOrderFormDraft;
  if(!session||session.uid!==signedInUser?.uid||!session.root.isConnected)return;
  const value=readOrderFormDraft(session);
  try{
-  if(JSON.stringify(value)===session.initial){orderFormStore.remove(session.uid,session.orderId,session.kind);session.note.textContent='Черновик пуст или не изменён.';if(session.kind==='new')session.wrap.hidden=true;}
+  if((session.kind==='new'&&!hasNewOrderDraftData(value))||JSON.stringify(value)===session.initial){orderFormStore.remove(session.uid,session.orderId,session.kind);session.note.textContent='Черновик пуст или не изменён.';if(session.kind==='new')session.wrap.hidden=true;}
   else{orderFormStore.save(session.uid,session.orderId,session.kind,value);if(session.kind==='new')session.wrap.hidden=false;if(!session.conflict)session.note.textContent='Черновик сохранён на этом устройстве.';}
  }catch{if(session.kind==='new')session.wrap.hidden=false;session.note.textContent='Не удалось сохранить черновик. Не закрывайте форму.';}
 }
@@ -1834,10 +1842,12 @@ function activateOrderFormDraft(){
  discard.addEventListener('click',()=>{
   if(activeOrderFormDraft!==session||!confirm('Удалить несохранённые изменения этой формы?'))return;
   clearOrderFormDraft(session);
-  if(kind==='new')openNewOrder({autoImport:false});else if(kind==='info')editOrderInfo();else editArticles();
+  if(kind==='new')openNewOrder();else if(kind==='info')editOrderInfo();else editArticles();
  });
  try{
-  const saved=orderFormStore.load(session.uid,session.orderId,kind);if(!saved)return;wrap.hidden=false;
+  const saved=orderFormStore.load(session.uid,session.orderId,kind);if(!saved)return;
+  if(kind==='new'&&!hasNewOrderDraftData(saved)){orderFormStore.remove(session.uid,session.orderId,kind);return;}
+  wrap.hidden=false;
   for(const id of ids){const el=$(id),field=saved.fields?.[id];if(!el||!field)continue;
    if(el.tagName==='SELECT'&&![...el.options].some(option=>option.value===field.value))continue;
    el.value=String(field.value??'');if(field.clientId)el.dataset.clientId=String(field.clientId);else delete el.dataset.clientId;
@@ -2186,6 +2196,7 @@ function openNewOrder({autoImport=true}={}){
         </div>
       </div>
       <div class="order-wizard-summary" id="wizardOrderPreview" hidden></div>
+      <button type="button" id="wizardRestartImport" class="small-button primary-soft" hidden>↻ Начать новый заказ из 1С</button>
       <details id="wizardManual" class="order-wizard-manual">
         <summary><span aria-hidden="true">✎</span><b id="wizardManualLabel">Ручное заполнение</b></summary>
         <div class="order-wizard-manual-fields">
@@ -2246,7 +2257,7 @@ function wireNewOrderWizard({autoImport=true}={}){
   const root=$('newOrderForm'),owner=signedInUser?.uid,manual=$('wizardManual');
   const number=$('orderNumber'),client=$('clientName'),preview=$('wizardOrderPreview'),importBox=$('wizardImportBox');
   const next=$('wizardNext'),back=$('wizardBack'),submit=modal.querySelector('[data-action="create-order"]');
-  const retry=$('wizardRetryClipboard'),fallback=$('wizardPasteFallback'),pasteText=$('wizardPasteText');
+  const restart=$('wizardRestartImport'),retry=$('wizardRetryClipboard'),fallback=$('wizardPasteFallback'),pasteText=$('wizardPasteText');
   const importTitle=$('wizardImportTitle'),status=$('wizardImportStatus'),countdown=$('wizardCountdown'),timerText=$('wizardImportTimerText'),timerValue=$('wizardCountdownValue');
   let step=1,accepted=false,manualMode=false,manualReadGeneration=0,pasteEditing=false,duplicateClipboardNumber='',importIssue='';
   const desktopRuntime=window.warehouseDesktop?.isDesktopApp===true||/Electron\//i.test(navigator.userAgent);
@@ -2254,7 +2265,9 @@ function wireNewOrderWizard({autoImport=true}={}){
   const live=()=>root.isConnected&&!modal.hidden&&signedInUser?.uid===owner;
   const hasOrder=()=>!!(number.value.trim()||client.value.trim()||readArticles().length);
   const complete=()=>!!(number.value.trim()&&client.value.trim());
-  const active=()=>live()&&step===1&&!manualMode&&!manual.open&&!hasOrder()&&!accepted&&!pasteEditing;
+  const hasOtherData=()=>!!($('deliveryType').value||$('orderPaymentType').value||$('orderDeliveryAddress').value.trim()||$('orderMainComment').value.trim()||$('startStatus').value!=='Создан'||[...root.querySelectorAll('.order-article-qty')].some(input=>Number(input.value)>1));
+  const hasDraftData=()=>hasOrder()||hasOtherData();
+  const active=()=>live()&&step===1&&!manualMode&&!manual.open&&!hasDraftData()&&!accepted&&!pasteEditing;
   // The native main process enforces the real foreground window; Electron's
   // renderer can briefly report hasFocus=false when switching from 1C.
   const focused=()=>document.visibilityState==='visible'&&(desktopClipboard||document.hasFocus());
@@ -2302,10 +2315,10 @@ function wireNewOrderWizard({autoImport=true}={}){
     const hasData=hasOrder(),duplicate=existingOrderNumber(number.value);
     showNewOrderDuplicate(duplicate?.number||(!hasData&&!manualMode?duplicateClipboardNumber:''));
     number.setAttribute('aria-invalid',String(!!duplicate));
-    importBox.hidden=hasData;preview.hidden=!hasData||manual.open;
+    importBox.hidden=hasDraftData();restart.hidden=!hasDraftData();preview.hidden=!hasData||manual.open;
     if(!preview.hidden)preview.innerHTML=orderSummary();
     text($('wizardManualLabel'),hasData?'Редактировать вручную':'Ручное заполнение');
-    if(hasData)watcher.stop();
+    if(hasDraftData())watcher.stop();
     for(const group of root.querySelectorAll('[data-wizard-select]')){
       const value=$(group.dataset.wizardSelect).value;
       for(const choice of group.querySelectorAll('[data-wizard-choice]'))choice.setAttribute('aria-pressed',String(choice.dataset.wizardChoice===value));
@@ -2314,7 +2327,7 @@ function wireNewOrderWizard({autoImport=true}={}){
     if(duplicate){showNewOrderIssue();}
     else if(step===1&&(hasData||manualMode||manual.open)){
       const missing=[!number.value.trim()?'номер заказа':'',!client.value.trim()?'имя клиента':''].filter(Boolean);
-      if(missing.length)showNewOrderIssue('Не заполнены обязательные данные','Укажите '+missing.join(' и ')+'.'+(hasData?' Автоматическая вставка приостановлена, чтобы не потерять введённые данные. Для нового заказа можно сбросить черновик.':''),'info');
+      if(missing.length)showNewOrderIssue('Не заполнены обязательные данные','Укажите '+missing.join(' и ')+'.'+(hasData?' Автоматическая вставка приостановлена, чтобы не потерять введённые данные. Для импорта другой накладной нажмите «Начать новый заказ из 1С».':''),'info');
       else showNewOrderIssue();
     }else if(step===2){
       if(next.disabled)showNewOrderIssue('Не выбран способ доставки','Выберите, как клиент получит заказ.','info');
@@ -2330,7 +2343,7 @@ function wireNewOrderWizard({autoImport=true}={}){
     }
   }
   function accept(parsed){
-    if(!live()||step!==1||hasOrder())return false;
+    if(!live()||step!==1||hasDraftData())return false;
     const duplicate=existingOrderNumber(parsed.number);
     if(duplicate){duplicateClipboardNumber=duplicate.number;showNewOrderDuplicate(duplicateClipboardNumber);return false;}
     duplicateClipboardNumber='';showNewOrderDuplicate('');showNewOrderIssue();
@@ -2353,28 +2366,35 @@ function wireNewOrderWizard({autoImport=true}={}){
     next.textContent=['','Далее · Доставка →','Далее · Оплата →','Проверить заказ →'][step]||'';
     $('modalBody').scrollTop=0;paint();
   }
+  restart.addEventListener('click',()=>{
+    if(!live()||step!==1)return;
+    if(hasDraftData()&&!confirm('Начать новый заказ из 1С? Несохранённые данные текущего заказа будут удалены.'))return;
+    watcher.stop();manualReadGeneration++;
+    clearOrderFormDraft();
+    openNewOrder();
+  });
   retry.addEventListener('click',async()=>{
-    if(!live()||hasOrder()||step!==1)return;
+    if(!live()||hasDraftData()||step!==1)return;
     watcher.stop();manualMode=false;manual.open=false;pasteEditing=false;
     const attempt=++manualReadGeneration;
     retry.disabled=true;report('reading');
     try{
       // Read directly within the button click, not on a delayed timer.
       const raw=await readOrderClipboardWithTimeout(readNewOrderClipboard);
-      if(attempt!==manualReadGeneration||!live()||step!==1||hasOrder()||manual.open)return;
+      if(attempt!==manualReadGeneration||!live()||step!==1||hasDraftData()||manual.open)return;
       importIssue='';
       const parsed=parseOrderClipboardText(raw,code=>{importIssue=code;});
       if(parsed&&accept(parsed))return;
       watcher.start({delay:ORDER_CLIPBOARD_INTERVAL,reason:parsed?'duplicate':raw?.trim()?'unrecognized':'empty'});
     }catch{
-      if(attempt===manualReadGeneration&&live()&&step===1&&!hasOrder()&&!manual.open){
+      if(attempt===manualReadGeneration&&live()&&step===1&&!hasDraftData()&&!manual.open){
         if(desktopClipboard)watcher.start({delay:ORDER_CLIPBOARD_INTERVAL,reason:'read-error'});
         else report('unavailable');
       }
     }finally{if(attempt===manualReadGeneration&&live())retry.disabled=false;}
   });
   function tryPasted(raw){
-    if(!live()||hasOrder()||step!==1)return;
+    if(!live()||hasDraftData()||step!==1)return;
     manualReadGeneration++;retry.disabled=false;watcher.stop();
     pasteEditing=true;
     importIssue='';
@@ -2390,6 +2410,9 @@ function wireNewOrderWizard({autoImport=true}={}){
   pasteText.addEventListener('input',()=>{if(pasteText.value.trim())tryPasted(pasteText.value);});
   manual.addEventListener('toggle',()=>{
     if(manual.open){manualReadGeneration++;retry.disabled=false;manualMode=true;duplicateClipboardNumber='';watcher.stop();if(!hasOrder())report('manual');}
+    else if(manualMode&&!hasDraftData()&&!pasteEditing&&autoImport){
+      manualMode=false;accepted=false;showNewOrderIssue();watcher.start();
+    }
     paint();
   });
   root.addEventListener('input',event=>{
@@ -2412,13 +2435,13 @@ function wireNewOrderWizard({autoImport=true}={}){
   next.addEventListener('click',()=>{paint();if(!next.disabled&&step<4)showStep(step+1);});
   back.addEventListener('click',()=>{if(!submit.disabled&&step>1)showStep(step-1);});
   // A restored draft is never overwritten by clipboard contents.
-  if(hasOrder()&&!complete())manual.open=true;
+  if(hasDraftData()&&!complete())manual.open=true;
   showStep(1);
   if(hasOrder()&&complete()&&!existingOrderNumber(number.value)){
-    showNewOrderIssue('Восстановлен незавершённый заказ № '+number.value.trim(),'Автоматическая вставка приостановлена, чтобы не потерять черновик. Продолжите этот заказ или нажмите «Сбросить черновик», чтобы начать новый.','info');
+    showNewOrderIssue('Восстановлен незавершённый заказ № '+number.value.trim(),'Автоматическая вставка приостановлена, чтобы не потерять черновик. Продолжите этот заказ или нажмите «Начать новый заказ из 1С».','info');
   }
-  if(!hasOrder()){
-    if(autoImport&&!$('deliveryType').value&&!$('orderPaymentType').value&&!$('orderDeliveryAddress').value&&!$('orderMainComment').value&&$('startStatus').value==='Создан')watcher.start();
+  if(!hasDraftData()){
+    if(autoImport)watcher.start();
     else{manualMode=true;report('manual');}
   }
   // Stop immediately when the modal closes or is replaced; never read in another screen.

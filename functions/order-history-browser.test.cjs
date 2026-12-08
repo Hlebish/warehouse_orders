@@ -13,6 +13,7 @@ function between(start,end){const a=source.indexOf(start),b=source.indexOf(end,a
 const historyImport=source.split('\n').find(line=>/^import .*from ['"]\.\/order-history\.mjs/.test(line));
 assert.ok(historyImport,'the order card imports the real history model');
 const application=[
+ between('let activeOrderFormDraft=null;', 'let activeEntryDraft=null;'),
  between('function showModal(', 'function closeModal('),
  between('function button(', 'function normalizeArticles('),
  between('function parseOrderClipboardText(', 'function orderDeliveryFields('),
@@ -25,6 +26,7 @@ const application=[
 const photo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK9sAAAAASUVORK5CYII=';
 const fixture=`
 ${historyImport.replace("'./order-history", "'/order-history").replace('"./order-history', '"/order-history')}
+import {createFormDraftStore} from '/client-reliability.mjs';
 import {mapArticleQuery} from '/warehouse-map-panel.mjs';
 import {canTransitionOrderStatus} from '/order-workflow.mjs';
 import {orderDeliveryLabels,orderPaymentLabel,orderPaymentLabels,isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails} from '/order-delivery.mjs';
@@ -41,7 +43,7 @@ let orderReturnModalSnapshot=null,directChatTarget=null,directChatActiveThreadId
 let directChatUnsubscribe=null,activeEntryDraft=null,modalHistoryEntry=false;
 const photoSharing={isOpen:()=>false,close(){}},persistOpenEntryDraft=()=>{},decoratePhotoSharing=()=>{};
 const openStaffPanel=()=>{},isAndroidWarehouse=()=>false,orderEditSnapshot=x=>x;
-const generatorScreen={close(){}},persistOrderFormDraft=()=>{},activateOrderFormDraft=()=>{};let activeOrderFormDraft=null;
+const generatorScreen={close(){}};
 const loadProductsCatalog=()=>{},canEditOrder=o=>!isShipmentLocked(o);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const renderChatText=esc;
@@ -70,7 +72,8 @@ window.qa={toasts:[]};
 ${application}
 Object.assign(window.qa,{
  ready:true,
- createOrder:(autoImport=false)=>openNewOrder({autoImport}),
+ createOrder:(autoImport=false)=>{clearOrderFormDraft();orderFormStore.remove(signedInUser.uid,'','new');openNewOrder({autoImport});},
+ restoreDraft:(value)=>{clearOrderFormDraft();orderFormStore.save(signedInUser.uid,'','new',value);openNewOrder();},
  readDelivery:readOrderDeliveryFields,
  editDelivery:()=>{Object.assign(state.orders[0],{status:'Создан',paymentType:'deferred',deliveryAddress:'Улица 12',mainComment:'Вход со двора'});selectedId=seed.id;editOrderInfo();},
  open:(role='warehouse')=>{state.role=role;openOrder(seed.id);},
@@ -127,6 +130,31 @@ async function run(){
   assert.equal(await page.locator('#wizardNext').isEnabled(),true);
   await page.locator('#wizardNext').click();
   assert.equal(await page.locator('[data-wizard-step="2"]').isVisible(),true);
+  // Empty/stale local drafts must not disable automatic import; real partial
+  // drafts are protected, but resetting/restarting re-enables the watcher.
+  await page.evaluate(raw=>{
+   window.warehouseDesktop.readOrderClipboard=async()=>raw;
+   window.qa.restoreDraft({fields:{orderNumber:{value:' '},clientName:{value:''},startStatus:{value:'Создан'}},articles:[{article:'',quantity:'1'},{article:'',quantity:'1'}],baseline:'old-order'});
+  },printedInvoice);
+  await page.locator('#wizardOrderPreview').waitFor({state:'visible'});
+  assert.equal(await page.locator('#orderNumber').inputValue(),'3286');
+  await page.evaluate(()=>window.qa.restoreDraft({fields:{orderNumber:{value:'UNFINISHED-123'}}}));
+  assert.equal(await page.locator('#orderNumber').inputValue(),'UNFINISHED-123');
+  assert.equal(await page.locator('#wizardRestartImport').isVisible(),true);
+  assert.equal(await page.locator('#wizardImportBox').isVisible(),false);
+  assert.equal(await page.locator('#wizardNext').isDisabled(),true);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.locator('#wizardRestartImport').click();
+  assert.equal(await page.locator('#orderNumber').inputValue(),'UNFINISHED-123');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#wizardRestartImport').click();
+  await page.locator('#wizardOrderPreview').waitFor({state:'visible'});
+  assert.equal(await page.locator('#orderNumber').inputValue(),'3286');
+  await page.evaluate(()=>window.qa.restoreDraft({fields:{orderNumber:{value:'UNFINISHED-321'}}}));
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Сбросить черновик'}).click();
+  await page.locator('#wizardOrderPreview').waitFor({state:'visible'});
+  assert.equal(await page.locator('#orderNumber').inputValue(),'3286');
   await page.evaluate(()=>{delete window.warehouseDesktop;window.qa.createOrder();});
   await page.locator('#wizardPasteText').evaluate((node,raw)=>{
    const clipboardData=new DataTransfer();clipboardData.setData('text/plain',raw);

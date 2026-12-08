@@ -26,6 +26,7 @@ const photo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
 const fixture=`
 ${historyImport.replace("'./order-history", "'/order-history").replace('"./order-history', '"/order-history')}
 import {mapArticleQuery} from '/warehouse-map-panel.mjs';
+import {canTransitionOrderStatus} from '/order-workflow.mjs';
 import {orderDeliveryLabels,orderPaymentLabel,orderPaymentLabels,isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails} from '/order-delivery.mjs';
 import {eventSearchText,matchesSearch,normalizeSearch} from '/order-search.mjs';
 import {parseTrustedOrderClipboard,createOrderClipboardWatcher,readOrderClipboardWithTimeout,ORDER_CLIPBOARD_INTERVAL} from '/order-create-wizard.mjs';
@@ -114,7 +115,12 @@ async function run(){
    '1\t58118AG-050\tПоршень\t\t1\tкомпл\t\t11 000,00\t11 000,00',
    '\t\t\tРазом:\t\t\t\t11 000,00'
   ].join('\n');
-  await page.evaluate(raw=>{window.warehouseDesktop={readOrderClipboard:async()=>raw};window.qa.createOrder(true);},printedInvoice);
+  await page.evaluate(raw=>{window.warehouseDesktop={readOrderClipboard:async()=>raw.replace('3286','QA-17')};window.qa.createOrder(true);},printedInvoice);
+  await page.locator('#wizardDuplicateWarning').waitFor({state:'visible'});
+  assert.match(await page.locator('#wizardDuplicateTitle').textContent(),/QA-17 уже существует/);
+  assert.equal(await page.locator('#wizardNext').isDisabled(),true);
+  assert.ok(await page.locator('#wizardDuplicateTitle').evaluate(node=>parseFloat(getComputedStyle(node).fontSize)>=18));
+  await page.evaluate(raw=>{window.warehouseDesktop.readOrderClipboard=async()=>raw;window.dispatchEvent(new Event('focus'));},printedInvoice);
   await page.locator('#wizardOrderPreview').waitFor({state:'visible'});
   assert.equal(await page.locator('#orderNumber').inputValue(),'3286');
   assert.equal(await page.locator('.order-article-qty').inputValue(),'1');
@@ -136,9 +142,15 @@ async function run(){
   assert.equal(await page.locator('#orderPaymentType').inputValue(),'');
   assert.equal(await page.locator('#wizardManual').evaluate(node=>node.open),false);
   assert.equal(await page.locator('#wizardNext').isDisabled(),true);
+  // A known number is blocked and visible for manual and automatic import.
   await page.locator('#wizardManual summary').click();
-  await page.locator('#orderNumber').fill('QA-18');
+  await page.locator('#orderNumber').fill('QA-17');
   await page.locator('#clientName').fill('Клиент');
+  assert.equal(await page.locator('#wizardDuplicateWarning').isVisible(),true);
+  assert.match(await page.locator('#wizardDuplicateTitle').textContent(),/QA-17 уже существует/);
+  assert.equal(await page.locator('#wizardNext').isDisabled(),true);
+  await page.locator('#orderNumber').fill('QA-18');
+  assert.equal(await page.locator('#wizardDuplicateWarning').isVisible(),false);
   await page.locator('#wizardNext').click();
   const address=page.locator('#orderDeliveryAddress');
   for(const type of ['city','kamyanske','post','pickup']){
@@ -163,6 +175,14 @@ async function run(){
   assert.equal(await page.locator('#orderMainComment').inputValue(),'Вход со двора');
   await page.evaluate(()=>window.qa.reset());
   await page.evaluate(()=>window.qa.open());
+  assert.equal(await page.locator('#modalFoot [data-action="set-shipped"]').count(),0);
+  await page.evaluate(()=>window.qa.assembled());
+  assert.equal(await page.locator('#modalFoot [data-action="set-shipped"]').isVisible(),true);
+  await page.evaluate(()=>window.qa.open('manager'));
+  assert.equal(await page.locator('#modalFoot [data-action="set-shipped"]').count(),0);
+  await page.evaluate(()=>{window.qa.open('warehouse');window.qa.pendingDefect();});
+  assert.equal(await page.locator('#modalFoot [data-action="set-shipped"]').count(),0);
+  await page.evaluate(()=>{window.qa.reset();window.qa.open();});
   assert.equal(await page.locator('#orderCardJump button').count(),2);
   await page.locator('[data-order-jump=orderCardActions]').click();
   assert.equal(await page.locator('#orderCardActions').isVisible(),true);

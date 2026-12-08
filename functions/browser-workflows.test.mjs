@@ -36,6 +36,7 @@ function harness(order,overrides={}){
  if(overrides.runTransaction)context.runTransaction=overrides.runTransaction;
  vm.createContext(context);
  vm.runInContext(between('function normalizeArticles(', 'function parseOrderClipboardText('),context);
+ vm.runInContext(between('function existingOrderNumber(', 'function orderDeliveryFields('),context);
  vm.runInContext(between('function isArticleRemovedByDefect(', 'async function toggleAssemblyProgress('),context);
  return {context,data,events};
 }
@@ -213,4 +214,63 @@ test('a transaction retry cannot overwrite a status changed by another employee'
  context.retryWith={status:'Отгружен кладовщиком'};
  await assert.rejects(context.commitOrderEdit(order,orderEditSnapshot(order),{status:'Собран'},null));
  assert.equal(data.status,'Отгружен кладовщиком');
+});
+
+test('duplicate number alert includes the number, is persistent and case-insensitive',()=>{
+ const fields={wizardDuplicateWarning:{hidden:true},wizardDuplicateTitle:{textContent:''}};
+ const {context}=harness({...base(),number:'АМП-3289'},{$:id=>fields[id]});
+ assert.equal(context.existingOrderNumber(' амп-3289 ').number,'АМП-3289');
+ assert.equal(context.existingOrderNumber('3289'),undefined);
+ context.showNewOrderDuplicate('АМП-3289');
+ assert.equal(fields.wizardDuplicateWarning.hidden,false);
+ assert.equal(fields.wizardDuplicateTitle.textContent,'Заказ № АМП-3289 уже существует');
+ context.showNewOrderDuplicate('');
+ assert.equal(fields.wizardDuplicateWarning.hidden,true);
+ const wizard=between('function openNewOrder(', 'function wireNewOrderWizard(');
+ assert.match(wizard,/id="wizardDuplicateWarning"[^>]*role="alert" hidden/);
+ const wire=between('function wireNewOrderWizard(', '/* ===== Справочники клиентов');
+ assert.match(wire,/if\(duplicate\)\{duplicateClipboardNumber=duplicate.number;showNewOrderDuplicate\(duplicateClipboardNumber\);return false;/);
+ assert.match(wire,/next.disabled=step===1\?\(!complete\(\)\|\|!!duplicate\)/);
+});
+test('quick shipment action is shown for permitted active orders but not managers, completed shipments or unresolved defects',()=>{
+ const {context}=harness({...base(),status:'Собран'});
+ const order=context.state.orders[0];
+ assert.equal(context.canQuickShipOrder(order),true);
+ for(const role of ['manager','chief_accountant','accountant','director']){
+  context.state.role=role;assert.equal(context.canQuickShipOrder(order),false);
+ }
+ context.canManageUsers=true;assert.equal(context.canQuickShipOrder(order),true);
+ for(const status of ['Отгружен кладовщиком','Клиент забрал самовывозом','Отменён','Возврат']){
+  order.status=status;assert.equal(context.canQuickShipOrder(order),false);
+ }
+ order.status='Собран';order.entries=[{kind:'defect'}];assert.equal(context.canQuickShipOrder(order),false);
+ order.entries[0].decision='Подтверждён';assert.equal(context.canQuickShipOrder(order),true);
+ const card=between('function openOrder(id,','function openOrderActionCategory(');
+ assert.match(card,/quickShip\?\[button\(orderCardIcon\('truck'\)\+' Отгрузить','set-shipped','primary-button order-card-ship-button'\)\]/);
+ assert.match(source,/act==='set-shipped'\)\{setStatus\('Отгружен кладовщиком'/);
+});
+test('the existing direct shipment action commits status and shipment date through the protected transaction',async()=>{
+ const order={...base(),status:'Собран',articles:[{article:'A',quantity:1,collected:true}]};
+ const {context,data,events}=harness(order);
+ vm.runInContext(between('function applyCommittedOrder(', 'let modalHistoryEntry='),context);
+ vm.runInContext(between('const orderEditsInFlight=', 'function editArticles('),context);
+ vm.runInContext(between('async function setStatus(', 'function cancelOrder('),context);
+ await context.setStatus('Отгружен кладовщиком','Кладовщик отметил заказ как отгруженный.');
+ assert.equal(data.status,'Отгружен кладовщиком');
+ assert.equal(data.shippedAt,'2026-11-12T12:00:00Z');
+ assert.equal(data.assemblyInProgress,false);
+ assert.ok(events.some(event=>event[0]==='audit'));
+});
+
+test('duplicate discovered during final save blocks the write and scrolls to the large alert',async()=>{
+ const fields={orderNumber:{value:'1'},clientName:{value:'Клиент',dataset:{}},deliveryType:{value:'city'},
+  wizardDuplicateWarning:{hidden:true},wizardDuplicateTitle:{textContent:''},modalBody:{scrollTop:500}};
+ let writes=0;
+ const {context}=harness(base(),{$:id=>fields[id],modal:{querySelector:()=>null},writeBatch:()=>{writes++;throw Error('unexpected write');}});
+ vm.runInContext(between('async function saveOrder(){', 'function appendClipboardImages('),context);
+ await context.saveOrder();
+ assert.equal(writes,0);
+ assert.equal(fields.wizardDuplicateWarning.hidden,false);
+ assert.equal(fields.wizardDuplicateTitle.textContent,'Заказ № 1 уже существует');
+ assert.equal(fields.modalBody.scrollTop,0);
 });

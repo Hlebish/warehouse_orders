@@ -2075,6 +2075,25 @@ const hasPendingDefect=o=>Array.isArray(o?.entries)&&o.entries.some(e=>e.kind===
 function articlesEqual(a=[],b=[]){return JSON.stringify(normalizeArticles(a).map(x=>({article:x.article,quantity:x.quantity})))===JSON.stringify(normalizeArticles(b).map(x=>({article:x.article,quantity:x.quantity})))}
 function articlesContentEqual(a=[],b=[]){return JSON.stringify((a||[]).map(x=>({article:String(x.article||'').trim(),quantity:Math.max(1,Number(x.quantity)||1)})).filter(x=>x.article))===JSON.stringify((b||[]).map(x=>({article:String(x.article||'').trim(),quantity:Math.max(1,Number(x.quantity)||1)})).filter(x=>x.article))}
 function parseOrderClipboardText(raw){return parseTrustedOrderClipboard(raw);}
+function existingOrderNumber(value){
+ const key=String(value??'').trim().toLocaleLowerCase('ru');
+ return key?state.orders.find(order=>String(order.number??'').trim().toLocaleLowerCase('ru')===key):null;
+}
+function showNewOrderDuplicate(value){
+ const banner=$('wizardDuplicateWarning'),title=$('wizardDuplicateTitle');
+ if(!banner||!title)return;
+ if(value){
+  const message='Заказ № '+String(value).trim()+' уже существует';
+  if(title.textContent!==message)title.textContent=message;
+  banner.hidden=false;
+ }else{banner.hidden=true;}
+}
+
+function canQuickShipOrder(order){
+ return !!order&&(state.role==='warehouse'||canManageUsers)&&!isShipmentLocked(order)&&!hasPendingDefect(order)
+  &&!['Отгружен кладовщиком','Клиент забрал самовывозом','Отменён','Возврат'].includes(order.status)
+  &&canTransitionOrderStatus({role:state.role,isAdmin:canManageUsers,currentStatus:order.status,nextStatus:'Отгружен кладовщиком'});
+}
 function orderDeliveryFields(order){
   const {paymentType,deliveryAddress,mainComment}=storedOrderDeliveryDetails(order);
   const selected=order?(paymentType||'unknown'):'';
@@ -2107,6 +2126,7 @@ function openNewOrder({autoImport=true}={}){
   const paymentChoices=Object.entries(orderPaymentLabels).map(([id,label])=>choice(id,label,({on_delivery:'↔',bank_transfer:'▤',deferred:'◷',cashless:'▣',unknown:'?'})[id])).join('');
   const body=`<form id="newOrderForm" class="order-wizard" novalidate>
     <div class="order-wizard-progress" aria-label="Этапы создания заказа">${['Заказ','Доставка','Оплата','Проверка'].map((title,i)=>`<div data-wizard-progress="${i+1}"><span></span><b>${i+1}. ${title}</b></div>`).join('')}</div>
+    <div id="wizardDuplicateWarning" class="wizard-duplicate-warning" role="alert" hidden><span class="wizard-duplicate-icon" aria-hidden="true">!</span><div><strong id="wizardDuplicateTitle"></strong><p>Создать второй заказ с таким номером нельзя. Скопируйте новую накладную или измените номер.</p></div></div>
     <section data-wizard-step="1" aria-label="Данные заказа">
       <div class="order-wizard-import" id="wizardImportBox">
         <div class="wizard-countdown" id="wizardCountdown" aria-hidden="true"><span id="wizardCountdownValue">5</span></div>
@@ -2182,7 +2202,7 @@ function wireNewOrderWizard({autoImport=true}={}){
   const next=$('wizardNext'),back=$('wizardBack'),submit=modal.querySelector('[data-action="create-order"]');
   const retry=$('wizardRetryClipboard'),fallback=$('wizardPasteFallback'),pasteText=$('wizardPasteText');
   const importTitle=$('wizardImportTitle'),status=$('wizardImportStatus'),countdown=$('wizardCountdown'),timerText=$('wizardImportTimerText'),timerValue=$('wizardCountdownValue');
-  let step=1,accepted=false,manualMode=false,manualReadGeneration=0,pasteEditing=false;
+  let step=1,accepted=false,manualMode=false,manualReadGeneration=0,pasteEditing=false,duplicateClipboardNumber='';
   const desktopRuntime=window.warehouseDesktop?.isDesktopApp===true||/Electron\//i.test(navigator.userAgent);
   const desktopClipboard=typeof window.warehouseDesktop?.readOrderClipboard==='function';
   const live=()=>root.isConnected&&!modal.hidden&&signedInUser?.uid===owner;
@@ -2195,6 +2215,11 @@ function wireNewOrderWizard({autoImport=true}={}){
   const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
   function report(mode,remaining=0,reason=''){
     if(!live()||hasOrder())return;
+    // Keep the duplicate alert visible during subsequent reading/countdown ticks.
+    // Only a different clipboard value or switching to manual entry clears it.
+    if(mode==='waiting'&&['empty','unrecognized'].includes(reason)){
+      duplicateClipboardNumber='';showNewOrderDuplicate('');
+    }
     const waiting=mode==='waiting'||mode==='reading';
     countdown.hidden=!waiting;countdown.classList.toggle('is-reading',mode==='reading');
     countdown.style.setProperty('--clipboard-progress',mode==='reading'?'100%':Math.max(0,Math.min(100,remaining/ORDER_CLIPBOARD_INTERVAL*100))+'%');
@@ -2222,7 +2247,9 @@ function wireNewOrderWizard({autoImport=true}={}){
   }
   function paint(){
     if(!live())return;
-    const hasData=hasOrder();
+    const hasData=hasOrder(),duplicate=existingOrderNumber(number.value);
+    showNewOrderDuplicate(duplicate?.number||(!hasData&&!manualMode?duplicateClipboardNumber:''));
+    number.setAttribute('aria-invalid',String(!!duplicate));
     importBox.hidden=hasData;preview.hidden=!hasData||manual.open;
     if(!preview.hidden)preview.innerHTML=orderSummary();
     text($('wizardManualLabel'),hasData?'Редактировать вручную':'Ручное заполнение');
@@ -2231,14 +2258,16 @@ function wireNewOrderWizard({autoImport=true}={}){
       const value=$(group.dataset.wizardSelect).value;
       for(const choice of group.querySelectorAll('[data-wizard-choice]'))choice.setAttribute('aria-pressed',String(choice.dataset.wizardChoice===value));
     }
-    next.disabled=step===1?!complete():step===2?!$('deliveryType').value:step===3?!isOrderPaymentType($('orderPaymentType').value):false;
+    next.disabled=step===1?(!complete()||!!duplicate):step===2?!$('deliveryType').value:step===3?!isOrderPaymentType($('orderPaymentType').value):false;
     if(step===4){
       $('wizardReview').innerHTML=orderSummary()+`<div class="wizard-review-details"><div><small>Доставка</small><b>${esc(orderDeliveryLabels[$('deliveryType').value]||'—')}</b></div>${$('orderDeliveryAddress').value.trim()?`<div><small>Адрес</small><b>${esc($('orderDeliveryAddress').value.trim())}</b></div>`:''}<div><small>Оплата</small><b>${esc(orderPaymentLabel($('orderPaymentType').value))}</b></div><div><small>Статус</small><b>${esc($('startStatus').value)}</b></div>${$('orderMainComment').value.trim()?`<div><small>Комментарий</small><b>${esc($('orderMainComment').value.trim())}</b></div>`:''}</div>`;
     }
   }
   function accept(parsed){
     if(!live()||step!==1||hasOrder())return false;
-    if(state.orders.some(order=>String(order.number).trim().toLocaleLowerCase('ru')===parsed.number.toLocaleLowerCase('ru')))return false;
+    const duplicate=existingOrderNumber(parsed.number);
+    if(duplicate){duplicateClipboardNumber=duplicate.number;showNewOrderDuplicate(duplicateClipboardNumber);return false;}
+    duplicateClipboardNumber='';showNewOrderDuplicate('');
     accepted=true;manualMode=false;manual.open=false;
     number.value=parsed.number;client.value=parsed.client;delete client.dataset.clientId;
     $('orderArticlesRows').innerHTML=parsed.articles.map(item=>articleRowHtml(item)).join('');
@@ -2284,6 +2313,7 @@ function wireNewOrderWizard({autoImport=true}={}){
     const parsed=parseOrderClipboardText(raw);
     if(parsed&&accept(parsed)){pasteText.value='';return;}
     pasteText.value=raw;
+    if(!parsed){duplicateClipboardNumber='';showNewOrderDuplicate('');}
     countdown.hidden=true;
     text(status,parsed?'Этот заказ уже создан. Скопируйте новую накладную из 1С.':'Текст не похож на полную накладную из 1С. Скопируйте документ целиком или заполните заказ вручную.');
     text(timerText,'Автопроверка приостановлена. Нажмите «Вставить из буфера», чтобы возобновить.');
@@ -2291,7 +2321,7 @@ function wireNewOrderWizard({autoImport=true}={}){
   pasteText.addEventListener('paste',event=>{const raw=event.clipboardData?.getData('text/plain');if(raw){event.preventDefault();tryPasted(raw);}});
   pasteText.addEventListener('input',()=>{if(pasteText.value.trim())tryPasted(pasteText.value);});
   manual.addEventListener('toggle',()=>{
-    if(manual.open){manualReadGeneration++;retry.disabled=false;manualMode=true;watcher.stop();if(!hasOrder())report('manual');}
+    if(manual.open){manualReadGeneration++;retry.disabled=false;manualMode=true;duplicateClipboardNumber='';watcher.stop();if(!hasOrder())report('manual');}
     paint();
   });
   root.addEventListener('input',event=>{
@@ -2311,7 +2341,7 @@ function wireNewOrderWizard({autoImport=true}={}){
   });
   $('deliveryType').addEventListener('change',()=>{$('deliveryTypeField').classList.remove('delivery-type-invalid');$('deliveryTypeError').hidden=true;});
   root.addEventListener('submit',event=>{event.preventDefault();if(!next.hidden&&!next.disabled)next.click();});
-  next.addEventListener('click',()=>{if(!next.disabled&&step<4)showStep(step+1);});
+  next.addEventListener('click',()=>{paint();if(!next.disabled&&step<4)showStep(step+1);});
   back.addEventListener('click',()=>{if(!submit.disabled&&step>1)showStep(step-1);});
   // A restored draft is never overwritten by clipboard contents.
   if(hasOrder()&&!complete())manual.open=true;
@@ -3055,6 +3085,7 @@ if((o.articles||[]).length){
 const oldQuery=$('timelineQuery');
 const priorFilters=sameCard&&oldQuery&&!pendingOrderEntryFocus?{query:oldQuery.value,kind:$('timelineKind').value,focused:initialTab==='orderCardHistory'&&document.activeElement===oldQuery,start:oldQuery.selectionStart,end:oldQuery.selectionEnd}:null;
 const historyLoaded=serverEntriesLoaded.has(id),history=buildOrderHistory(o,{historyLoaded,staffDirectory}),times=orderWorkflowTimes(history),createdEvent=history.find(event=>event.kind==='created');const entries=history.map(event=>renderOrderHistoryItem(event,o,{isDirector,isManager,isWarehouse,shipmentLocked}).replace('<article ',`<article data-event-kind="${esc(event.kind)}" `)).join('');const timingHtml=historyLoaded?`<div class="workflow-times">${[[ 'Сборка (последний этап)',times.assembly],['От создания до сборки',times.toAssembled],['От создания до отгрузки',times.toShipment]].map(([label,time])=>`<div><small>${label}</small><b>${esc(formatWorkflowDuration(time))}</b></div>`).join('')}</div>`:'';const reviewed=(o.entries||[]).some(e=>e.kind==='viewed');let badge=reviewed?'<span class="status-pill status-neutral">Просмотрен менеджером</span>':'';const progressHeader=`<div class="order-card-progress"><div class="order-card-progress-label"><b>${progress.total&&progress.ready===progress.total?orderCardIcon('check')+' Сборка завершена':'Сборка'}</b><strong>${progress.ready}/${progress.total} <span>поз.</span></strong></div><progress max="100" value="${progress.percent}" aria-label="Прогресс сборки"></progress>${progress.readyUnits!==progress.ready||progress.totalUnits!==progress.total||progress.defects||progress.removed?`<div class="order-card-progress-meta">${progress.readyUnits!==progress.ready||progress.totalUnits!==progress.total?`<span>${progress.readyUnits}/${progress.totalUnits} шт.</span>`:''}${progress.defects?`<span class="smart-warning">⚠ Дефекты: ${progress.defects}</span>`:''}${progress.removed?`<span>Исключено: ${progress.removed}</span>`:''}</div>`:''}</div>`;
+ const quickShip=canQuickShipOrder(o);
  const comments=history.filter(event=>event.kind==='comment'&&event.entry).reverse();
  const commentsHtml=`<section class="order-card-comments" aria-labelledby="orderCardCommentsTitle"><div class="order-card-comments-heading"><h3 id="orderCardCommentsTitle">Комментарии</h3><span>${comments.length}</span></div>${!historyLoaded?'<p class="order-history-loading" role="status">Загружаем комментарии…</p>':''}${comments.length?`<div class="order-card-comment-list">${comments.map(event=>renderOrderHistoryItem(event,o,{isDirector,isManager,isWarehouse,shipmentLocked,overview:true})).join('')}</div>`:historyLoaded?'<p class="order-card-comments-empty">Пока нет комментариев</p>':''}</section>`;
  showModal(`Заказ № ${o.number}`,`<div class="order-card-workspace">
@@ -3069,7 +3100,7 @@ const historyLoaded=serverEntriesLoaded.has(id),history=buildOrderHistory(o,{his
     ${commentsHtml}
   </section>
   <section id="orderCardHistory" class="order-history order-card-tab" role="tabpanel" aria-labelledby="tab-orderCardHistory" hidden><div class="order-history-heading"><h3 class="detail-section-title">История заказа</h3><span>${history.length} ${plural(history.length,'событие','события','событий')}</span></div>${!historyLoaded?'<p class="order-history-loading" role="status">Загружаем события и комментарии…</p>':''}${timingHtml}<div class="order-search-fields"><label>Поиск в истории<input type="search" id="timelineQuery" placeholder="Сотрудник, текст, артикул…"></label><label>Тип события<select id="timelineKind"><option value="">Все события</option></select></label><small id="timelineMatches" role="status"></small></div><div class="timeline">${entries}</div></section>
- </div>`,[button('＋ Комментарий','add-comment','primary-button')],'');
+ </div>`,[button('＋ Комментарий','add-comment',quickShip?'secondary-button':'primary-button'),...(quickShip?[button(orderCardIcon('truck')+' Отгрузить','set-shipped','primary-button order-card-ship-button')]:[])],'');
  modal.dataset.orderDetail=id;modal.dataset.orderCardTabOrder=id;
  wireOrderCardNavigation(initialTab);wireHistoryFilters(history,priorFilters);
  if(priorScroll!==null)$('modalBody').scrollTop=priorScroll;else $('modalBody').scrollTop=0;
@@ -3429,7 +3460,7 @@ async function saveOrder(){
  if(!signedInUser){toast('Войдите в систему, чтобы создать заказ.');return}
  if(!n||!client){toast('Укажите номер заказа и имя клиента.');return}
  if(!['city','pickup','post','kamyanske'].includes(deliveryType)){const field=$('deliveryTypeField'),select=$('deliveryType'),error=$('deliveryTypeError');field?.classList.add('delivery-type-invalid');if(select){select.setAttribute('aria-invalid','true');select.focus();}if(error)error.hidden=false;toast('Укажите способ доставки, чтобы создать заказ.');return}
- if(state.orders.some(o=>String(o.number).trim().toLocaleLowerCase('ru')===n.toLocaleLowerCase('ru'))){toast('Карточка с таким номером уже есть.');return}
+ if(existingOrderNumber(n)){showNewOrderDuplicate(n);$('modalBody').scrollTop=0;toast('Карточка с таким номером уже есть.');return}
  const delivery=readOrderDeliveryFields();if(!delivery)return;
  const articles=readArticles(),status=$('startStatus').value,comment=delivery.mainComment;
  const fingerprint=JSON.stringify([n,client,clientId,deliveryType,delivery,status,articles,signedInUser.uid]);

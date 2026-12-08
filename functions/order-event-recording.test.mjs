@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {orderEditSnapshot,assertOrderUnchanged} from '../editing-state.mjs';
-import {areOrderArticlesReady} from '../order-workflow.mjs';
+import {areOrderArticlesReady,canTransitionOrderStatus} from '../order-workflow.mjs';
 
 const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const between=(start,end)=>{
@@ -359,7 +359,7 @@ test('real order-card rendering retains all actions and keeps the active tab acr
   $,modal,state:{orders:[order],role:'warehouse'},selectedId:null,pendingOrderEntryFocus:null,signedInUser:{uid:'worker'},entryUnsubscribes:new Map(),
   orderReturnModalSnapshot:null,canManageUsers:false,staffDirectory:new Map(),serverEntriesLoaded:new Set([order.id]),document:{activeElement:null},
   watchOrderEntries(){},isManagerRole:()=>context.state.role==='manager',hasPendingDefect:o=>o.entries.some(e=>e.kind==='defect'&&!e.decision),
-  isShipmentLocked:o=>o.status==='Отгружен кладовщиком',esc,button:(label,action,cls='small-button')=>'<button data-action="'+action+'" class="'+cls+'">'+label+'</button>',
+  isShipmentLocked:o=>o.status==='Отгружен кладовщиком',canTransitionOrderStatus,esc,button:(label,action,cls='small-button')=>'<button data-action="'+action+'" class="'+cls+'">'+label+'</button>',
   assemblyProgress,buildOrderHistory,getOrderCreator,getLatestOrderEvent,orderWorkflowTimes,formatWorkflowDuration,mapArticleQuery,orderDeliveryLabels,orderPaymentLabel,storedOrderDeliveryDetails,
   statusPill:s=>'<span>'+s+'</span>',assemblyIndicator:()=>'',fmtDateTime:()=> '05.12.2026',plural:(n,a,b,c)=>c,
   renderOrderHistoryItem:(e,o,opts)=>'<article '+(opts.overview?'data-order-comment-id':'data-order-history-id')+'="'+e.id+'">'+esc(e.text||e.title)+'</article>',loadWarehouseMapAddresses(){},focusPendingOrderEntry(){},
@@ -367,7 +367,7 @@ test('real order-card rendering retains all actions and keeps the active tab acr
   wireOrderCardNavigation(tab){modal.dataset.orderCardTab=tab;},wireHistoryFilters(){}
  };
  function $(id){return {modalBody:body,modalTitle:title,orderCardManagement:management}[id]||null;}
- vm.createContext(context);vm.runInContext(between('function orderCardIcon(', 'function openOrderActionCategory('),context);
+ vm.createContext(context);vm.runInContext(between('function canQuickShipOrder(', 'function orderDeliveryFields('),context);vm.runInContext(between('function orderCardIcon(', 'function openOrderActionCategory('),context);
  context.openOrder(order.id);
  assert.equal(modal.dataset.orderCardTab,'orderCardActions');
  const first=rendered.at(-1);
@@ -387,6 +387,7 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  for(const id of ['comment-1','comment-2','system-1'])assert.match(history,new RegExp('data-order-history-id="'+id+'"'));
  assert.doesNotMatch(history,/data-order-comment-id/);
  assert.match(first.foot.join(''),/data-action="add-comment"/);
+ assert.match(first.foot.join(''),/data-action="set-shipped"[^>]*order-card-ship-button/);
  assert.doesNotMatch(first.foot.join(''),/data-action="close"/);
  assert.match(overview,/<details class="order-article-menu">[\s\S]*data-action="article-defect-history:0"/);
  assert.match(overview,/id="orderCardArticlesTitle">Товары/);

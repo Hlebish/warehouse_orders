@@ -234,3 +234,22 @@ test('polling recognizes flattened clipboard with paid delivery as soon as it is
  const h=harness();h.watcher.start();await h.c.advance(0);h.setClipboard(flatInvoice());await h.c.advance(5000);
  assert.equal(h.accepted[0].number,'3289');assert.equal(h.accepted[0].articles.length,1);
 });
+
+test('import diagnostics identify missing heading, client, columns and invalid quantity without accepting incomplete documents',()=>{
+ const cases=[
+  ['random','heading'],['','empty'],[invoice().replace('Покупець','Менеджер'),'client'],
+  [invoice().replace('Артикул','Название'),'columns'],[invoice('| APBM2802 | Крыло | ? |'),'quantity'],
+  [invoice('| описание | Крыло | 1 |'),'article']
+ ];
+ for(const [raw,expectedCode] of cases){
+  let code;assert.equal(parseTrustedOrderClipboard(raw,value=>{code=value;}),null);
+  assert.equal(code,expectedCode);
+ }
+ let code;assert.deepEqual(parseTrustedOrderClipboard(invoice(),value=>{code=value;}),expected);assert.equal(code,undefined);
+});
+test('clipboard watcher reports diagnostic code and clears it on valid input',async()=>{
+ const c=clock(),issues=[];let raw='unrelated';
+ const watcher=createOrderClipboardWatcher({read:async()=>raw,active:()=>true,focused:()=>true,accept:()=>true,report:()=>{},onImportIssue:code=>issues.push(code),...c});
+ watcher.start();await c.advance(0);assert.deepEqual(issues,['heading']);
+ raw=invoice();await c.advance(5000);assert.deepEqual(issues,['heading','']);
+});

@@ -9409,3 +9409,16 @@ body.dark-theme #newOrderForm .wizard-duplicate-warning:not([hidden]){background
  #newOrderForm .wizard-duplicate-warning strong{font-size:18px}
  #newOrderForm .wizard-duplicate-warning p{font-size:14px}
 }
+
+/* Persistent explanations for blocked steps, clipboard and server errors. */
+#newOrderForm #wizardIssue[data-kind="info"]:not([hidden]){
+ background:#eff6ff!important;border-color:#2563eb!important;color:#1e40af!important;
+}
+#newOrderForm #wizardIssue[data-kind="info"] .wizard-duplicate-icon{background:#2563eb}
+body.dark-theme #newOrderForm #wizardIssue[data-kind="info"]:not([hidden]){
+ background:#18273d!important;border-color:#60a5fa!important;color:#bfdbfe!important;
+}
+#newOrderForm #wizardIssueCode{font-family:monospace;font-size:14px;font-weight:700;overflow-wrap:anywhere}
+.order-create-access-error{padding:18px;border:2px solid #dc2626;border-radius:12px;background:#fef2f2;color:#991b1b;font-size:16px}
+.order-create-access-error strong{font-size:20px}
+body.dark-theme .order-create-access-error{background:#35191e;color:#fecaca;border-color:#f87171}

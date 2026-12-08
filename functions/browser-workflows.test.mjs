@@ -274,3 +274,41 @@ test('duplicate discovered during final save blocks the write and scrolls to the
  assert.equal(fields.wizardDuplicateTitle.textContent,'Заказ № 1 уже существует');
  assert.equal(fields.modalBody.scrollTop,0);
 });
+
+test('manager can create a second order for the same customer; server errors remain visible with actionable code',async()=>{
+ const fields={newOrderForm:{},orderNumber:{value:'42'},clientName:{value:'Клиент',dataset:{}},deliveryType:{value:'city'},startStatus:{value:'Создан'},
+  orderPaymentType:{value:'unknown'},orderDeliveryAddress:{value:''},orderMainComment:{value:''},
+  wizardIssue:{hidden:true,dataset:{}},wizardIssueTitle:{textContent:''},wizardIssueDetail:{textContent:''},wizardIssueCode:{textContent:''},modalBody:{scrollTop:400}};
+ let fail=true,writes=0,nextId=0;
+ const order={...base(),number:'41',client:'Клиент'};
+ const {context}=harness(order,{$:id=>fields[id],modal:{querySelector:()=>null,hidden:false},readArticles:()=>[],pendingOrderCreateDrafts:new Map(),
+  crypto:{randomUUID:()=>String(++nextId)},getDocFromServer:async()=>{if(fail)throw Object.assign(Error('denied'),{code:'firestore/permission-denied'});return {exists:()=>false};},
+  writeBatch:()=>({set(){writes++;},async commit(){}}),closeModal(){},isOrderPaymentType,deliveryAddressLimit,mainCommentLimit,storedOrderDeliveryDetails});
+ context.state.role='manager';
+ vm.runInContext(between('function readOrderDeliveryFields(', 'function openNewOrder('),context);
+ vm.runInContext(between('function orderToCloud(', 'function equal('),context);
+ vm.runInContext(between('async function saveOrder(){', 'function appendClipboardImages('),context);
+ await context.saveOrder();
+ assert.equal(writes,0);
+ assert.equal(fields.wizardIssue.hidden,false);
+ assert.equal(fields.wizardIssueTitle.textContent,'Сервер отказал в сохранении');
+ assert.equal(fields.wizardIssueCode.textContent,'Код: permission-denied');
+ assert.equal(fields.modalBody.scrollTop,0);
+ assert.equal(fields.orderNumber.value,'42');
+ fail=false;await context.saveOrder();
+ assert.equal(writes,1);
+ assert.equal(context.state.orders.filter(o=>o.client==='Клиент').length,2);
+ assert.equal(nextId,1);
+});
+test('offline creation displays a persistent explanation without sending a request',async()=>{
+ const fields={orderNumber:{value:'42'},clientName:{value:'Клиент',dataset:{}},deliveryType:{value:'city'},startStatus:{value:'Создан'},
+  orderPaymentType:{value:'unknown'},orderDeliveryAddress:{value:''},orderMainComment:{value:''},
+  wizardIssue:{hidden:true,dataset:{}},wizardIssueTitle:{textContent:''},wizardIssueDetail:{textContent:''},wizardIssueCode:{textContent:''}};
+ let calls=0;
+ const {context}=harness(base(),{$:id=>fields[id],modal:{querySelector:()=>null},readArticles:()=>[],navigator:{onLine:false},
+  getDocFromServer:async()=>{calls++;},isOrderPaymentType,deliveryAddressLimit,mainCommentLimit});
+ vm.runInContext(between('function readOrderDeliveryFields(', 'function openNewOrder('),context);
+ vm.runInContext(between('async function saveOrder(){', 'function appendClipboardImages('),context);
+ await context.saveOrder();assert.equal(calls,0);assert.equal(fields.wizardIssue.hidden,false);
+ assert.equal(fields.wizardIssueTitle.textContent,'Нет подключения к интернету');
+});

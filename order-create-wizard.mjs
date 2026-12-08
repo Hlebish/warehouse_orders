@@ -98,14 +98,16 @@ function parseFlatOrderRows(lines){
   return articles.length?articles:null;
 }
 
-export function parseTrustedOrderClipboard(raw) {
-  if (typeof raw !== 'string' || !raw.trim() || raw.length > ORDER_CLIPBOARD_LIMIT) return null;
+export function parseTrustedOrderClipboard(raw, onFailure) {
+  const fail=code=>{onFailure?.(code);return null;};
+  if (typeof raw !== 'string' || !raw.trim()) return fail('empty');
+  if (raw.length > ORDER_CLIPBOARD_LIMIT) return fail('size');
   const text = raw.replace(/^[\uFEFF]/, '').replace(/\u0000+$/, '').replace(/[\u00a0\u202f]/g, ' ').replace(/\r/g, '');
   const flat = text.split('\n').every(line=>!/[|\t]/.test(line.trim()));
   const lines = flat ? text.split('\n').map(clean).filter(Boolean) : logicalOrderLines(text);
-  if (!lines) return null;
+  if (!lines) return fail('format');
   const heading = text.match(/(?:^|[\n|\t])\s*\**\s*(Замовлення\s+покупця|Заказ\s*(?:покупателя)?|Прибуткова\s+накладна|Приходная\s+накладная)\s*№\s*([\p{L}\p{N}_/-]+)(?=[\s*|]|$)/iu);
-  if (!heading || !/\d/.test(heading[2]) || heading[2].length > 100) return null;
+  if (!heading || !/\d/.test(heading[2]) || heading[2].length > 100) return fail('heading');
   const number = heading[2];
   // For incoming invoices the counterparty is the supplier, not our warehouse.
   const counterparty = /^При(?:буткова|ходная)/i.test(heading[1])
@@ -123,13 +125,13 @@ export function parseTrustedOrderClipboard(raw) {
     }
     if (client) break;
   }
-  if (!client || client.length > 500 || !/\p{L}/u.test(client)) return null;
-  if(flat){const articles=parseFlatOrderRows(lines);return articles?{number,client,articles}:null;}
+  if (!client || client.length > 500 || !/\p{L}/u.test(client)) return fail('client');
+  if(flat){const articles=parseFlatOrderRows(lines);return articles?{number,client,articles}:fail('flat-table');}
   const rows = lines.filter(line => /[|\t]/.test(line)).map(line => ({
     line, cells: line.split(line.includes('\t') ? '\t' : '|').map(clean)
   }));
   const headerIndex = rows.findIndex(({cells}) => cells.some(c => articleHeader.test(c)) && cells.some(c => quantityHeader.test(c)));
-  if (headerIndex < 0) return null;
+  if (headerIndex < 0) return fail('columns');
   const header = rows[headerIndex].cells;
   const explicitArticleIndex = header.findIndex(c => /^(?:артикул(?:\s+(?:товару|товара))?|article)$/i.test(c));
   const articleIndex = explicitArticleIndex >= 0 ? explicitArticleIndex : header.findIndex(c => articleHeader.test(c));
@@ -146,18 +148,19 @@ export function parseTrustedOrderClipboard(raw) {
     const code = cells[articleIndex] || '';
     const quantityCells = cells.slice(quantityIndex,quantityEnd).filter(Boolean);
     const quantityValues = quantityCells.filter(c=>!orderUnit.test(c)&&!serviceUnit.test(c));
-    if (quantityValues.length!==1) return null;
+    if (quantityValues.length!==1) return fail('quantity');
     const quantity = parseQuantityCell(quantityValues[0]);
-    if (!quantity) return null;
+    if (!quantity) return fail('quantity');
     const description = descriptionIndex >= 0 ? cells[descriptionIndex] || '' : '';
     // Explicitly identified non-stock services must not become pick items.
     const service = quantityCells.some(c=>serviceUnit.test(c))||serviceUnit.test(quantityValues[0].replace(/^\d+(?:[.,]0+)?\s*/, ''));
-    if(service){if(!/\p{L}/u.test(code+' '+description))return null;continue;}
+    if(service){if(!/\p{L}/u.test(code+' '+description))return fail('article');continue;}
     const item=makeArticle(code,description,quantity);
-    if(!item||articles.length>=500)return null;
+    if(!item)return fail('article');
+    if(articles.length>=500)return fail('article-limit');
     articles.push(item);
   }
-  return articles.length ? {number,client,articles} : null;
+  return articles.length ? {number,client,articles} : fail('no-articles');
 }
 
 export function readOrderClipboardWithTimeout(read,{timeoutMs=10000,setTimer=setTimeout,clearTimer=clearTimeout}={}){
@@ -170,7 +173,7 @@ export function readOrderClipboardWithTimeout(read,{timeoutMs=10000,setTimer=set
   });
 }
 
-export function createOrderClipboardWatcher({read,active,focused,accept,report,retryReadErrors=0,interval=ORDER_CLIPBOARD_INTERVAL,now=Date.now,tickMs=100,setTimer=setTimeout,clearTimer=clearTimeout}) {
+export function createOrderClipboardWatcher({read,active,focused,accept,report,onImportIssue,retryReadErrors=0,interval=ORDER_CLIPBOARD_INTERVAL,now=Date.now,tickMs=100,setTimer=setTimeout,clearTimer=clearTimeout}) {
   let running=false, busy=false, timer=null, due=0, generation=0, lastReason='', readErrors=0;
   function stop() { running=false; generation++; if(timer!==null)clearTimer(timer);timer=null; }
   function schedule(delay=tickMs){if(running&&timer===null)timer=setTimer(tick,delay);}
@@ -188,7 +191,9 @@ export function createOrderClipboardWatcher({read,active,focused,accept,report,r
       if(!running||token!==generation||!active())return;
       if(!focused()){due=now();return;}
       readErrors=0;
-      const parsed=parseTrustedOrderClipboard(raw);
+      let issue='';
+      const parsed=parseTrustedOrderClipboard(raw,code=>{issue=code;});
+      onImportIssue?.(issue);
       if(parsed&&accept(parsed)!==false){stop();return;}
       lastReason=parsed?'duplicate':typeof raw==='string'&&raw.trim()?'unrecognized':'empty';
       due=now()+interval;

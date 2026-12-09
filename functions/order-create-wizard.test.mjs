@@ -270,3 +270,14 @@ test('only meaningful new order data should be retained as a local draft',()=>{
  assert.equal(hasData({...empty,articles:[{article:'APBM2802',quantity:'1'}]}),true);
  assert.equal(hasData({...empty,articles:[{article:'',quantity:'2'}]}),true);
 });
+
+test('normal delivery and payment choices do not show a warning, but final validation still does',()=>{
+ const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ const wizard=source.slice(source.indexOf('function wireNewOrderWizard('),source.indexOf('/* ===== Справочники клиентов'));
+ assert.doesNotMatch(wizard,/showNewOrderIssue\('Не выбран способ (?:доставки|оплаты)'/);
+ assert.match(wizard,/else if\(step>=2\)\{[\s\S]*?showNewOrderIssue\(\);/);
+ assert.match(wizard,/step===2\?!\$\('deliveryType'\)\.value:step===3\?!isOrderPaymentType/);
+ const save=source.slice(source.indexOf('async function saveOrder(){'),source.indexOf('function appendClipboardImages('));
+ assert.match(save,/stop\('Не выбран способ доставки'/);
+ assert.match(save,/issue\('Не выбран способ оплаты'/);
+});

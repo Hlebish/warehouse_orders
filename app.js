@@ -2329,13 +2329,9 @@ function wireNewOrderWizard({autoImport=true}={}){
       const missing=[!number.value.trim()?'номер заказа':'',!client.value.trim()?'имя клиента':''].filter(Boolean);
       if(missing.length)showNewOrderIssue('Не заполнены обязательные данные','Укажите '+missing.join(' и ')+'.'+(hasData?' Автоматическая вставка приостановлена, чтобы не потерять введённые данные. Для импорта другой накладной нажмите «Начать новый заказ из 1С».':''),'info');
       else showNewOrderIssue();
-    }else if(step===2){
-      if(next.disabled)showNewOrderIssue('Не выбран способ доставки','Выберите, как клиент получит заказ.','info');
-      else showNewOrderIssue();
-    }else if(step===3){
-      if(next.disabled)showNewOrderIssue('Не выбран способ оплаты','Выберите вариант оплаты или «Неизвестно».','info');
-      else showNewOrderIssue();
-    }else if(step===4){
+    }else if(step>=2){
+      // Choosing an option is a normal wizard step, not an error.
+      // Actual save failures are still shown by saveOrder().
       showNewOrderIssue();
     }
     if(step===4){

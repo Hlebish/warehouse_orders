@@ -180,6 +180,8 @@ async function run(){
   await page.locator('#orderNumber').fill('QA-18');
   assert.equal(await page.locator('#wizardDuplicateWarning').isVisible(),false);
   await page.locator('#wizardNext').click();
+  assert.equal(await page.locator('#wizardIssue').isVisible(),false);
+  assert.equal(await page.locator('#wizardNext').isDisabled(),true);
   const address=page.locator('#orderDeliveryAddress');
   for(const type of ['city','kamyanske','post','pickup']){
    await page.locator('[data-wizard-select="deliveryType"] [data-wizard-choice="'+type+'"]').click();
@@ -189,6 +191,8 @@ async function run(){
    assert.equal(await page.locator('label[for="orderDeliveryAddress"]').textContent(),'Адрес доставки (необязательно)');
   }
   await page.locator('#wizardNext').click();
+  assert.equal(await page.locator('#wizardIssue').isVisible(),false);
+  assert.equal(await page.locator('#wizardNext').isDisabled(),true);
   assert.equal(await page.evaluate(()=>window.qa.readDelivery()),null);
   await page.locator('[data-wizard-select="orderPaymentType"] [data-wizard-choice="unknown"]').click();
   assert.deepEqual(await page.evaluate(()=>window.qa.readDelivery()),{paymentType:'unknown',deliveryAddress:'',mainComment:''});

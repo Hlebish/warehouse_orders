@@ -1,3 +1,4 @@
+import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
 import { createFormDraftStore, mapLimited, pushDiagnosticText } from './client-reliability.mjs?v=2026.11.27.01';
 import { createPhotoTransfer } from './photo-transfer.mjs?v=2026.11.27.01';
@@ -1736,6 +1737,104 @@ function scheduleRender(){
     render();
   });
 }
+let articleMovementQuery='',articleMovementArchive=false,articleMovementOwner='';
+function openArticleMovement(initial='',includeArchive=false){
+ const uid=signedInUser?.uid;if(!uid)return;
+ const replaceSidebar=sidebarHistoryEntry;if(replaceSidebar)closeSidebar(true);
+ showModal('Движение товара',`<section id="articleMovementScreen" class="article-movement"><p class="movement-hint">История по полному артикулу за всё время: заказы, сборка, отгрузки, возвраты, дефекты и изменения.</p>
+ <form id="movementSearchForm" class="movement-search field"><label for="movementArticle">Артикул</label><div><input type="search" id="movementArticle" placeholder="Например, APBM2802" required maxlength="120" autocomplete="off" value="${esc(initial)}"><button type="submit" class="primary-button">Найти</button></div>
+ ${canManageUsers?'<label class="movement-check"><input type="checkbox" id="movementArchive" '+(includeArchive?'checked':'')+'> Включить удалённые заказы (архив, дольше)</label>':''}</form>
+ <p id="movementStatus" class="movement-hint" role="status">Введите полный артикул и нажмите «Найти».</p>
+ <div id="movementSummary" class="movement-summary" hidden></div>
+ <div id="movementFilters" class="movement-filters field" hidden><label>Операция<select id="movementKind"><option value="">Все операции</option><option value="composition">Создание и изменения</option><option value="assembly">Сборка</option><option value="shipment">Отгрузка и выдача</option><option value="return">Возвраты</option><option value="defect">Дефекты</option><option value="status">Статусы и решения</option><option value="communication">Комментарии и просмотры</option></select></label><label>С даты<input type="date" id="movementFrom"></label><label>По дату<input type="date" id="movementTo"></label><label class="movement-check"><input type="checkbox" id="movementOnlyArticle"> Только операции с артикулом</label></div>
+ <div id="movementResults" class="movement-results"></div><button type="button" id="movementMore" class="secondary-button" hidden>Показать ещё</button></section>`,[button('Закрыть','close')],'ИСТОРИЯ АРТИКУЛА',{replaceSidebar});
+ const root=$('articleMovementScreen'),status=$('movementStatus'),summary=$('movementSummary'),results=$('movementResults'),filters=$('movementFilters'),more=$('movementMore'),form=$('movementSearchForm');
+ let request=0,model=null,shown=50;
+ const active=token=>root.isConnected&&!modal.hidden&&signedInUser?.uid===uid&&token===request;
+ function paint(){
+  if(!model)return;
+  const kind=$('movementKind').value,from=$('movementFrom').value,to=$('movementTo').value,onlyArticle=$('movementOnlyArticle').checked;
+  const events=model.events.filter(e=>{
+   const day=e.createdAt?localDateKey(e.createdAt):'';
+   return (!kind||movementCategory(e.kind)===kind)&&(!onlyArticle||e.scope==='article')&&(!from||day&&day>=from)&&(!to||day&&day<=to);
+  });
+  status.textContent=model.message+' · Событий: '+events.length+' из '+model.events.length;
+  results.innerHTML=events.slice(0,shown).map(e=>`<article class="movement-event"><header><b>${esc(e.title)}</b><time>${esc(fmtDateTime(e.createdAt))}</time></header><div class="movement-event-meta"><span class="movement-scope ${e.scope==='article'?'movement-article-scope':''}">${e.scope==='article'?'Артикул':'Весь заказ'}</span><span>${esc(e.author)}</span>${e.count!==null?'<strong>'+esc(e.kind==='edited'&&e.count>0?'+'+e.count:e.count)+' шт.</strong>':''}</div><div class="movement-order"><b>№ ${esc(e.number||'—')} · ${esc(e.client||'Без клиента')}</b><span>${e.archived?'Удалённый заказ':statusPill(e.status)} · ${e.compositionKnown?(e.archived?'на момент удаления: ':'сейчас в составе: ')+e.quantity+' шт.':'исторический состав не сохранён'}${e.returned?' · возврат: '+e.returned+' шт.':''}</span></div>${e.text?'<p>'+esc(e.text)+'</p>':''}<button type="button" class="small-button primary-soft" data-movement-order="${esc(e.id)}" data-movement-archived="${e.archived?'1':'0'}">Открыть заказ →</button></article>`).join('')||'<p class="movement-hint">Нет операций по выбранным фильтрам.</p>';
+  more.hidden=events.length<=shown;
+ }
+ for(const id of ['movementKind','movementFrom','movementTo','movementOnlyArticle'])$(id).addEventListener('change',()=>{shown=50;paint();});
+ more.addEventListener('click',()=>{shown+=50;paint();});
+ results.addEventListener('click',e=>{
+  const target=e.target.closest('[data-movement-order]');if(!target||!active(request))return;
+  if(target.dataset.movementArchived==='1'){if(canManageUsers)void showDeletedOrder(target.dataset.movementOrder,{movement:true});return;}
+  // Seed only the chosen verified order, not the entire archive or its entries.
+  const selected=model?.source.find(o=>o.id===target.dataset.movementOrder);
+  if(!selected)return;
+  const index=state.orders.findIndex(o=>o.id===selected.id);
+  if(index<0){const order={...selected,author:selected.createdByName||'Сотрудник',deliveryType:selected.deliveryType||'city',...storedOrderDeliveryDetails(selected),returnCancelled:selected.returnCancelled===true||(selected.returns||[]).some(r=>r.status==='cancelled'),articles:selected.articles||[],entries:selected.entries.map(e=>entryFromCloud(e.id,e))};state.orders.push(order);serverCache.set(order.id,order);}
+  openOrder(selected.id,{tab:'orderCardHistory'});
+ });
+ async function search(){
+  const raw=$('movementArticle').value.trim(),key=articleHistoryKey(raw),token=++request;
+  model=null;summary.hidden=filters.hidden=more.hidden=true;results.replaceChildren();shown=50;
+  if(!key){status.textContent='Введите корректный артикул.';return;}
+  const archived=canManageUsers&&$('movementArchive')?.checked===true;
+  articleMovementQuery=raw;articleMovementArchive=archived;articleMovementOwner=uid;
+  status.textContent='Ищем по индексу всей истории…';
+  try{
+   const variants=[...new Set([key.toLowerCase(),mapArticleQuery(raw).toLowerCase()].filter(Boolean))];
+   let responses;
+   while(active(token)){
+    responses=await Promise.all(variants.map(query=>searchHistoryCallable({query}).then(r=>r.data)));
+    if(!active(token))return;
+    if(responses.every(r=>r.ready))break;
+    status.textContent='Индекс истории создаётся · '+Math.min(...responses.map(r=>r.indexedOrders||0))+' заказов. Повтор через 5 секунд…';
+    await new Promise(resolve=>setTimeout(resolve,5000));
+   }
+   if(!active(token))return;
+   const ids=[...new Set([...responses.flatMap(r=>(r.rows||[]).map(o=>o.id)),...state.orders.filter(o=>movementMatches(o,key)).map(o=>o.id)].filter(Boolean))];
+   let checked=0,failed=0;
+   status.textContent='Загружаем операции: 0 из '+ids.length+' заказов…';
+   const source=(await mapLimited(ids,6,async id=>{
+    if(!active(token))return null;
+    try{
+     const [order,entries]=await Promise.all([getDocFromServer(doc(db,'orders',id)),getDocsFromServer(collection(db,'orders',id,'entries'))]);
+     return order.exists()?{...order.data(),id,entries:entries.docs.map(e=>({...e.data(),id:e.id}))}:null;
+    }catch(error){failed++;return null;}
+    finally{checked++;if(active(token))status.textContent='Загружаем операции: '+checked+' из '+ids.length+' заказов…';}
+   })).filter(Boolean);
+   if(!active(token))return;
+   if(archived){
+    status.textContent='Проверяем архив удалённых заказов…';
+    try{
+    const archive=await getDocsFromServer(collection(db,'deletedOrders'));
+    const candidates=archive.docs.filter(d=>d.data().complete===true&&!source.some(o=>o.id===d.id));
+    const archivedOrders=await mapLimited(candidates,6,async d=>{
+     if(!active(token))return null;
+     try{
+      const data=d.data();
+      const entries=await getDocsFromServer(collection(db,'deletedOrders',d.id,'entries'));
+      return {...data,id:d.id,archived:true,entries:entries.docs.map(e=>({...e.data(),id:e.id}))};
+     }catch{failed++;return null;}
+    });
+    source.push(...archivedOrders.filter(Boolean));
+    }catch(error){failed++;console.warn('Архив движения товара',error);}
+   }
+   if(!active(token))return;
+   model={...buildArticleMovement(source,raw,{staffDirectory}),source,message:(failed?'Не удалось проверить заказов: '+failed:'История доступных заказов')+(archived?' · старые удалённые заказы могут не содержать состава':' · без удалённых карточек')};
+   const qty=model.orders.reduce((n,o)=>n+(o.archived?0:o.quantity),0),returned=model.orders.reduce((n,o)=>n+(o.archived?0:o.returned),0);
+   summary.innerHTML=`<div><strong>${model.orders.length}</strong><span>Заказов</span></div><div><strong>${qty}</strong><span>Шт. в составе заказов</span></div><div><strong>${returned}</strong><span>Шт. в действующих возвратах</span></div><div><strong>${model.events.length}</strong><span>Событий</span></div>`;
+   summary.hidden=filters.hidden=false;
+   paint();
+   if(!model.orders.length)results.innerHTML='<p class="movement-hint">'+(failed?'В проверенных заказах совпадений нет.':'Артикул не найден в доступной истории.')+'</p>';
+  }catch(error){if(active(token))status.textContent='Не удалось загрузить историю. Проверьте соединение и нажмите «Найти» снова.';console.warn('Движение товара',error);}
+ }
+ form.addEventListener('submit',e=>{e.preventDefault();void search();});
+ if(initial)void search();
+}
+$('articleMovementNavButton')?.addEventListener('click',()=>openArticleMovement());
+
+
 let archiveLookupTimer=null,archiveLookupKey='',archiveLookupRows=[],archiveLookupPending=false,archiveLookupStatus='';
 const searchHistoryCallable=httpsCallable(warehouseFunctions,'searchOrderHistoryV1',{timeout:120000});
 function clearArchiveLookup(){
@@ -2063,6 +2162,7 @@ function closeModal(fromPop=false){
       history.pushState({modal:true},'',location.href);
       modalHistoryEntry=true;
     }
+    if(previous.title==='Движение товара'&&articleMovementOwner===signedInUser?.uid)openArticleMovement(articleMovementQuery,articleMovementArchive);
     if(previous.directChatPeer)void openDirectChat(previous.directChatPeer,previous.directChatThreadId||'');
     return;
   }
@@ -3916,7 +4016,7 @@ async function confirmDeleteEntry(entryId){
    render();toast('Запись удалена.');if(selectedId===o.id)openOrder(o.id);
  }catch(err){console.error('Не удалось удалить запись заказа',err);toast('Не удалось удалить запись. Повторите попытку.');}
 }
-async function confirmDelete(){if(!canManageUsers)return;const o=state.orders.find(x=>x.id===selectedId);if(!o)return;let archived=false;try{const sourceRef=doc(db,'orders',o.id),sourceSnap=await getDoc(sourceRef);if(!sourceSnap.exists()){toast('Заказ уже удалён или недоступен.');return}const sourceEntries=await getDocs(collection(db,'orders',o.id,'entries')),archiveRef=doc(db,'deletedOrders',o.id),archiveSnap=await getDoc(archiveRef);if(!archiveSnap.exists()||archiveSnap.data().complete!==true){if(!archiveSnap.exists()){const data=sourceSnap.data();await setDoc(archiveRef,{sourceOrderId:o.id,number:data.number||o.number,client:data.client||o.client||'',status:data.status||o.status,createdAt:data.createdAt||o.createdAt,createdBy:data.createdBy||'',createdByName:data.createdByName||o.author||'',entriesCount:sourceEntries.size,deletedAt:isoNow(),deletedBy:signedInUser.uid,deletedByName:profileName,deletedByEmail:signedInUser.email||'',complete:false})}for(let i=0;i<sourceEntries.docs.length;i+=450){const batch=writeBatch(db);for(const entrySnap of sourceEntries.docs.slice(i,i+450)){const entry=entryFromCloud(entrySnap.id,entrySnap.data());batch.set(doc(db,'deletedOrders',o.id,'entries',entrySnap.id),entryToCloud(entry))}await batch.commit()}await updateDoc(archiveRef,{complete:true})}archived=true;for(let i=0;i<sourceEntries.docs.length;i+=450){const batch=writeBatch(db);for(const entrySnap of sourceEntries.docs.slice(i,i+450))batch.delete(entrySnap.ref);await batch.commit()}await writeAudit('Удалён заказ',`Заказ № ${o.number}; статус: ${o.status}`,o.id);await queuePush(`Заказ № ${o.number} удалён`,`Заказ удалён администратором ${profileName || 'сотрудником'}.`,signedInUser.uid,o.id,'site','editing','',{isDeleted:true});await deleteDoc(sourceRef);entryUnsubscribes.get(o.id)?.();entryUnsubscribes.delete(o.id);serverCache.delete(o.id);state.orders=state.orders.filter(x=>x.id!==o.id);closeModal();render();toast('Заказ удалён и сохранён в истории.')}catch(err){console.error('Не удалось удалить заказ с архивированием',err);toast(archived?'Заказ сохранён в истории, но оригинал удалить не удалось. Повторите операцию позже.':'Не удалось заархивировать заказ. Оригинал сохранён. Проверьте правила Firestore и повторите попытку.')}}
+async function confirmDelete(){if(!canManageUsers)return;const o=state.orders.find(x=>x.id===selectedId);if(!o)return;let archived=false;try{const sourceRef=doc(db,'orders',o.id),sourceSnap=await getDoc(sourceRef);if(!sourceSnap.exists()){toast('Заказ уже удалён или недоступен.');return}const sourceEntries=await getDocs(collection(db,'orders',o.id,'entries')),archiveRef=doc(db,'deletedOrders',o.id),archiveSnap=await getDoc(archiveRef);if(!archiveSnap.exists()||archiveSnap.data().complete!==true){if(!archiveSnap.exists()){const data=sourceSnap.data();await setDoc(archiveRef,{sourceOrderId:o.id,number:data.number||o.number,client:data.client||o.client||'',status:data.status||o.status,createdAt:data.createdAt||o.createdAt,createdBy:data.createdBy||'',createdByName:data.createdByName||o.author||'',articles:data.articles||[],returns:data.returns||[],...Object.fromEntries(['assembledAt','shippedAt','transferredAt','resumedAt','assemblyStartedAt','assemblyStartedBy','assemblyStartedByName','updatedAt','updatedBy','updatedByName'].filter(k=>data[k]!=null).map(k=>[k,data[k]])),entriesCount:sourceEntries.size,deletedAt:isoNow(),deletedBy:signedInUser.uid,deletedByName:profileName,deletedByEmail:signedInUser.email||'',complete:false})}for(let i=0;i<sourceEntries.docs.length;i+=450){const batch=writeBatch(db);for(const entrySnap of sourceEntries.docs.slice(i,i+450)){const entry=entryFromCloud(entrySnap.id,entrySnap.data());batch.set(doc(db,'deletedOrders',o.id,'entries',entrySnap.id),entryToCloud(entry))}await batch.commit()}await updateDoc(archiveRef,{complete:true})}archived=true;for(let i=0;i<sourceEntries.docs.length;i+=450){const batch=writeBatch(db);for(const entrySnap of sourceEntries.docs.slice(i,i+450))batch.delete(entrySnap.ref);await batch.commit()}await writeAudit('Удалён заказ',`Заказ № ${o.number}; статус: ${o.status}`,o.id);await queuePush(`Заказ № ${o.number} удалён`,`Заказ удалён администратором ${profileName || 'сотрудником'}.`,signedInUser.uid,o.id,'site','editing','',{isDeleted:true});await deleteDoc(sourceRef);entryUnsubscribes.get(o.id)?.();entryUnsubscribes.delete(o.id);serverCache.delete(o.id);state.orders=state.orders.filter(x=>x.id!==o.id);closeModal();render();toast('Заказ удалён и сохранён в истории.')}catch(err){console.error('Не удалось удалить заказ с архивированием',err);toast(archived?'Заказ сохранён в истории, но оригинал удалить не удалось. Повторите операцию позже.':'Не удалось заархивировать заказ. Оригинал сохранён. Проверьте правила Firestore и повторите попытку.')}}
 async function showDeletedOrders(){
  if(!canManageUsers)return;
  let archives=[],cursor=null,hasMore=true,loading=false;
@@ -3938,7 +4038,7 @@ async function showDeletedOrders(){
  };
  $('deletedArchiveLoadMore')?.addEventListener('click',loadNextPage);paint();await loadNextPage();
 }
-async function showDeletedOrder(id){
+async function showDeletedOrder(id,{movement=false}={}){
  if(!canManageUsers)return;
  try{
   const archiveSnap=await getDoc(doc(db,'deletedOrders',id));
@@ -3949,7 +4049,8 @@ async function showDeletedOrder(id){
    const replyTarget=entries.find(x=>x.id===e.replyToEntryId);
    return `<article class="timeline-item"><div class="timeline-top"><span><b>${esc(e.author||'Сотрудник')}</b> · ${fmtDateTime(e.createdAt)}</span><span class="timeline-type">${esc(({defect:'ДЕФЕКТ',question:'ВОПРОС',decision:'РЕШЕНИЕ',comment:'КОММЕНТАРИЙ',viewed:'ПРОСМОТРЕНО',system:'СИСТЕМА'})[e.kind]||'ЗАПИСЬ')}</span></div>${replyTarget?`<div class="timeline-reply-reference"><b>Ответ на комментарий · ${esc(e.replyToAuthorName||replyTarget.author||'Сотрудник')}</b><div>${esc(String(e.replyToText||replyTarget.text||'').slice(0,220))}${String(e.replyToText||replyTarget.text||'').length>220?'…':''}</div></div>`:''}${e.article?`<div class="timeline-article">Артикул: ${esc(e.article)}</div>`:''}<div class="timeline-text">${esc(e.text||'')}</div>${e.photos?.length?`<div class="photo-grid">${e.photos.map(p=>`<img src="${esc(p)}" loading="lazy" decoding="async" alt="Фото из удалённого заказа" data-photo="${esc(p)}">`).join('')}</div>`:''}</article>`;
   }).join('');
-  showModal(`Архив · заказ № ${a.number||'—'}`,`<div class="order-detail-head"><div><div class="detail-number">${esc(a.client||'')}</div><div class="detail-meta">Создан ${fmtDateTime(a.createdAt)} · удалил ${esc(a.deletedByName||a.deletedByEmail||'администратор')} · ${fmtDateTime(a.deletedAt)}</div></div><div>${statusPill(a.status||'Удалён')}</div></div><div class="timeline">${timeline||'<div class="danger-note">У заказа не было записей.</div>'}</div>`,[button('Назад к архиву','deleted-orders'),button('Закрыть','close')],'ИСТОРИЯ УДАЛЁННЫХ ЗАКАЗОВ');
+  showModal(`Архив · заказ № ${a.number||'—'}`,`<div class="order-detail-head"><div><div class="detail-number">${esc(a.client||'')}</div><div class="detail-meta">Создан ${fmtDateTime(a.createdAt)} · удалил ${esc(a.deletedByName||a.deletedByEmail||'администратор')} · ${fmtDateTime(a.deletedAt)}</div></div><div>${statusPill(a.status||'Удалён')}</div></div><div class="timeline">${timeline||'<div class="danger-note">У заказа не было записей.</div>'}</div>`,[movement?'<button type="button" class="small-button" id="backToMovement">Назад к движению товара</button>':button('Назад к архиву','deleted-orders'),button('Закрыть','close')],'ИСТОРИЯ УДАЛЁННЫХ ЗАКАЗОВ');
+  $('backToMovement')?.addEventListener('click',()=>{if(articleMovementOwner===signedInUser?.uid)openArticleMovement(articleMovementQuery,articleMovementArchive);});
  }catch(err){console.error('Не удалось открыть архивный заказ',err);toast('Не удалось открыть заказ из истории.');}
 }
 function paintNotices(){const unread=state.notices.some(n=>!n.read&&state.notificationSettings[n.category||(n.target==='chat'?'chat':'orders')]!==false);$('notificationButton').classList.toggle('has-notice',unread);paintChatBadge()}

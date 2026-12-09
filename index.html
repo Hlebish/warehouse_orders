@@ -62,7 +62,7 @@
     });
   })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=2026.12.09.order-wizard-cleanup">
+  <link rel="stylesheet" href="styles.css?v=2026.12.09.article-movement">
   <link rel="stylesheet" href="generator-screen.css?v=2026.12.05.graphite-polish">
 
 <script>
@@ -104,6 +104,7 @@
       <a class="brand" href="#"><img class="brand-mark brand-logo" src="./%D0%9C%D0%B8%D0%BD%D0%B8%D0%BC%D0%B0%D0%BB%D0%B8%D1%81%D1%82%D0%B8%D1%87%D0%BD%D0%B0%D1%8F%20%D1%8D%D0%BC%D0%B1%D0%BB%D0%B5%D0%BC%D0%B0%20%D0%B0%D0%B2%D1%82%D0%BE%D0%B7%D0%B0%D0%BF%D1%87%D0%B0%D1%81%D1%82%D0%B5%D0%B9%20AMP.png?v=20261020-4" alt="AMP Automobile Parts"><span>Склад<span class="brand-sub">Заказы и качество</span></span></a>
       <nav class="nav" aria-label="Основная навигация">
         <button class="nav-item active" type="button" data-filter="all"><span class="nav-icon">▤</span><span>Все заказы</span></button>
+        <button class="nav-item" id="articleMovementNavButton" type="button"><span class="nav-icon">⇄</span><span>Движение товара</span></button>
         <button class="nav-item" type="button" data-action="returns"><span class="nav-icon">↩</span><span>Возвраты</span></button>
         <button class="nav-item" id="buybackNavButton" type="button" hidden><span class="nav-icon">⏳</span><span>Перекупной товар</span><span id="buybackNavAlert" class="buyback-nav-alert" hidden>!</span></button>
         <button class="nav-item" type="button" data-action="clients"><span class="nav-icon">👥</span><span>Клиенты</span></button>
@@ -240,7 +241,7 @@
   <div class="modal-backdrop" id="modalBackdrop" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><div><span class="eyebrow" id="modalEyebrow">НОВАЯ КАРТОЧКА</span><h2 id="modalTitle">Добавить заказ</h2></div><button class="close-button" id="closeModal" aria-label="Закрыть">×</button></div><div class="modal-body" id="modalBody"></div><div class="modal-foot" id="modalFoot"></div></section></div>
   <div class="image-viewer" id="imageViewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр фотографии"><button class="image-viewer-share" id="shareImageViewer" type="button">↗ Поделиться</button><button class="image-viewer-close" id="closeImageViewer" aria-label="Закрыть">×</button><img id="imageViewerImage" alt="Фото из комментария"></div>
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
-  <script type="module" src="app.js?v=2026.12.09.order-wizard-cleanup"></script>
+  <script type="module" src="app.js?v=2026.12.09.article-movement"></script>
   <script type="module" src="buyback.js?v=2026.11.12.08.warehouse-stock"></script>
   <script type="module" src="buyback-import.js?v=2026.11.12.05.receipt-date"></script>
 </body>

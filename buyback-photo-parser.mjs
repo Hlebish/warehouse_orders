@@ -12,7 +12,17 @@ function classify(full) {
 }
 function dateFromText(text) {
   const m = text.match(/(?:ВИДАТКОВА\s+)?НАКЛАДНА[\s\S]{0,100}?\b(?:від|от)\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/i);
-  if (!m) return '';
+  if (!m) {
+    const named = text.match(/(?:ВИДАТКОВА\s+)?НАКЛАДНА[^\n]{0,100}?\b(?:від|от)\s*(\d{1,2})\s+([\p{L}]+)\s+(\d{4})/iu);
+    const months = {січня:1,лютого:2,березня:3,квітня:4,травня:5,червня:6,липня:7,серпня:8,вересня:9,жовтня:10,листопада:11,грудня:12,января:1,февраля:2,марта:3,апреля:4,мая:5,июня:6,июля:7,августа:8,сентября:9,октября:10,ноября:11,декабря:12};
+    if (!named) return '';
+    const month = months[named[2].toLowerCase()];
+    if (!month) return '';
+    const day = Number(named[1]), year = Number(named[3]);
+    const candidate = new Date(Date.UTC(year, month - 1, day));
+    return candidate.getUTCFullYear() === year && candidate.getUTCMonth() === month - 1 && candidate.getUTCDate() === day
+      ? year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0') : '';
+  }
   const day = Number(m[1]), month = Number(m[2]), year = Number(m[3]) + (m[3].length === 2 ? 2000 : 0);
   const d = new Date(Date.UTC(year, month - 1, day));
   return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day
@@ -60,7 +70,7 @@ function parseLine(line, supplier) {
   }
   if (!match) return null;
   const article = spaced(match[1]).toUpperCase();
-  if (!/[0-9]/.test(article) || !/[A-Z]/i.test(article) || article.length > 70) return null;
+  if (!/[0-9]/.test(article) || (supplier !== 'АвтоНова-Д Плюс' && supplier !== 'ЕЛІТ-Україна' && !/[A-Z]/i.test(article)) || article.length > 70) return null;
   const tail = text.slice(match.index + match[0].length);
   const {quantity, guessed} = quantityFromTail(tail, supplier);
   const name = nameFromTail(tail, supplier);

@@ -99,7 +99,7 @@ function install() {
     '<div class="photo-tools"><button id="photoAddRow" type="button">＋ Добавить строку</button></div>',
     '<details class="photo-source"><summary>Распознанный текст (можно исправить)</summary><textarea id="photoOcrText"></textarea>',
     '<div class="photo-tools"><button id="photoReparse" type="button">Разобрать исправленный текст</button></div></details>',
-    '<label class="photo-confirm"><input id="photoVerified" type="checkbox">Я проверил артикулы и количество по оригиналу накладной.</label>',
+    '<label class="photo-confirm"><input id="photoVerified" type="checkbox">Я проверил артикулы и количество по накладной и убедился, что её не импортировали раньше.</label>',
     '<button id="photoSave" class="photo-save" type="button" disabled>Добавить в перекупной товар</button>',
     '</div></div>'
   ].join('');

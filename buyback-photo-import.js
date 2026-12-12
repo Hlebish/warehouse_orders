@@ -38,7 +38,18 @@ async function canvases(file) {
     const ctx = table.getContext('2d');
     ctx.filter = 'grayscale(100%) contrast(135%)';
     ctx.drawImage(full,0,top,w,cropH,0,0,w,cropH);
-    return {full,table};
+    // Narrow, enlarged OCR pass for supplier codes such as FP 1704 F2-P.
+    // The full-page OCR often loses short rows inside dark table borders.
+    const codeTop = Math.round(h * .36), codeBottom = Math.round(h * .70);
+    const codeLeft = Math.round(w * .055), codeRight = Math.round(w * .35);
+    const codes = document.createElement('canvas');
+    codes.width = (codeRight - codeLeft) * 2;
+    codes.height = (codeBottom - codeTop) * 2;
+    const codeCtx = codes.getContext('2d');
+    codeCtx.filter = 'grayscale(100%) contrast(155%)';
+    codeCtx.drawImage(full,codeLeft,codeTop,codeRight-codeLeft,codeBottom-codeTop,
+      0,0,codes.width,codes.height);
+    return {full,table,codes};
   } finally { URL.revokeObjectURL(url); }
 }
 const css = document.createElement('style');
@@ -148,7 +159,7 @@ function install() {
   });
   for (const input of [supplierNode,received,verified]) input.addEventListener('input', updateSave);
   function displayParsed(parsed) {
-    rows = parsed.rows.map(r => ({article:r.article,name:r.name,quantity:r.quantity}));
+    rows = parsed.rows.map(r => ({article:r.article,name:r.name,quantity:r.quantity,needsReview:!!r.needsReview}));
     invoiceNumber = parsed.invoiceNumber || '';
     supplierNode.value = parsed.supplier || '';
     info.textContent = [invoiceNumber && 'Накладная № ' + invoiceNumber,
@@ -158,7 +169,7 @@ function install() {
     renderRows();
     status.textContent = rows.length
       ? 'Распознано строк: ' + rows.length + '. Проверь каждую позицию перед сохранением.'
-      : 'Не нашла надёжных строк. Можно исправить распознанный текст или добавить позиции вручную.';
+      : 'Не нашла надёжных строк. Для мелких FP-кодов сфотографируй таблицу крупнее или исправь распознанный текст.';
   }
   $('photoReparse').addEventListener('click', () => {
     if (!busy) displayParsed(parsePhotoInvoice({fullText:rawText.value}));
@@ -174,7 +185,7 @@ function install() {
     status.textContent = 'Подготавливаю фотографию…';
     let worker = null;
     try {
-      const {full,table} = await canvases(file);
+      const {full,table,codes} = await canvases(file);
       status.textContent = 'Загружаю распознавание украинского и английского…';
       const Tesseract = await loadOcr();
       worker = await Tesseract.createWorker(['ukr','eng'],1,{logger:m => {
@@ -185,9 +196,22 @@ function install() {
       status.textContent = 'Читаю таблицу с артикулами…';
       await worker.setParameters({tessedit_pageseg_mode:'6'});
       const cropped = (await worker.recognize(table)).data.text || '';
-      rawText.value = entire + (cropped ? '\n\n--- ТАБЛИЦА ---\n' + cropped : '');
+      let parsed = parsePhotoInvoice({fullText:entire,tableText:cropped});
+      let codeText = '';
+      if (parsed.supplier === 'Форма Партс' && !parsed.rows.length) {
+        status.textContent = 'Уточняю FP-артикулы отдельно от таблицы…';
+        await worker.setParameters({
+          tessedit_pageseg_mode:'11',
+          tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -./',
+          preserve_interword_spaces:'1'
+        });
+        codeText = (await worker.recognize(codes)).data.text || '';
+        parsed = parsePhotoInvoice({fullText:entire,tableText:cropped,codeText});
+      }
+      rawText.value = entire + (cropped ? '\n\n--- ТАБЛИЦА ---\n' + cropped : '')
+        + (codeText ? '\n\n--- FP АРТИКУЛЫ ---\n' + codeText : '');
       received.value = localDateKey();
-      displayParsed(parsePhotoInvoice({fullText:entire,tableText:cropped}));
+      displayParsed(parsed);
     } catch (error) {
       status.textContent = 'Ошибка OCR: ' + (error?.message || error) + '. Попробуй другой снимок или обычный импорт.';
     } finally {

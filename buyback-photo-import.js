@@ -90,6 +90,7 @@ function install() {
     '<label class="photo-action">🖼️ Выбрать фото<input id="photoUpload" type="file" accept="image/*"></label></div>',
     '<div id="photoOcrStatus" class="photo-status" role="status">Фото обрабатывается на устройстве и не сохраняется на сервере.</div>',
     '<div id="photoOcrResult" hidden>',
+    '<details class="photo-source"><summary>🖼️ Посмотреть исходную фотографию</summary><img id="photoReference" alt="Исходная накладная" style="display:block;max-width:100%;max-height:560px;object-fit:contain;margin:10px 0;border-radius:8px"></details>',
     '<div class="photo-meta"><label class="photo-field">Поставщик<input id="photoSupplier" maxlength="160" placeholder="Указать поставщика"></label>',
     '<label class="photo-field">Дата фактического прихода<input id="photoReceivedDate" type="date" required></label></div>',
     '<div id="photoInvoiceInfo" style="font-size:12px;color:#b4c4d4;margin:8px 0"></div>',
@@ -108,9 +109,9 @@ function install() {
   const supplierNode = $('photoSupplier'), received = $('photoReceivedDate');
   const info = $('photoInvoiceInfo'), rawText = $('photoOcrText');
   const verified = $('photoVerified'), save = $('photoSave');
-  const capture = $('photoCapture'), upload = $('photoUpload');
+  const capture = $('photoCapture'), upload = $('photoUpload'), reference = $('photoReference');
   received.value = localDateKey();
-  let rows = [], invoiceNumber = '', busy = false, partialFailure = false;
+  let rows = [], invoiceNumber = '', busy = false, partialFailure = false, referenceUrl = null;
   const rowValid = r => String(r.article).trim().length >= 2 && String(r.article).trim().length <= 100
     && Number.isInteger(Number(r.quantity)) && Number(r.quantity) >= 1 && Number(r.quantity) <= 100000
     && String(r.name || '').length <= 300;
@@ -167,6 +168,9 @@ function install() {
     if (!file.type.startsWith('image/')) { status.textContent = 'Нужно выбрать изображение.'; return; }
     if (file.size > 25 * 1024 * 1024) { status.textContent = 'Максимальный размер фотографии — 25 МБ.'; return; }
     busy = true; save.disabled = true; result.hidden = true;
+    if (referenceUrl) URL.revokeObjectURL(referenceUrl);
+    referenceUrl = URL.createObjectURL(file);
+    reference.src = referenceUrl;
     status.textContent = 'Подготавливаю фотографию…';
     let worker = null;
     try {
@@ -179,6 +183,7 @@ function install() {
       await worker.setParameters({preserve_interword_spaces:'1'});
       const entire = (await worker.recognize(full)).data.text || '';
       status.textContent = 'Читаю таблицу с артикулами…';
+      await worker.setParameters({tessedit_pageseg_mode:'6'});
       const cropped = (await worker.recognize(table)).data.text || '';
       rawText.value = entire + (cropped ? '\n\n--- ТАБЛИЦА ---\n' + cropped : '');
       received.value = localDateKey();

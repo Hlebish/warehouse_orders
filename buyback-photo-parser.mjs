@@ -8,7 +8,13 @@ const vendorPatterns = [
 ];
 function classify(full) {
   const header = full.slice(0, 4500).toUpperCase();
-  return vendorPatterns.find(entry => entry.pattern.test(header))?.supplier || '';
+  const known = vendorPatterns.find(entry => entry.pattern.test(header))?.supplier;
+  if (known) return known;
+  // A cropped photograph may lose the supplier header; use recognizable article prefixes.
+  if (/\bFP\s*\d{2,5}\s+[A-Z0-9-]{2,8}\b/i.test(full)) return 'Форма Партс';
+  if (/\b(?:S\s+(?:SF|PC)\s+[A-Z0-9]{3,}|MOB\s+\d{4,}|0\s*451\s*\d{3}\s*\d{3})\b/i.test(full)) return 'ЕЛІТ-Україна';
+  if (/(?:^|\s)(?:[aа]\d{1,4}|G\d+\/\d+)\s+[A-Z0-9][A-Z0-9./-]{4,}\b/im.test(full)) return 'АвтоНова-Д Плюс';
+  return '';
 }
 function dateFromText(text) {
   const m = text.match(/(?:ВИДАТКОВА\s+)?НАКЛАДНА[\s\S]{0,100}?(?:від|от)\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/i);

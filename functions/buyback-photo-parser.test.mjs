@@ -58,3 +58,33 @@ test('Do not treat invoice headers and prices as item codes', () => {
     'ТОВ Форма Партс\nНакладна № S19-01885688 від 04.11.2026\nКод ЄДРПОУ 35494503\nРазом з ПДВ 14715,00'});
   assert.equal(result.rows.length,0);
 });
+
+
+test('Forma Parts: rescue FP code from targeted column OCR when full page has no rows', () => {
+  const result = parsePhotoInvoice({
+    fullText:'Форма Партс\nНакладна № S19-01885688 від 04.11.2026',
+    tableText:'Рахунок № S19-03607756 від 03.11.2026\nЗагальна кількість: Одна штука',
+    codeText:'FP 1704 F2-P'
+  });
+  assert.equal(result.supplier,'Форма Партс');
+  assert.equal(result.rows.length,1);
+  assert.equal(result.rows[0].article,'FP 1704 F2-P');
+  assert.equal(result.rows[0].needsReview,true);
+});
+
+test('Forma Parts: parse code when there is no space after FP', () => {
+  const result = parsePhotoInvoice({
+    fullText:'Форма Партс\nFP1704 F2-P 8512200090 Ліхтар задній шт 1 847,50'
+  });
+  assert.equal(result.rows[0]?.article,'FP1704 F2-P');
+});
+
+test('Do not duplicate fully recognized FP line from the secondary OCR pass', () => {
+  const row = 'FP 1704 F2-P 8512200090 Ліхтар задній шт 1 847,50';
+  const result = parsePhotoInvoice({
+    fullText:'Форма Партс\n' + row,
+    tableText:row,
+    codeText:'FP 1704 F2-P'
+  });
+  assert.equal(result.rows.length,1);
+});

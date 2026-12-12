@@ -11,9 +11,9 @@ function classify(full) {
   return vendorPatterns.find(entry => entry.pattern.test(header))?.supplier || '';
 }
 function dateFromText(text) {
-  const m = text.match(/(?:ВИДАТКОВА\s+)?НАКЛАДНА[\s\S]{0,100}?\b(?:від|от)\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/i);
+  const m = text.match(/(?:ВИДАТКОВА\s+)?НАКЛАДНА[\s\S]{0,100}?(?:від|от)\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/i);
   if (!m) {
-    const named = text.match(/(?:ВИДАТКОВА\s+)?НАКЛАДНА[^\n]{0,100}?\b(?:від|от)\s*(\d{1,2})\s+([\p{L}]+)\s+(\d{4})/iu);
+    const named = text.match(/(?:ВИДАТКОВА\s+)?НАКЛАДНА[^\n]{0,100}?(?:від|от)\s*(\d{1,2})\s+([\p{L}]+)\s+(\d{4})/iu);
     const months = {січня:1,лютого:2,березня:3,квітня:4,травня:5,червня:6,липня:7,серпня:8,вересня:9,жовтня:10,листопада:11,грудня:12,января:1,февраля:2,марта:3,апреля:4,мая:5,июня:6,июля:7,августа:8,сентября:9,октября:10,ноября:11,декабря:12};
     if (!named) return '';
     const month = months[named[2].toLowerCase()];
@@ -35,12 +35,12 @@ function quantityFromTail(tail, supplier) {
   // Suppliers place quantity before OR after unit/price. Only accept unambiguous matches.
   let m = null;
   if (supplier === 'ЕЛІТ-Україна') {
-    m = tail.match(/\bшт\.?\s+\d{1,6}[,.]\d{2}\s+(\d{1,4})(?=\s|$)/i)
-      || tail.match(/\b(\d{1,4})\s*шт\.?\b/i);
+    m = tail.match(/(?:^|\s)шт\.?\s+\d{1,6}[,.]\d{2}\s+(\d{1,4})(?=\s|$)/i)
+      || tail.match(/(?:^|\s)(\d{1,4})\s*шт\.?(?=\s|$)/i);
   } else if (supplier === 'АвтоНова-Д Плюс') {
-    m = tail.match(/\b(\d{1,4})\s*шт\.?\b/i) || tail.match(/\bшт\.?\s*(\d{1,4})\b/i);
+    m = tail.match(/(?:^|\s)(\d{1,4})\s*шт\.?(?=\s|$)/i) || tail.match(/(?:^|\s)шт\.?\s*(\d{1,4})(?=\s|$)/i);
   } else {
-    m = tail.match(/\bшт\.?\s*(\d{1,4})\b/i) || tail.match(/\b(\d{1,4})\s*шт\.?\b/i);
+    m = tail.match(/(?:^|\s)шт\.?\s*(\d{1,4})(?=\s|$)/i) || tail.match(/(?:^|\s)(\d{1,4})\s*шт\.?(?=\s|$)/i);
   }
   const q = m ? Number(m[1]) : NaN;
   return {quantity: Number.isInteger(q) && q > 0 && q <= 100000 ? q : 1, guessed: !Number.isInteger(q) || q < 1 || q > 100000};
@@ -48,7 +48,7 @@ function quantityFromTail(tail, supplier) {
 function nameFromTail(tail, supplier) {
   let value = spaced(tail);
   if (supplier === 'Форма Партс') value = value.replace(/^\d{9,12}\s+/, '');
-  value = value.split(/\s+\d{9,12}\b|\s+(?:шт|штук|од\.?)\b|\s+\d{1,6}[,.]\d{2}\b/i)[0];
+  value = value.split(/\s+\d{9,12}\b|\s+(?:шт|штук|од\.?)(?=\s|$)|\s+\d{1,6}[,.]\d{2}\b/i)[0];
   value = value.replace(/^[,:;.-]+|[,:;.-]+$/g, '').trim();
   if (!/[\p{L}]/u.test(value)) return '';
   return value.slice(0, 180);
@@ -66,7 +66,7 @@ function parseLine(line, supplier) {
   }
   if (!match && !supplier) {
     // Strict generic fallback: row index + article followed by a description and a unit.
-    match = /^\s*\d{1,3}\s+([A-Z0-9][A-Z0-9/.-]{4,})\s+(?=[\p{L}].*\bшт\b)/iu.exec(text);
+    match = /^\s*\d{1,3}\s+([A-Z0-9][A-Z0-9/.-]{4,})\s+(?=[\p{L}].*\sшт(?:\s|$))/iu.exec(text);
   }
   if (!match) return null;
   const article = spaced(match[1]).toUpperCase();

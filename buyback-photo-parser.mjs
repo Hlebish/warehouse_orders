@@ -64,7 +64,7 @@ function parseLine(line, supplier) {
   if (!text || /(?:ВСЬОГО|РАЗОМ|ЗАГАЛЬНА|КОМПЛЕКТАЦІЯ|ПІДСУМОК|КІЛЬКІСТЬ|НАКЛАДНА|ДОГОВІР|ЄДРПОУ|КОД\s+УКТ)/i.test(text.slice(0, 45))) return null;
   let match;
   if (supplier === 'Форма Партс') {
-    match = /\b(FP\s*\d{2,5}\s+[A-Z0-9][A-Z0-9-]{1,9})\b/i.exec(text);
+    match = /\b(F\s*P\s*\d{2,5}\s*[A-Z0-9][A-Z0-9-]{1,9})\b/i.exec(text);
   } else if (supplier === 'АвтоНова-Д Плюс') {
     match = /(?:^|\s)(?:\d{1,3}\s+)?(?:[aа]\d{1,4}|G\d{1,2}\/\d{1,2})\s+([A-Z0-9][A-Z0-9./-]{4,})\b/i.exec(text);
   } else if (supplier === 'ЕЛІТ-Україна') {
@@ -82,7 +82,31 @@ function parseLine(line, supplier) {
   const name = nameFromTail(tail, supplier);
   return {article, name, quantity, needsReview: guessed || !name};
 }
-export function parsePhotoInvoice({fullText = '', tableText = ''} = {}) {
+// A tightly cropped article column can be readable even when table rulings
+// make Tesseract omit the entire row from full-page recognition.
+function formaCodesFromColumn(codeText) {
+  const lines = String(codeText || '').split(/\r?\n/);
+  const extracted = [];
+  const candidate = /\bF\s*P[\s:.]*(\d{2,5})\s*([A-Z0-9][A-Z0-9-]{1,10})\b/ig;
+  for (const line of lines) {
+    const text = spaced(line).toUpperCase();
+    for (const m of text.matchAll(candidate)) {
+      const article = 'FP ' + m[1] + ' ' + m[2];
+      const rest = text.slice(m.index + m[0].length);
+      const q = quantityFromTail(rest,'Форма Партс');
+      extracted.push({
+        article,
+        name:nameFromTail(rest,'Форма Партс'),
+        quantity:q.quantity,
+        needsReview:true
+      });
+    }
+  }
+  // A partial fragment should not be silently accepted as a valid SKU.
+  // A user can re-shoot the table or correct the raw OCR text instead.
+  return extracted;
+}
+export function parsePhotoInvoice({fullText = '', tableText = '', codeText = ''} = {}) {
   const source = clean(fullText);
   const supplier = classify(source) || classify(clean(tableText));
   const sourceDate = dateFromText(source);
@@ -91,6 +115,10 @@ export function parsePhotoInvoice({fullText = '', tableText = ''} = {}) {
   const focusedRows = clean(tableText).split(/\r?\n/).map(line => parseLine(line, supplier)).filter(Boolean);
   // Do not concatenate two OCR passes: that would double every item in the invoice.
   // Identical article rows in a *single* pass must stay separate (actual duplicate lines).
-  const rows = focusedRows.length >= fullRows.length ? focusedRows : fullRows;
+  let rows = focusedRows.length >= fullRows.length ? focusedRows : fullRows;
+  if (supplier === 'Форма Партс') {
+    const columnRows = formaCodesFromColumn(codeText);
+    if (columnRows.length > rows.length) rows = columnRows;
+  }
   return {supplier, invoiceNumber, sourceDate, rows, recognizedText: source, focusedText:clean(tableText)};
 }

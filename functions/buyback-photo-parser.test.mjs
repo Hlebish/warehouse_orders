@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parsePhotoInvoice} from '../buyback-photo-parser.mjs';
+
+test('Forma Parts: article, quantity, document date and supplier', () => {
+  const result = parsePhotoInvoice({fullText: [
+    'Форма Партс',
+    'Накладна № S19-01885688 від 04.11.2026',
+    '1 FP 1704 F2-P 8512200090 Ліхтар задній шт 1 847,50 847,50',
+    '2 FP 4819 R1-E 8512200090 Фара передня шт 2 1175,00'
+  ].join('\n')});
+  assert.equal(result.supplier, 'Форма Партс');
+  assert.equal(result.invoiceNumber, 'S19-01885688');
+  assert.equal(result.sourceDate, '2026-11-04');
+  assert.deepEqual(result.rows.map(r => [r.article,r.quantity]),[['FP 1704 F2-P',1],['FP 4819 R1-E',2]]);
+});
+
+test('АвтоНова: numeric identifiers and quantity BEFORE unit', () => {
+  const result = parsePhotoInvoice({fullText: [
+    'ТОВ АвтоНова-Д Плюс',
+    'Видаткова накладна № АПА0688951 від 09.11.2026',
+    '1 a102 148351 Прокладка фільтра оливи ELRING 7326909890 1 шт 314,55',
+    '2 a102 30103332 Кришка AND 8302300090 6 шт 205,95',
+    '3 a102 TH699487J Термостат CALORSTAT 9032108000 1 шт 803,25',
+    '4 a82 263600 Сальник колінчастого вала 4016995290 1 шт 497,30',
+    '5 G5/10 057198405B Ущільнювачі VAG 4016930090 1 шт 1628,15'
+  ].join('\n')});
+  assert.equal(result.rows.length,5);
+  assert.equal(result.rows[1].quantity,6);
+  assert.equal(result.rows[4].article,'057198405B');
+});
+
+test('ЕЛІТ: preserves duplicate article rows, spaces, leading zero, and named month date', () => {
+  const result = parsePhotoInvoice({fullText: [
+    'ТОВ ЕЛІТ-Україна',
+    'ВИДАТКОВА НАКЛАДНА № DP26F097916 від 09 листопада 2026 р.',
+    'S SF VF7804 Повітряний фільтр STARLINE 8421310000 X шт 211,05 1 211,05',
+    'MOB 157411 Моторна олива 10W40 4л Mobil 2710198700 X шт 857,85 1 857,85',
+    'MOB 157411 Моторна олива 10W40 4л Mobil 2710198700 X шт 857,85 1 857,85',
+    '0 451 103 310 Масляний фільтр BOSCH 8421230000 X шт 155,45 1 155,45',
+    'S SF VF7845 Повітряний фільтр STARLINE 8421310000 X шт 165,20 1 165,20'
+  ].join('\n')});
+  assert.equal(result.sourceDate, '2026-11-09');
+  assert.deepEqual(result.rows.map(r => r.article),[
+    'S SF VF7804','MOB 157411','MOB 157411','0 451 103 310','S SF VF7845'
+  ]);
+  assert.equal(result.rows[3].quantity,1);
+});
+
+test('Choose better OCR pass without doubling rows', () => {
+  const fullText = 'Форма Партс\n1 FP 1704 F2-P 8512200090 Ліхтар задній шт 1 847,50';
+  const tableText = '1 FP 1704 F2-P 8512200090 Ліхтар задній шт 1 847,50';
+  assert.equal(parsePhotoInvoice({fullText,tableText}).rows.length,1);
+});
+
+test('Do not treat invoice headers and prices as item codes', () => {
+  const result = parsePhotoInvoice({fullText:
+    'ТОВ Форма Партс\nНакладна № S19-01885688 від 04.11.2026\nКод ЄДРПОУ 35494503\nРазом з ПДВ 14715,00'});
+  assert.equal(result.rows.length,0);
+});

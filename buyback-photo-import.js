@@ -3,7 +3,7 @@ import { getAuth } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-aut
 import { getFirestore, collection, doc, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 import { localDateKey, validReceivedDate } from './buyback-dates.mjs?v=2026.11.12.05';
-import { parsePhotoInvoice } from './buyback-photo-parser.mjs?v=2026.12.12.2';
+import { parsePhotoInvoice } from './buyback-photo-parser.mjs?v=2026.12.12.3';
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 const auth = getAuth(app);

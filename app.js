@@ -3401,7 +3401,8 @@ async function saveCollection(orderId,index,originalArticles,actorId,actorName,f
       if(!articlesContentEqual(current.articles||[],originalArticles))throw new Error('Состав заказа изменился. Откройте карточку заново.');
       const articles=normalizeArticles(current.articles||[]);
       const live=state.orders.find(order=>order.id===orderId);
-      if(!live||isArticleRemovedByDefect(live,index,articles[index])||articles[index].collected===nextCollected)
+      if(articles[index].collected===nextCollected)return null;
+      if(!live||isArticleRemovedByDefect(live,index,articles[index]))
         throw new Error('Позиция уже изменена. Проверьте заказ.');
       articles[index].collected=nextCollected;
       const allCollected=areOrderArticlesReady(articles,live.entries);
@@ -3430,6 +3431,7 @@ async function saveCollection(orderId,index,originalArticles,actorId,actorName,f
       for(const entry of entries)transaction.set(doc(db,'orders',o.id,'entries',entry.id),entryToCloud(entry));
       return {patch,entries,started,becameAssembled:patch.status==='Собран'};
     });
+    if(!result){toast('Позиция уже изменена. Проверьте заказ.');return;}
     if(nextCollected)toast('Фото сохранено · '+item.article);
     const latest=state.orders.find(order=>order.id===o.id);
     if(latest){

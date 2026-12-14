@@ -69,6 +69,18 @@ function harness(order=base(),options={}){
   vm.runInContext(between('function entryToCloud(', 'function entryFromCloud('),context);
   vm.runInContext(between('function normalizeArticles(', 'function parseOrderClipboardText('),context);
   vm.runInContext(between('function isArticleRemovedByDefect(', 'async function saveArticles('),context);
+  // Simulate accepting a camera shot and wait for its asynchronous change handler.
+  let picker;
+  context.document={createElement:()=>picker={setAttribute(){},click(){},files:[{name:'camera.jpg'}]}};
+  context.uploadPhotos=async(id,entry)=>['https://photos.test/'+id+'/'+entry];
+  context.assertPhotoSession=uid=>assert.equal(uid,context.signedInUser.uid);
+  const toggle=context.toggleArticleCollected;
+  context.toggleArticleCollected=async index=>{
+    picker=null;
+    await toggle(index);
+    if(picker)await picker.onchange();
+  };
+
   return {
     context,store,attempts,effects,
     remote:()=>store.get('orders/'+order.id),
@@ -368,6 +380,7 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  };
  function $(id){return {modalBody:body,modalTitle:title,orderCardManagement:management}[id]||null;}
  vm.createContext(context);vm.runInContext(between('function canQuickShipOrder(', 'function orderDeliveryFields('),context);vm.runInContext(between('function orderCardIcon(', 'function openOrderActionCategory('),context);
+ vm.runInContext(between('function collectionPhotosHtml(', 'function toggleArticleCollected('),context);
  context.openOrder(order.id);
  assert.equal(modal.dataset.orderCardTab,'orderCardActions');
  const first=rendered.at(-1);

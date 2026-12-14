@@ -38,6 +38,18 @@ function harness(order,overrides={}){
  vm.runInContext(between('function normalizeArticles(', 'function parseOrderClipboardText('),context);
  vm.runInContext(between('function existingOrderNumber(', 'function orderDeliveryFields('),context);
  vm.runInContext(between('function isArticleRemovedByDefect(', 'async function toggleAssemblyProgress('),context);
+  // Simulate accepting a camera shot and wait for its asynchronous change handler.
+  let picker;
+  context.document={createElement:()=>picker={setAttribute(){},click(){},files:[{name:'camera.jpg'}]}};
+  context.uploadPhotos=async(id,entry)=>['https://photos.test/'+id+'/'+entry];
+  context.assertPhotoSession=uid=>assert.equal(uid,context.signedInUser.uid);
+  const toggle=context.toggleArticleCollected;
+  context.toggleArticleCollected=async index=>{
+    picker=null;
+    await toggle(index);
+    if(picker)await picker.onchange();
+  };
+
  return {context,data,events};
 }
 const base=()=>({id:'o',number:'1',status:'Создан',entries:[],articles:[{article:'A',quantity:1,collected:true},{article:'B',quantity:1,collected:false}]});

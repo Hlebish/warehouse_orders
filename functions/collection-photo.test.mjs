@@ -1,0 +1,67 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {randomUUID} from 'node:crypto';
+import {areOrderArticlesReady} from '../order-workflow.mjs';
+import {buildOrderHistory} from '../order-history.mjs';
+
+const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+function setup(){
+  const order={id:'a',status:'Создан',articles:[{article:'FP1',quantity:1,collected:false}],entries:[]};
+  const inputs=[],writes=[],uploads=[],noop=()=>{};
+  const ctx=vm.createContext({
+    order,selectedId:'a',state:{orders:[order],role:'warehouse'},signedInUser:{uid:'worker'},profileName:'Склад',
+    document:{createElement:()=>({setAttribute(k,v){this[k]=v},click(){inputs.push(this)}})},
+    crypto:{randomUUID},isShipmentLocked:()=>false,hasPendingDefect:()=>false,areOrderArticlesReady,
+    uploadPhotos:async(id,entry,files)=>{uploads.push({id,entry,files});return ['https://photo/'+entry]},
+    assertPhotoSession:noop,isoNow:()=>new Date().toISOString(),db:{},doc:(_, ...args)=>args.join('/'),
+    runTransaction:(_,fn)=>fn({get:async()=>({exists:()=>true,data:()=>order}),update:noop,set:(path,e)=>writes.push({path,e})}),
+    entryToCloud:e=>e,serverCache:new Map(),saveOrdersCache:noop,render:noop,modal:{hidden:true},
+    writeAudit:noop,queuePush:noop,toast:noop,esc:s=>s
+  });
+  const helpers=['normalizeArticles','articlesContentEqual'].map(name=>source.split('\n').find(s=>s.startsWith('function '+name+'(')));
+  vm.runInContext([...helpers,source.slice(source.indexOf('function isArticleRemovedByDefect('),source.indexOf('async function toggleAssemblyProgress('))].join('\n'),ctx);
+  return {ctx,order,inputs,writes,uploads};
+}
+test('opening camera and cancelling leave order untouched',()=>{
+  const {ctx,inputs,writes,uploads}=setup();
+  ctx.toggleArticleCollected(0);
+  assert.equal(inputs[0].capture,'environment');
+  assert.equal(inputs[0].accept,'image/*');
+  inputs[0].onchange();
+  assert.equal(writes.length+uploads.length,0);
+});
+test('each collection retains a distinct image after undo and re-collection',async()=>{
+  const {ctx,order,inputs,writes,uploads}=setup();
+  for(let i=0;i<2;i++){
+    ctx.toggleArticleCollected(0);
+    inputs[i].files=[{name:'pic.jpg'}];
+    await inputs[i].onchange();
+    assert.equal(order.status,'Собран');
+    const {entry}=uploads[i];
+    const record=writes.find(w=>w.path==='orders/a/entries/'+entry).e;
+    assert.equal(record.articleIndex,0);
+    assert.equal(record.photos[0],'https://photo/'+entry);
+    assert.ok(ctx.collectionPhotosHtml(order,order.articles[0],0).includes(record.photos[0]));
+    assert.equal(ctx.collectionPhotosHtml(order,order.articles[0],1),'');
+    await ctx.toggleArticleCollected(0);
+    assert.equal(order.status,'Создан');
+    assert.equal(inputs.length,i+1);
+  }
+  assert.equal(buildOrderHistory(order).filter(event=>event.entry?.photos?.length).length,2);
+});
+test('failed upload or changed article cannot mark the position',async()=>{
+  const {ctx,order,inputs,writes}=setup();
+  ctx.uploadPhotos=async()=>{throw Error('offline')};
+  ctx.toggleArticleCollected(0);
+  inputs[0].files=[{}];
+  await inputs[0].onchange();
+  ctx.uploadPhotos=async()=>['https://photo/changed'];
+  ctx.toggleArticleCollected(0);
+  order.articles[0].article='FP2';
+  inputs[1].files=[{}];
+  await inputs[1].onchange();
+  assert.equal(writes.length,0);
+  assert.equal(order.articles[0].collected,false);
+});

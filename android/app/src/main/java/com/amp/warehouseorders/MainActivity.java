@@ -108,6 +108,25 @@ public class MainActivity extends AppCompatActivity {
     private String pendingNotificationLink = "";
     private GoogleSignInClient googleSignInClient;
     private ValueCallback<Uri[]> filePathCallback;
+    private Uri captureUri;
+    private File captureFile;
+
+    private Intent collectionCameraIntent() throws java.io.IOException {
+        File directory = new File(getCacheDir(), "collection");
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new java.io.IOException("Camera cache unavailable");
+        File[] oldFiles = directory.listFiles();
+        if (oldFiles != null) for (File file : oldFiles) {
+            if (file.lastModified() < System.currentTimeMillis() - 86400000L) file.delete();
+        }
+        captureFile = File.createTempFile("capture-", ".jpg", directory);
+        captureUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", captureFile);
+        Intent camera = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+        camera.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, captureUri);
+        camera.setClipData(ClipData.newRawUri("Фото сборки", captureUri));
+        camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return camera;
+    }
+
     private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -233,11 +252,20 @@ public class MainActivity extends AppCompatActivity {
                 }
                 MainActivity.this.filePathCallback = callback;
                 try {
-                    Intent chooserIntent = fileChooserParams.createIntent();
+                    boolean camera = fileChooserParams.isCaptureEnabled()
+                            && view.getUrl() != null && view.getUrl().startsWith(SITE_URL)
+                            && java.util.Arrays.asList(fileChooserParams.getAcceptTypes()).contains("image/*");
+                    Intent chooserIntent = camera ? collectionCameraIntent() : fileChooserParams.createIntent();
                     startActivityForResult(chooserIntent, FILE_CHOOSER_REQUEST);
                     return true;
                 } catch (Exception error) {
+                    if (captureFile != null) captureFile.delete();
+                    captureUri = null;
+                    captureFile = null;
                     MainActivity.this.filePathCallback = null;
+                    if (fileChooserParams.isCaptureEnabled()) {
+                        android.widget.Toast.makeText(MainActivity.this, "Не удалось открыть камеру", android.widget.Toast.LENGTH_LONG).show();
+                    }
                     return false;
                 }
             }
@@ -1151,7 +1179,14 @@ public class MainActivity extends AppCompatActivity {
         if (requestCode == FILE_CHOOSER_REQUEST) {
             if (filePathCallback != null) {
                 Uri[] results = null;
-                if (resultCode == RESULT_OK && data != null) {
+                if (captureUri != null) {
+                    // Camera apps commonly return a null Intent when EXTRA_OUTPUT is supplied.
+                    revokeUriPermission(captureUri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    if (resultCode == RESULT_OK && captureFile.length() > 0) results = new Uri[]{captureUri};
+                    else captureFile.delete();
+                    captureUri = null;
+                    captureFile = null;
+                } else if (resultCode == RESULT_OK && data != null) {
                     results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
                     // Some Android photo-picker providers return the selected URI only
                     // through Intent data/ClipData; preserve it if parseResult is empty.

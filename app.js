@@ -3256,7 +3256,7 @@ if((o.articles||[]).length){
     const collectedControl=removedByDefect
       ?'<span class="field-hint">Не участвует в сборке</span>'
       :(state.role==='warehouse'||canManageUsers)&&!shipmentLocked
-        ?button(collected?orderCardIcon('check')+' Собрано':'Отметить сборку','toggle-collected:'+i,'small-button '+(collected?'good':'primary-soft')).replace('<button ','<button aria-pressed="'+String(collected)+'" ')
+        ?button(collected?orderCardIcon('check')+' Собрано':'📷 Отметить сборку','toggle-collected:'+i,'small-button '+(collected?'good':'primary-soft')).replace('<button ','<button aria-pressed="'+String(collected)+'" ')
         :'<button type="button" class="small-button role-action-locked" disabled aria-disabled="true" title="Отмечать сборку может кладовщик или администратор"><span class="role-action-ban" aria-hidden="true">🚫</span>'+(collected?'✓ Собрано':'☐ Собрано')+'</button>';
     const pendingItemDefect=itemDefects.some(e=>!e.decision),display=orderArticleDisplay(x.article);
     const stateText=removedByDefect?'Не отгружается':pendingItemDefect?'Ожидает решения':progress.lines[i].state==='ready'&&!collected?'Готово':'';
@@ -3265,6 +3265,7 @@ if((o.articles||[]).length){
       <div class="article-main"><div class="order-article-identity"><b>${esc(display.code)}</b><button type="button" class="article-copy-button" data-action="copy-order-article:${i}" aria-label="Копировать артикул" title="Копировать артикул">${orderCardIcon('copy')}</button><span class="order-article-quantity">${Number(x.quantity)||1} шт.</span></div>
       ${display.description?'<div class="order-article-description">'+esc(display.description)+'</div>':''}
       <div class="order-article-location">${orderCardIcon('pin')}<small class="warehouse-map-address" data-map-location-article="${esc(String(x.article||''))}">Адрес: загружается…</small></div>
+      ${collectionPhotosHtml(o,x,i)}
       ${itemDefects.length||removedByDefect||stateText?`<div class="order-article-state">${itemDefects.length?'<span class="defect-article-badge">'+(pendingItemDefect?(isManager||canManageUsers?'Рассмотреть':'Ожидает решения'):'Дефект')+'</span>':''}${removedByDefect?'<span class="removed-article-badge">УДАЛЕНА ИЗ ЗАКАЗА</span>':''}${stateText?'<small>'+stateText+'</small>':''}</div>`:''}
       </div><div class="order-article-controls">${collectedControl}<button type="button" class="small-button primary-soft" data-action="show-on-map" data-map-index="${i}" data-map-article="${esc(String(x.article||''))}">${orderCardIcon('map')} 3D-карта</button>${defectButton}<details class="order-article-menu"><summary aria-label="Дополнительные действия с артикулом" title="Дополнительные действия">${orderCardIcon('more')}</summary><div class="order-article-menu-content">${button('История брака','article-defect-history:'+i,'small-button primary-soft')}</div></details></div>
     </div>`;
@@ -3345,7 +3346,16 @@ function autoAssemblyStartPatch(current,now,actorId,actorName){
  return {assemblyInProgress:true,assemblyStartedAt:current.assemblyStartedAt||now,assemblyStartedBy:current.assemblyStartedBy||actorId,assemblyStartedByName:current.assemblyStartedByName||actorName};
 }
 
-async function toggleArticleCollected(index){
+function collectionPhotosHtml(order,item,index){
+  const photos=(order.entries||[]).filter(entry=>entry.kind==='system'&&entry.articleIndex===index&&entry.article===item.article)
+    .flatMap(entry=>entry.photos||[]).filter(url=>typeof url==='string'&&url.startsWith('https://'));
+  if(!photos.length)return '';
+  return '<div class="photo-grid" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">'+photos.map((url,n)=>
+    `<button type="button" class="small-button" style="padding:0;overflow:hidden" data-photo="${esc(url)}"><img loading="lazy" decoding="async" style="width:56px;height:56px;object-fit:cover" src="${esc(url)}" alt="Фото сборки ${esc(item.article)}, ${n+1}"></button>`
+  ).join('')+'</div>';
+}
+
+function toggleArticleCollected(index){
   const o=state.orders.find(x=>x.id===selectedId);
   if(!o||!signedInUser||!(state.role==='warehouse'||canManageUsers)||!Number.isInteger(index))return;
   const item=o.articles?.[index];
@@ -3356,30 +3366,56 @@ async function toggleArticleCollected(index){
   if(isShipmentLocked(o)){toast('Выданный заказ нельзя вернуть в сборку.');return;}
   const nextCollected=item.collected!==true;
   const actorId=signedInUser.uid,actorName=profileName||roles[state.role]||'Сотрудник';
+  const originalArticles=normalizeArticles(o.articles);
+  const save=file=>saveCollection(o.id,index,originalArticles,actorId,actorName,file);
+  if(!nextCollected)return save(null);
+  // Keep the picker in the original click gesture. Cancellation starts no write.
+  const picker=document.createElement('input');
+  picker.type='file';
+  picker.accept='image/*';
+  picker.setAttribute('capture','environment');
+  picker.onchange=()=>{if(picker.files?.[0])return save(picker.files[0]);};
+  picker.click();
+}
+
+async function saveCollection(orderId,index,originalArticles,actorId,actorName,file){
+  const o=state.orders.find(order=>order.id===orderId),item=o?.articles?.[index];
+  const nextCollected=!originalArticles[index].collected;
+  if(collectionWritesInFlight.has(orderId)){toast('Дождитесь сохранения предыдущей позиции.');return;}
+  if(!item||signedInUser?.uid!==actorId||!(state.role==='warehouse'||canManageUsers)||
+     !articlesContentEqual(o.articles,originalArticles)||isShipmentLocked(o)||isArticleRemovedByDefect(o,index,item)||
+     (item.collected===true)===nextCollected){toast('Заказ изменился. Проверьте позицию ещё раз.');return;}
+  if(nextCollected&&!file)return;
   const collectionEntryId=crypto.randomUUID(),statusEntryId=crypto.randomUUID(),assemblyEntryId=crypto.randomUUID(),assemblyFinishId=crypto.randomUUID();
   collectionWritesInFlight.add(o.id);
   try{
+    if(nextCollected)toast('Сохраняю фото сборки…');
+    const photos=nextCollected?await uploadPhotos(orderId,collectionEntryId,[file]):[];
+    if(nextCollected&&!photos[0])throw new Error('Не удалось загрузить фотографию.');
+    assertPhotoSession(actorId);
     const result=await runTransaction(db,async transaction=>{
       const ref=doc(db,'orders',o.id),snap=await transaction.get(ref);
       if(!snap.exists())throw new Error('Заказ уже удалён.');
       const current=snap.data();
       if(isShipmentLocked(current))throw new Error('Заказ уже выдан. Обновите карточку.');
-      if(!articlesContentEqual(current.articles||[],o.articles||[]))throw new Error('Состав заказа изменился. Откройте карточку заново.');
+      if(!articlesContentEqual(current.articles||[],originalArticles))throw new Error('Состав заказа изменился. Откройте карточку заново.');
       const articles=normalizeArticles(current.articles||[]);
-      if((articles[index].collected===true)===nextCollected)return null;
+      const live=state.orders.find(order=>order.id===orderId);
+      if(!live||isArticleRemovedByDefect(live,index,articles[index])||articles[index].collected===nextCollected)
+        throw new Error('Позиция уже изменена. Проверьте заказ.');
       articles[index].collected=nextCollected;
-      const allCollected=areOrderArticlesReady(articles,o.entries);
+      const allCollected=areOrderArticlesReady(articles,live.entries);
       const now=isoNow();
       const patch={articles,updatedAt:now,updatedBy:actorId,updatedByName:actorName};
-      const entries=[{id:collectionEntryId,kind:'system',article:articles[index].article,articleIndex:index,text:`Артикул ${articles[index].article}: ${nextCollected?'собран':'снята отметка сборки'}.`,authorId:actorId,author:actorName,createdAt:now,photos:[]}];
-      const started=nextCollected&&canAutoStartAssembly(current,o.entries,index);
+      const entries=[{id:collectionEntryId,kind:'system',article:articles[index].article,articleIndex:index,text:`Артикул ${articles[index].article}: ${nextCollected?'собран':'снята отметка сборки'}.`,authorId:actorId,author:actorName,createdAt:now,photos}];
+      const started=nextCollected&&canAutoStartAssembly(current,live.entries,index);
       if(started){
         Object.assign(patch,autoAssemblyStartPatch(current,now,actorId,actorName));
         entries.unshift({id:assemblyEntryId,kind:'system',text:'Начата сборка заказа.',authorId:actorId,author:actorName,createdAt:now,photos:[]});
       }
       // Preserve the existing automatic Created -> Assembled workflow.
       // Collection checkboxes must not overwrite a manager's later decision.
-      if(allCollected&&current.status==='Создан'&&!hasPendingDefect(o)){
+      if(allCollected&&current.status==='Создан'&&!hasPendingDefect(live)){
         Object.assign(patch,{status:'Собран',assembledAt:now,assemblyInProgress:false});
         entries.push({id:statusEntryId,kind:'system',text:'Заказ собран. Все позиции отмечены как собранные.',authorId:actorId,author:actorName,createdAt:now,photos:[]});
       }else if(!allCollected&&current.status==='Собран'){
@@ -3394,7 +3430,7 @@ async function toggleArticleCollected(index){
       for(const entry of entries)transaction.set(doc(db,'orders',o.id,'entries',entry.id),entryToCloud(entry));
       return {patch,entries,started,becameAssembled:patch.status==='Собран'};
     });
-    if(!result)return;
+    if(nextCollected)toast('Фото сохранено · '+item.article);
     const latest=state.orders.find(order=>order.id===o.id);
     if(latest){
       Object.assign(latest,result.patch);
@@ -6156,7 +6192,7 @@ document.addEventListener('click',e=>{
   if(viberPhoto){e.preventDefault();e.stopPropagation();sharePhotoViaViber(viberPhoto.dataset.viberPhoto,viberPhoto.dataset.viberContext||'Фото из заказа');return;}
   const viber=e.target.closest('[data-action^="viber-chat:"]');
   if(viber){e.preventDefault();shareChatMessageViaViber(viber.dataset.action.split(':').slice(1).join(':'));return;}
-const notice=e.target.closest('[data-open-notification]');if(notice){const id=notice.dataset.openNotification,target=notice.dataset.notificationTarget;if(target==='chat'){closeModal();openChat();}else if(id)openOrder(id);return}const open=e.target.closest('[data-open]');if(open){e.preventDefault();openOrder(open.dataset.open,{tab:open.classList.contains('row-open-comments')?'orderCardActions':null});return}const nav=e.target.closest('.nav-item');if(nav){if(nav.dataset.action==='returns'){closeSidebar(true);history.replaceState({},'',location.pathname+location.search);showReturns();return;}if(nav.dataset.action==='clients'){closeSidebar(true);openClientsDirectory();return;}if(nav.dataset.action==='products'){closeSidebar(true);openProductsDirectory();return;}if(nav.dataset.filter){activeFilter=nav.dataset.filter;render();closeSidebar();return;}}if(e.target===$('sidebarBackdrop')){closeSidebar();return}if(e.target===$('imageViewer')||e.target===$('closeImageViewer')){closeImageViewer();return}const defectArticle=e.target.closest('[data-defect-article]');if(defectArticle&&!e.target.closest('[data-action],.order-article-menu')){const o=state.orders.find(x=>x.id===selectedId);const idx=Number(defectArticle.dataset.defectArticle);const pending=(o?.entries||[]).find(x=>x.kind==='defect'&&!x.decision&&(Number.isInteger(x.articleIndex)?x.articleIndex===idx:x.article===o?.articles?.[idx]?.article));if(pending){if(!(isManagerRole()||canManageUsers)){toast('Решение по дефекту может вынести менеджер.');return;}showModal('Решение по дефекту',`<div class="defect-decision-modal"><div class="defect-modal-intro"><span class="defect-modal-icon">⚠</span><div><div class="defect-modal-kicker">ТРЕБУЕТСЯ РЕШЕНИЕ</div><h3>${esc(pending.article||'Артикул не указан')}</h3><p>Позиция ${idx+1} · Заказ № ${esc(o?.number||'')}</p></div></div><section class="defect-modal-section"><div class="defect-modal-section-title">📝 Описание дефекта</div>${splitDefectDescription(pending.text).type?`<span class="smart-defect-type">${esc(splitDefectDescription(pending.text).type)}</span>`:''}<div class="defect-modal-comment">${esc(splitDefectDescription(pending.text).description||'Описание не добавлено.')}</div></section><section class="defect-modal-section"><div class="defect-modal-section-title">📷 Фотографии дефекта <span>${(pending.photos||[]).length}</span></div>${pending.photos?.length?`<div class="defect-modal-photos">${pending.photos.map((p,n)=>'<div class="order-photo-share"><img src="'+esc(p)+'" alt="Фото дефекта '+(n+1)+'" data-photo="'+esc(p)+'"><button type="button" class="small-button primary-soft" data-viber-photo="'+esc(p)+'" data-viber-context="'+esc(o?.client||'Клиент')+'">Отправить в Viber</button></div>').join('')}</div>`:'<div class="defect-modal-no-photos">Фото к этому дефекту не прикреплены</div>'}</section><div class="defect-modal-action-hint">Выберите решение по этой позиции:</div></div>`,[button('← Назад к заказу','back-detail','small-button defect-action-back'),button('✓ Подтвердить дефект','defect-confirm:'+pending.id,'small-button good defect-action-button defect-action-approve'),button('↗ Удалить позицию из заказа','defect-remove:'+pending.id,'small-button danger defect-action-button defect-action-remove'),button('✕ Отменить заказ','defect-cancel:'+pending.id,'small-button danger defect-action-button defect-action-cancel')],'РЕШЕНИЕ ПО ДЕФЕКТУ');return;}}const defectReview=e.target.closest('[data-action^="review-defect:"]');
+const notice=e.target.closest('[data-open-notification]');if(notice){const id=notice.dataset.openNotification,target=notice.dataset.notificationTarget;if(target==='chat'){closeModal();openChat();}else if(id)openOrder(id);return}const open=e.target.closest('[data-open]');if(open){e.preventDefault();openOrder(open.dataset.open,{tab:open.classList.contains('row-open-comments')?'orderCardActions':null});return}const nav=e.target.closest('.nav-item');if(nav){if(nav.dataset.action==='returns'){closeSidebar(true);history.replaceState({},'',location.pathname+location.search);showReturns();return;}if(nav.dataset.action==='clients'){closeSidebar(true);openClientsDirectory();return;}if(nav.dataset.action==='products'){closeSidebar(true);openProductsDirectory();return;}if(nav.dataset.filter){activeFilter=nav.dataset.filter;render();closeSidebar();return;}}if(e.target===$('sidebarBackdrop')){closeSidebar();return}if(e.target===$('imageViewer')||e.target===$('closeImageViewer')){closeImageViewer();return}const defectArticle=e.target.closest('[data-defect-article]');if(defectArticle&&!e.target.closest('[data-action],[data-photo],.order-article-menu')){const o=state.orders.find(x=>x.id===selectedId);const idx=Number(defectArticle.dataset.defectArticle);const pending=(o?.entries||[]).find(x=>x.kind==='defect'&&!x.decision&&(Number.isInteger(x.articleIndex)?x.articleIndex===idx:x.article===o?.articles?.[idx]?.article));if(pending){if(!(isManagerRole()||canManageUsers)){toast('Решение по дефекту может вынести менеджер.');return;}showModal('Решение по дефекту',`<div class="defect-decision-modal"><div class="defect-modal-intro"><span class="defect-modal-icon">⚠</span><div><div class="defect-modal-kicker">ТРЕБУЕТСЯ РЕШЕНИЕ</div><h3>${esc(pending.article||'Артикул не указан')}</h3><p>Позиция ${idx+1} · Заказ № ${esc(o?.number||'')}</p></div></div><section class="defect-modal-section"><div class="defect-modal-section-title">📝 Описание дефекта</div>${splitDefectDescription(pending.text).type?`<span class="smart-defect-type">${esc(splitDefectDescription(pending.text).type)}</span>`:''}<div class="defect-modal-comment">${esc(splitDefectDescription(pending.text).description||'Описание не добавлено.')}</div></section><section class="defect-modal-section"><div class="defect-modal-section-title">📷 Фотографии дефекта <span>${(pending.photos||[]).length}</span></div>${pending.photos?.length?`<div class="defect-modal-photos">${pending.photos.map((p,n)=>'<div class="order-photo-share"><img src="'+esc(p)+'" alt="Фото дефекта '+(n+1)+'" data-photo="'+esc(p)+'"><button type="button" class="small-button primary-soft" data-viber-photo="'+esc(p)+'" data-viber-context="'+esc(o?.client||'Клиент')+'">Отправить в Viber</button></div>').join('')}</div>`:'<div class="defect-modal-no-photos">Фото к этому дефекту не прикреплены</div>'}</section><div class="defect-modal-action-hint">Выберите решение по этой позиции:</div></div>`,[button('← Назад к заказу','back-detail','small-button defect-action-back'),button('✓ Подтвердить дефект','defect-confirm:'+pending.id,'small-button good defect-action-button defect-action-approve'),button('↗ Удалить позицию из заказа','defect-remove:'+pending.id,'small-button danger defect-action-button defect-action-remove'),button('✕ Отменить заказ','defect-cancel:'+pending.id,'small-button danger defect-action-button defect-action-cancel')],'РЕШЕНИЕ ПО ДЕФЕКТУ');return;}}const defectReview=e.target.closest('[data-action^="review-defect:"]');
 if(defectReview){const idx=Number(defectReview.dataset.action.split(':')[1]);const o=state.orders.find(x=>x.id===selectedId);const pending=(o?.entries||[]).find(x=>x.kind==='defect'&&!x.decision&&(Number.isInteger(x.articleIndex)?x.articleIndex===idx:x.article===o?.articles?.[idx]?.article));if(pending){const articleButton=document.querySelector('[data-defect-article="'+idx+'"]');if(articleButton)articleButton.click();else toast('Не удалось открыть дефект этой позиции.');}return;}
 const defectPhotos=e.target.closest('[data-defect-photos]');
 if(defectPhotos){const o=state.orders.find(x=>x.id===selectedId),entry=o?.entries.find(x=>x.id===defectPhotos.dataset.defectPhotos);if(entry?.photos?.length){showModal('Фотографии дефекта','<div class="defect-work-photo-grid">'+entry.photos.map((p,n)=>'<img src="'+esc(p)+'" alt="Фото дефекта '+(n+1)+'" data-photo="'+esc(p)+'">').join('')+'</div>',[button('Назад к заказу','back-detail')],'ФОТО ДЕФЕКТА');}return;}

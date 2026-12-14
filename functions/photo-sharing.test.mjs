@@ -106,3 +106,16 @@ test('clipboard rejection does not open Viber with a missing photo',async()=>{
   openViber:()=>assert.fail('must not open before a successful copy')
  }),/Clipboard denied/);
 });
+
+test('Android shares the compressed JPEG bytes without transcoding to PNG',async()=>{
+ const original=new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'});
+ const file=photoFile(original);
+ assert.equal(file.name,'photo.jpg');
+ assert.equal(file.type,'image/jpeg');
+ let sent;
+ await deliverSharedPhoto(file,'apps',{
+  native:{sharePhoto:value=>{sent=value}},
+  readDataUrl:async value=>'data:'+value.type+';base64,'+Buffer.from(await value.arrayBuffer()).toString('base64')
+ });
+ assert.equal(sent,'data:image/jpeg;base64,/9j/2Q==');
+});

@@ -27,7 +27,7 @@ import { createForegroundSync } from './foreground-sync.mjs?v=2026.11.18.01';
 import { createInspectionItems } from './inspection-items.mjs?v=2026.11.20.06';
 import { createDirectChatReceipts, observeVisibleChatMessages } from './direct-chat-receipts.mjs?v=2026.12.03.direct-chat';
 import { createDirectChatNoticeSync } from './direct-chat-notices.mjs?v=2026.12.03.01';
-import { createPhotoSharing, decoratePhotoSharing, decorateDefectPhotoActions, deliverSharedPhoto, photoDataUrl } from './photo-sharing.mjs?v=2026.11.19.04';
+import { createPhotoSharing, decoratePhotoSharing, decorateDefectPhotoActions, deliverSharedPhoto, photoDataUrl } from './photo-sharing.mjs?v=2026.12.14.3';
 import { areOrderArticlesReady, canTransitionOrderStatus, statusAfterDefectDecision } from './order-workflow.mjs?v=2026.12.03.defect-assembly';
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_KEYS, normalizeNotificationSettings, groupNotifications, NOTIFICATION_SECTIONS, normalizeChatNotice, isChatReminder, notificationLink } from './notification-settings.mjs?v=2026.12.03.mentions';
 import { searchClients, searchProducts, findClientCandidates, clientPhone, clientAddress, clientComment } from './client-directory.mjs?v=2026.11.12.07';
@@ -133,7 +133,7 @@ const inspectionItems=createInspectionItems({
  preparePhotoPreviews:async files=>Promise.all((await readPhotos(files)).map(photoDataUrl)),
  upload:uploadInspectionPhotos
 });
-const photoSharing=createPhotoSharing({prepare:source=>Array.isArray(source)?createDefectPhotoCollage(source):fetchPhotoAsPng(source),notify:message=>toast(message)});
+const photoSharing=createPhotoSharing({prepare:source=>Array.isArray(source)?createDefectPhotoCollage(source):window.AndroidWarehouse?.sharePhotoToViber?fetchPhotoBlob(source):fetchPhotoAsPng(source),toPng:photoBlobAsPng,notify:message=>toast(message)});
 async function showArticleOnMap(article,addresses=[],articleIndex=null){
  if(!mapArticleQuery(article)){toast('В позиции не указан артикул.');return;}
  if(isPhoneDevice()||window.Capacitor?.isNativePlatform?.()){
@@ -1059,7 +1059,7 @@ onMessage(messaging,async payload=>{
     notify(message,orderId,target,target==='chat'?'chat':'orders');
   }
 });
-function stopCloud(){orderCommentCounts.clear();$('indexEntryHistory').disabled=false;$('indexEntryHistory').textContent='Обновить поиск по истории';$('entrySearchProgress').textContent='Поиск автоматически проверяет всю историю заказов.';clearStaffTemporaryPassword(true);lastBackendVersionCheck=0;clearArchiveLookup();persistOrderFormDraft();activeOrderFormDraft=null;fullOrderHistoryRequested=false;fullOrderHistoryReady=false;settleFullOrderHistory(false);if(generatorScreen.isOpen())closeModal();inspectionItems.stop();foregroundDataSync.reset();serverEntriesLoaded.clear();directPhotoCache.clear();directPhotoRequests.clear();flushOrdersCache();if(ordersRetryTimer!==null){clearTimeout(ordersRetryTimer);ordersRetryTimer=null}ordersRetryDelay=3000;ordersConnectionNoticeShown=false;ordersListenerBlocked=false;profileUnsubscribe?.();ordersUnsubscribe?.();chatUnsubscribe?.();chatBadgeUnsubscribe?.();chatUnreadReceiptUnsubscribe?.();notificationsUnsubscribe?.();profileUnsubscribe=ordersUnsubscribe=chatUnsubscribe=chatBadgeUnsubscribe=chatUnreadReceiptUnsubscribe=notificationsUnsubscribe=null;chatUnreadReceiptCount=0;chatLegacyUnread=false;chatUnread=false;for(const stop of entryUnsubscribes.values())stop();entryUnsubscribes.clear();for(const stop of defectEntryUnsubscribes.values())stop();defectEntryUnsubscribes.clear();serverCache.clear();state.orders=[];state.notices=[]}
+function stopCloud(){recentOrderPhotos.clear();orderCommentCounts.clear();$('indexEntryHistory').disabled=false;$('indexEntryHistory').textContent='Обновить поиск по истории';$('entrySearchProgress').textContent='Поиск автоматически проверяет всю историю заказов.';clearStaffTemporaryPassword(true);lastBackendVersionCheck=0;clearArchiveLookup();persistOrderFormDraft();activeOrderFormDraft=null;fullOrderHistoryRequested=false;fullOrderHistoryReady=false;settleFullOrderHistory(false);if(generatorScreen.isOpen())closeModal();inspectionItems.stop();foregroundDataSync.reset();serverEntriesLoaded.clear();directPhotoCache.clear();directPhotoRequests.clear();flushOrdersCache();if(ordersRetryTimer!==null){clearTimeout(ordersRetryTimer);ordersRetryTimer=null}ordersRetryDelay=3000;ordersConnectionNoticeShown=false;ordersListenerBlocked=false;profileUnsubscribe?.();ordersUnsubscribe?.();chatUnsubscribe?.();chatBadgeUnsubscribe?.();chatUnreadReceiptUnsubscribe?.();notificationsUnsubscribe?.();profileUnsubscribe=ordersUnsubscribe=chatUnsubscribe=chatBadgeUnsubscribe=chatUnreadReceiptUnsubscribe=notificationsUnsubscribe=null;chatUnreadReceiptCount=0;chatLegacyUnread=false;chatUnread=false;for(const stop of entryUnsubscribes.values())stop();entryUnsubscribes.clear();for(const stop of defectEntryUnsubscribes.values())stop();defectEntryUnsubscribes.clear();serverCache.clear();state.orders=[];state.notices=[]}
 let pendingOrderEntryFocus=(()=>{const params=new URLSearchParams(location.search);return params.get('order')&&params.get('entry')?{orderId:params.get('order'),entryId:params.get('entry')}:null;})();
 const serverEntriesLoaded=new Set();
 const orderCommentCounts=createVisibleCommentCounts({
@@ -3351,7 +3351,7 @@ function collectionPhotosHtml(order,item,index){
     .flatMap(entry=>entry.photos||[]).filter(url=>typeof url==='string'&&url.startsWith('https://'));
   if(!photos.length)return '';
   return '<div class="photo-grid" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">'+photos.map((url,n)=>
-    `<button type="button" class="small-button" style="padding:0;overflow:hidden" data-photo="${esc(url)}"><img loading="lazy" decoding="async" style="width:56px;height:56px;object-fit:cover" src="${esc(url)}" alt="Фото сборки ${esc(item.article)}, ${n+1}"></button>`
+    `<button type="button" class="collection-photo-open" style="display:block;padding:0;border:0;background:transparent;cursor:zoom-in" data-photo="${esc(url)}"><img loading="lazy" decoding="async" style="display:block;width:108px;height:108px;object-fit:cover" src="${esc(url)}" alt="Фото сборки ${esc(item.article)}, ${n+1}"></button>`
   ).join('')+'</div>';
 }
 
@@ -3812,12 +3812,17 @@ async function compressOrderPhoto(file){
  let image;
  try{image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Не удалось открыть фото'));img.src=url;});}
  finally{URL.revokeObjectURL(url);}
- const scale=Math.min(1,1600/Math.max(image.width,image.height)),canvas=document.createElement('canvas');
+ const scale=Math.min(1,2560/Math.max(image.width,image.height)),canvas=document.createElement('canvas');
  canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
  try{
   const context=canvas.getContext('2d');if(!context)throw new Error('Не удалось подготовить фото.');
+  context.imageSmoothingQuality='high';
   context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
-  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.78));
+  // Keep labels readable. Only unusually large frames need a second pass.
+  const encode=quality=>new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+  let blob=await encode(.94);
+  if(blob?.size>4*1024*1024)blob=await encode(.90)||blob;
+  if(blob?.size>8*1024*1024)throw new Error('Фото больше 8 МБ после сжатия.');
   if(!blob)throw new Error('Не удалось подготовить фото.');
   return blob;
  }finally{canvas.width=canvas.height=1;}
@@ -3856,6 +3861,20 @@ async function uploadPreparedPhoto(blob,path,item,report,{pathOnly=false}={}){
  item.url=await getDownloadURL(fileRef);return item.url;
 }
 function assertPhotoSession(uid){if(!uid||signedInUser?.uid!==uid)throw new Error('Учётная запись изменилась. Войдите заново.');}
+// Retain the exact uploaded bytes for sharing without a Storage round trip.
+const recentOrderPhotos=new Map();
+function rememberOrderPhoto(url,blob){
+ if(!blob.size||blob.size>8*1024*1024)return;
+ recentOrderPhotos.delete(url);
+ recentOrderPhotos.set(url,blob);
+ let bytes=0;
+ for(const value of recentOrderPhotos.values())bytes+=value.size;
+ while(bytes>20*1024*1024||recentOrderPhotos.size>24){
+  const oldest=recentOrderPhotos.keys().next().value;
+  bytes-=recentOrderPhotos.get(oldest).size;
+  recentOrderPhotos.delete(oldest);
+ }
+}
 const uploadedOrderPhotos=new WeakMap();
 async function uploadPhotos(orderId,entryId,files,{onProgress}={}){
  const uid=signedInUser?.uid;if(!uid)throw new Error('Войдите в приложение.');
@@ -3864,7 +3883,11 @@ async function uploadPhotos(orderId,entryId,files,{onProgress}={}){
   const key=JSON.stringify([uid,orderId,entryId,i]);
   let item=cache.get(key);
   if(!item){item={path:'orders/'+orderId+'/'+entryId+'/photo-'+(i+1)+'-'+crypto.randomUUID()+'.jpg',url:''};cache.set(key,item);}
-  assertPhotoSession(uid);return uploadPreparedPhoto(blob,item.path,item,report);
+  assertPhotoSession(uid);
+  const url=await uploadPreparedPhoto(blob,item.path,item,report);
+  assertPhotoSession(uid);
+  rememberOrderPhoto(url,blob);
+  return url;
  },{onProgress});
  assertPhotoSession(uid);return result;
 }
@@ -4335,14 +4358,21 @@ async function shareChatMessage(id){
   catch{toast('Поделиться не удалось. Используй «Копировать» в меню сообщения.');}
 }
 async function fetchPhotoBlob(url){
-  const response=await fetch(url,{mode:'cors'});
+  const cached=recentOrderPhotos.get(url);
+  if(cached)return cached;
+  const uid=signedInUser?.uid;
+  const orderPhoto=typeof url==='string'&&/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/orders%2f/i.test(url);
+  const response=await fetch(url,{mode:'cors',cache:orderPhoto?'force-cache':'default'});
   if(!response.ok)throw new Error(`Не удалось загрузить фото (HTTP ${response.status}).`);
   const source=await response.blob();
   if(!source.type.startsWith('image/'))throw new Error('Ссылка не вернула изображение.');
+  if(orderPhoto&&uid&&uid===signedInUser?.uid)rememberOrderPhoto(url,source);
   return source;
 }
 async function fetchPhotoAsPng(url){
-  const source=await fetchPhotoBlob(url);
+  return photoBlobAsPng(await fetchPhotoBlob(url));
+}
+async function photoBlobAsPng(source){
   if(source.type==='image/png')return source;
   if(typeof createImageBitmap!=='function')throw new Error('Браузер не умеет преобразовать фото для буфера обмена.');
   const bitmap=await createImageBitmap(source),canvas=document.createElement('canvas');

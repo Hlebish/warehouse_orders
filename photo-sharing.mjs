@@ -1,6 +1,9 @@
 export const VIBER_CHAT_URL='viber://chats';
 
-export function photoFile(blob,collage=false){return new File([blob],collage?'defect-collage.png':'photo.png',{type:'image/png'});}
+export function photoFile(blob,collage=false){
+ const ext=({'image/jpeg':'jpg','image/webp':'webp','image/png':'png'})[blob.type]||'png';
+ return new File([blob],(collage?'defect-collage':'photo')+'.'+ext,{type:ext==='png'?'image/png':blob.type});
+}
 export function canSharePhoto(file,nav){try{return typeof nav?.share==='function'&&(!nav.canShare||nav.canShare({files:[file]}));}catch{return false;}}
 export function isMobilePhotoSharing(nav){
  return nav?.userAgentData?.mobile===true||/Android|iPhone|iPad|iPod|Mobile/i.test(nav?.userAgent||'')||(/Macintosh/i.test(nav?.userAgent||'')&&nav?.maxTouchPoints>1);
@@ -46,7 +49,7 @@ export async function deliverSharedPhoto(file,target,{native,desktop,nav,readDat
  notify('Фото скопировано.');
 }
 
-export function createPhotoSharing({prepare,notify=()=>{}}){
+export function createPhotoSharing({prepare,toPng,notify=()=>{}}){
  let overlay=null,previousFocus=null,pendingBack=false;
  const remove=()=>{
   if(!overlay)return false;overlay.remove();overlay=null;
@@ -108,22 +111,41 @@ export function createPhotoSharing({prepare,notify=()=>{}}){
      }
     });actions.append(button);
    };
-   void prepare(source).then(blob=>{
+   const native=window.AndroidWarehouse;
+   desktop=window.warehouseDesktop;
+   const direct=!!native?.sharePhotoToViber;
+   const immediate=direct&&!collage&&!!native.sharePhoto;
+   const ready=prepare(source).then(blob=>photoFile(blob,collage));
+   const showOptions=file=>{
     if(overlay!==panel)return;
-    const file=photoFile(blob,collage),native=window.AndroidWarehouse;desktop=window.warehouseDesktop;
     status.textContent=collage?'Готово. В коллаже только фотографии.':'Выберите, куда отправить фото.';
-    send=target=>deliverSharedPhoto(file,target,{
-     native,desktop,nav:navigator,notify,
-     openViber:()=>{const link=document.createElement('a');link.href=VIBER_CHAT_URL;document.body.append(link);link.click();link.remove();}
-    });
-    const direct=!!native?.sharePhotoToViber,mobilePicker=isMobilePhotoSharing(navigator)&&canSharePhoto(file,navigator);
+    send=async target=>{
+     let image=file||await ready;
+     if(overlay!==panel)return;
+     if(target==='copy'&&image.type!=='image/png')image=photoFile(await toPng(image));
+     if(overlay!==panel)return;
+     return deliverSharedPhoto(image,target,{
+      native,desktop,nav:navigator,notify,
+      readDataUrl:async value=>{
+       const data=await photoDataUrl(value);
+       if(overlay!==panel)throw new DOMException('Закрыто','AbortError');
+       return data;
+      },
+      openViber:()=>{const link=document.createElement('a');link.href=VIBER_CHAT_URL;document.body.append(link);link.click();link.remove();}
+     });
+    };
+    const mobilePicker=!!file&&isMobilePhotoSharing(navigator)&&canSharePhoto(file,navigator);
     add('Viber',direct?'Выбрать получателя и отправить фото':mobilePicker?'Выберите Viber в окне отправки':'Фото копируется. В чате Viber нажмите Ctrl+V, затем «Отправить»',()=>send('viber'));
     if(native?.sharePhoto||mobilePicker)add('Другие приложения','Открыть системное окно отправки',()=>send('apps'));
     if(desktop?.sharePhotoToViber||(navigator.clipboard?.write&&typeof ClipboardItem!=='undefined'))add('Скопировать фото','Вставить в сообщение из буфера обмена',()=>send('copy'));
-    add('Скачать изображение',file.name,async()=>{
-     const url=URL.createObjectURL(file),link=document.createElement('a');link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+    add('Скачать изображение',file?.name||'Сохранить на устройство',async()=>{
+     const download=file||await ready;
+     if(overlay!==panel)return;
+     const url=URL.createObjectURL(download),link=document.createElement('a');link.href=url;link.download=download.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
     });
-   }).catch(error=>{if(panel.isConnected)status.textContent=error.message||'Не удалось подготовить фото. Проверьте подключение.';});
+   };
+   if(immediate)showOptions(null);
+   void ready.then(file=>{if(!immediate)showOptions(file);}).catch(error=>{if(panel.isConnected)status.textContent=error.message||'Не удалось подготовить фото. Проверьте подключение.';});
   }
  };
 }
@@ -136,7 +158,7 @@ export function decoratePhotoSharing(root){
   if(img.closest('.shareable-photo'))return;
   const url=img.dataset.photo||img.closest('[data-photo]')?.dataset.photo||img.currentSrc||img.src;if(!url)return;
   if(img.closest('.order-photo-share')?.querySelector('[data-share-photo]'))return;
-  const target=img.closest('button.chat-photo-open,a')||img,figure=document.createElement('figure');figure.className='shareable-photo';target.replaceWith(figure);figure.append(target,photoShareButton(url));
+  const target=img.closest('button.chat-photo-open,button.collection-photo-open,a')||img,figure=document.createElement('figure');figure.className='shareable-photo';target.replaceWith(figure);figure.append(target,photoShareButton(url));
  });
 }
 

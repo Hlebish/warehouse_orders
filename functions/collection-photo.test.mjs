@@ -65,3 +65,25 @@ test('failed upload or changed article cannot mark the position',async()=>{
   assert.equal(writes.length,0);
   assert.equal(order.articles[0].collected,false);
 });
+
+test('fresh order photos share from bounded session memory without fetching again',async()=>{
+ const ctx=vm.createContext({fetch:()=>assert.fail('unexpected download')});
+ vm.runInContext(source.slice(source.indexOf('const recentOrderPhotos='),source.indexOf('const uploadedOrderPhotos='))+
+  source.slice(source.indexOf('async function fetchPhotoBlob('),source.indexOf('async function fetchPhotoAsPng(')),ctx);
+ const blob={size:7*1024*1024,type:'image/jpeg'};
+ for(const url of ['old','second','new'])ctx.rememberOrderPhoto(url,blob);
+ assert.equal(await ctx.fetchPhotoBlob('new'),blob);
+ assert.equal(vm.runInContext('recentOrderPhotos.has("old")',ctx),false);
+});
+
+test('JPEG compression prioritises detail and never upscales small inputs',async()=>{
+ for(const [width,height,w,h] of [[4000,3000,2560,1920],[600,800,600,800]]){
+  const canvas={getContext:()=>({fillRect(){},drawImage(){}}),toBlob(callback,type,quality){
+    callback({width:this.width,height:this.height,type,quality,size:700000});
+  }};
+  const ctx=vm.createContext({URL:{createObjectURL:()=>'',revokeObjectURL(){}},document:{createElement:()=>canvas},
+    Image:class{set src(value){this.width=width;this.height=height;this.onload()}}});
+  vm.runInContext(source.slice(source.indexOf('async function compressOrderPhoto('),source.indexOf('const photoTransfer=')),ctx);
+  assert.deepEqual(await ctx.compressOrderPhoto({type:'image/jpeg'}),{width:w,height:h,type:'image/jpeg',quality:.94,size:700000});
+ }
+});

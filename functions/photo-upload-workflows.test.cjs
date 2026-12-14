@@ -257,3 +257,25 @@ test('failed thumbnail upload leaves a usable full-size order photo', async () =
   assert.match(link,/token=original-token$/);
   assert.equal(app.context.orderPreviewSource(link),'src="'+link+'"');
 });
+
+test('typical camera JPEG uses one request and reuses the background preview',async()=>{
+ const app=await harness(),ctx=app.context,file=photo(1500000),preview=photo(18000);
+ simulateOrderCamera(app);
+ ctx.createImageBitmap=()=>assert.fail('should not decode again');
+ ctx.Worker=class{
+  postMessage(){this.onmessage({data:{preview}});this.onmessage({data:{photo:file}})}
+  terminate(){}
+ };
+ const seen=[];
+ const result=await ctx.prepareCameraPhoto(file,blob=>seen.push(blob));
+ assert.equal(result,file);
+ assert.deepEqual(seen,[preview]);
+ const [link]=await ctx.uploadPhotos('order','entry',[file],{onPreview(){}});
+ assert.match(link,/#preview=/);
+ const uploads=app.trace.filter(x=>x.kind==='upload');
+ assert.equal(uploads.length,2);
+ assert.ok(uploads.every(x=>x.transport==='single'));
+ const big=await harness();
+ await big.context.uploadPhotos('order','entry',[photo(4*1024*1024)],{onPreview(){}});
+ assert.equal(big.trace.find(x=>x.kind==='upload').transport,'resumable');
+});

@@ -9457,3 +9457,9 @@ body.dark-theme .order-create-access-error{background:#35191e;color:#fecaca;bord
 .movement-event button{justify-self:start;min-height:36px;font-size:12px}
 #movementMore{min-height:42px}
 @media(max-width:600px){.movement-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.movement-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.movement-filters label:first-child{grid-column:1/-1}.movement-event header{gap:6px}.movement-event time{font-size:11px}.movement-search>div input{font-size:16px}}
+
+/* Camera feedback stays with its order line during live data refreshes. */
+#orderCardArticles .collection-upload{display:flex;align-items:center;gap:12px;margin:8px 0;padding:12px;border:1px solid var(--card-line);border-radius:12px;background:var(--card-panel);font-size:14px}
+#orderCardArticles .collection-upload img{width:76px;height:76px;object-fit:cover;border-radius:9px}
+#orderCardArticles .collection-upload>div{flex:1;min-width:0}
+#orderCardArticles .collection-upload progress{display:block;width:100%;height:8px;margin-top:9px;accent-color:#29bc75}

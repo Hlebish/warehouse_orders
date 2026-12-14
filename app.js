@@ -3295,6 +3295,7 @@ const historyLoaded=serverEntriesLoaded.has(id),history=buildOrderHistory(o,{his
  modal.dataset.orderDetail=id;modal.dataset.orderCardTabOrder=id;
  wireOrderCardNavigation(initialTab);wireHistoryFilters(history,priorFilters);
  if(priorScroll!==null)$('modalBody').scrollTop=priorScroll;else $('modalBody').scrollTop=0;
+ mountCollectionProgress(id);
  loadWarehouseMapAddresses(o.articles);focusPendingOrderEntry();
 }
 
@@ -3375,11 +3376,61 @@ function orderPreviewSource(original){
  return (preview!==original?'data-order-preview ':'')+'src="'+esc(preview)+'"';
 }
 
+const collectionProgress=new Map();
+function mountCollectionProgress(orderId){
+ const job=collectionProgress.get(orderId);
+ if(!job||modal.hidden||modal.dataset.orderDetail!==orderId)return;
+ const button=modal.querySelector?.('[data-action="toggle-collected:'+job.index+'"]');
+ const row=button?.closest('.order-article-view');
+ if(!row||row.dataset.articleValue!==job.article)return;
+ const main=row.querySelector('.article-main');
+ if(!main)return;
+ main.append(job.panel);
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ job.button=button;
+}
+function startCollectionProgress(orderId,index,article){
+ if(!modal.querySelector)return null;
+ const panel=document.createElement('div');
+ panel.className='collection-upload';
+ panel.setAttribute('role','status');
+ panel.innerHTML='<img hidden alt="Снимок позиции"><div><strong>Подготовка фото…</strong><progress max="100" aria-label="Загрузка фотографии"></progress></div>';
+ const label=panel.querySelector('strong'),bar=panel.querySelector('progress'),img=panel.querySelector('img');
+ const job={panel,index,article};
+ collectionProgress.set(orderId,job);
+ mountCollectionProgress(orderId);
+ if(panel.isConnected)panel.scrollIntoView({block:'nearest'});
+ let url='';
+ return {
+  preview(blob){
+   if(url||collectionProgress.get(orderId)!==job)return;
+   url=URL.createObjectURL(blob);
+   img.src=url;
+   img.hidden=false;
+  },
+  update({prepared,completed,percent}){
+   if(!prepared)return;
+   const measurable=percent>0&&percent<99&&!completed;
+   label.textContent=completed?'Сохраняю в заказе…':percent>=99?'Проверяю загрузку…':measurable?'Загрузка фото · '+percent+'%':'Загружаю фото…';
+   if(measurable)bar.value=percent;
+   else bar.removeAttribute('value');
+  },
+  finish(){
+   collectionProgress.delete(orderId);
+   panel.remove();
+   if(job.button){job.button.disabled=false;job.button.removeAttribute('aria-busy');}
+   if(url)URL.revokeObjectURL(url);
+  }
+ };
+}
+
 function toggleArticleCollected(index){
   const o=state.orders.find(x=>x.id===selectedId);
   if(!o||!signedInUser||!(state.role==='warehouse'||canManageUsers)||!Number.isInteger(index))return;
   const item=o.articles?.[index];
-  if(!item||collectionWritesInFlight.has(o.id))return;
+  if(!item)return;
+  if(collectionWritesInFlight.has(o.id)){toast('Дождитесь сохранения предыдущей позиции.');return;}
   if(isArticleRemovedByDefect(o,index,item)){
     toast('Эта позиция удалена из заказа и не участвует в сборке.');return;
   }
@@ -3408,9 +3459,12 @@ async function saveCollection(orderId,index,originalArticles,actorId,actorName,f
   if(nextCollected&&!file)return;
   const collectionEntryId=crypto.randomUUID(),statusEntryId=crypto.randomUUID(),assemblyEntryId=crypto.randomUUID(),assemblyFinishId=crypto.randomUUID();
   collectionWritesInFlight.add(o.id);
+  let progress;
   try{
-    if(nextCollected)toast('Сохраняю фото сборки…');
-    const photos=nextCollected?await uploadPhotos(orderId,collectionEntryId,[file]):[];
+    if(nextCollected)progress=startCollectionProgress(orderId,index,item.article);
+    const photos=nextCollected?await uploadPhotos(orderId,collectionEntryId,[file],{
+      onProgress:progress?.update,onPreview:progress?.preview
+    }):[];
     if(nextCollected&&!photos[0])throw new Error('Не удалось загрузить фотографию.');
     assertPhotoSession(actorId);
     const result=await runTransaction(db,async transaction=>{
@@ -3452,6 +3506,8 @@ async function saveCollection(orderId,index,originalArticles,actorId,actorName,f
       return {patch,entries,started,becameAssembled:patch.status==='Собран'};
     });
     if(!result){toast('Позиция уже изменена. Проверьте заказ.');return;}
+    progress?.finish();
+    progress=null;
     if(nextCollected)toast('Фото сохранено · '+item.article);
     const latest=state.orders.find(order=>order.id===o.id);
     if(latest){
@@ -3469,7 +3525,7 @@ async function saveCollection(orderId,index,originalArticles,actorId,actorName,f
   }catch(err){
     console.error('Не удалось изменить отметку сборки',err);
     toast('Не удалось сохранить отметку сборки: '+(err?.message||'проверьте подключение'));
-  }finally{collectionWritesInFlight.delete(o.id);}
+  }finally{collectionWritesInFlight.delete(o.id);progress?.finish();}
 }
 async function toggleAssemblyProgress(autoOrderId=null,articleIndex=null){
   const automatic=autoOrderId!==null;
@@ -3835,7 +3891,14 @@ document.addEventListener('error',event=>{
 },true);
 async function compressOrderPhoto(file){
  if(!file.type.startsWith('image/'))throw new Error('Можно прикреплять только изображения.');
- // Reuse compressed results while retaining canvas re-encoding to strip source metadata.
+ if(typeof Worker==='function'&&cameraPreviewHandlers.has(file)){
+  const photo=await prepareCameraPhoto(file,cameraPreviewHandlers.get(file));
+  if(photo){
+   if(photo.size>8*1024*1024)throw new Error('Фото больше 8 МБ после сжатия.');
+   return photo;
+  }
+ }
+ // Older WebViews use the same quality settings on the main thread.
  const url=URL.createObjectURL(file);
  let image;
  try{image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Не удалось открыть фото'));img.src=url;});}
@@ -3867,10 +3930,36 @@ function photoProgressText(progress){
  if(progress.prepared<progress.total)return `Подготовка фото ${progress.prepared}/${progress.total} · загружено ${progress.completed}/${progress.total}`;
  return 'Загрузка фото… '+Math.round(progress.percent??(progress.totalBytes?progress.bytesTransferred/progress.totalBytes*100:0))+'%';
 }
-async function uploadPhotoBlob(fileRef,blob,report){
+const cameraPreviewHandlers=new WeakMap(),preparedOrderPreviews=new WeakMap();
+function prepareCameraPhoto(file,onPreview){
+ return new Promise(resolve=>{
+  let worker,timer,mini;
+  function finish(result){
+   clearTimeout(timer);
+   worker?.terminate();
+   resolve(result);
+  }
+  try{
+   worker=new Worker('./collection-photo-worker.js?v=1');
+   timer=setTimeout(()=>finish(null),15000);
+   worker.onerror=worker.onmessageerror=()=>finish(null);
+   worker.onmessage=({data})=>{
+    if(data.preview){
+     mini=data.preview;
+     try{onPreview(mini);}catch{/* The live thumbnail is optional. */}
+    }else{
+     if(data.photo&&mini)preparedOrderPreviews.set(data.photo,mini);
+     finish(data.photo||null);
+    }
+   };
+   worker.postMessage(file);
+  }catch{finish(null);}
+ });
+}
+async function uploadPhotoBlob(fileRef,blob,report,singleRequestLimit=512*1024){
  // Small JPEGs fit in one multipart request. Resumable sessions are useful for
  // larger photos, where byte progress and transport recovery offset the setup.
- if(blob.size<=512*1024){await uploadBytes(fileRef,blob,{contentType:'image/jpeg'});report?.(blob.size,blob.size);return;}
+ if(blob.size<=singleRequestLimit){await uploadBytes(fileRef,blob,{contentType:'image/jpeg'});report?.(blob.size,blob.size);return;}
  return new Promise((resolve,reject)=>{
   const task=uploadBytesResumable(fileRef,blob,{contentType:'image/jpeg'});
   task.on('state_changed',snapshot=>report?.(snapshot.bytesTransferred,snapshot.totalBytes),reject,resolve);
@@ -3884,7 +3973,8 @@ async function uploadPreparedPhoto(blob,path,item,report,{pathOnly=false}={}){
  // A new selection uploads directly. Only an ambiguous/retried upload probes
  // for a file already accepted by Storage before attempting another write.
  if(item.attempted){try{item.url=await getDownloadURL(fileRef);item.uploaded=true;return pathOnly?path:item.url;}catch(error){if(error.code!=='storage/object-not-found')throw error;}}
- item.attempted=true;await uploadPhotoBlob(fileRef,blob,report);item.uploaded=true;
+ // Most camera JPEGs need just one request. Keep resumable transfers for larger files.
+ item.attempted=true;await uploadPhotoBlob(fileRef,blob,report,item.camera?3*1024*1024:undefined);item.uploaded=true;
  if(pathOnly)return path;
  item.url=await getDownloadURL(fileRef);return item.url;
 }
@@ -3903,8 +3993,11 @@ function rememberOrderPhoto(url,blob){
   recentOrderPhotos.delete(oldest);
  }
 }
-async function uploadOrderPreview(blob,path,uid){
- if(blob.size<48*1024||typeof createImageBitmap!=='function')return '';
+async function uploadOrderPreview(blob,path,uid,onPreview){
+ if(blob.size<48*1024)return '';
+ const ready=preparedOrderPreviews.get(blob);
+ if(ready)return savePreviewBlob(ready,blob,path,uid);
+ if(typeof createImageBitmap!=='function')return '';
  const bitmap=await createImageBitmap(blob);
  const canvas=document.createElement('canvas');
  let preview;
@@ -3918,6 +4011,12 @@ async function uploadOrderPreview(blob,path,uid){
   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
   preview=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.82));
  }finally{bitmap.close();canvas.width=canvas.height=1;}
+ if(preview&&onPreview){
+  try{onPreview(preview);}catch{/* Continue uploading if the card was closed. */}
+ }
+ return savePreviewBlob(preview,blob,path,uid);
+}
+async function savePreviewBlob(preview,blob,path,uid){
  if(!preview||preview.size>=blob.size/2)return '';
  assertPhotoSession(uid);
  const ref=storageRef(storage,path.replace(/\.jpg$/,'.preview.jpg'));
@@ -3925,10 +4024,10 @@ async function uploadOrderPreview(blob,path,uid){
  assertPhotoSession(uid);
  return getDownloadURL(ref);
 }
-async function attachOrderPreview(original,pending){
+async function attachOrderPreview(original,pending,timeout=2500){
  let timer;
  try{
-  const preview=await Promise.race([pending,new Promise(resolve=>{timer=setTimeout(()=>resolve(''),2500);})]);
+  const preview=await Promise.race([pending,new Promise(resolve=>{timer=setTimeout(()=>resolve(''),timeout);})]);
   if(!preview)return original;
   const token=new URL(preview).searchParams.get('token');
   const combined=original+'#preview='+token;
@@ -3937,7 +4036,8 @@ async function attachOrderPreview(original,pending){
  finally{clearTimeout(timer);}
 }
 const uploadedOrderPhotos=new WeakMap();
-async function uploadPhotos(orderId,entryId,files,{onProgress}={}){
+async function uploadPhotos(orderId,entryId,files,{onProgress,onPreview}={}){
+ if(onPreview&&files.length===1)cameraPreviewHandlers.set(files[0],onPreview);
  const uid=signedInUser?.uid;if(!uid)throw new Error('Войдите в приложение.');
  const result=await photoTransfer.transfer(files,async(blob,i,report)=>{
   let cache=uploadedOrderPhotos.get(blob);if(!cache){cache=new Map();uploadedOrderPhotos.set(blob,cache);}
@@ -3946,9 +4046,10 @@ async function uploadPhotos(orderId,entryId,files,{onProgress}={}){
   if(!item){item={path:'orders/'+orderId+'/'+entryId+'/photo-'+(i+1)+'-'+crypto.randomUUID()+'.jpg',url:''};cache.set(key,item);}
   assertPhotoSession(uid);
   // Reuse both uploads across retries. Never wait indefinitely for the optional preview.
-  item.preview??=uploadOrderPreview(blob,item.path,uid).catch(()=>'');
+  item.camera=!!onPreview;
+  item.preview??=uploadOrderPreview(blob,item.path,uid,onPreview).catch(()=>'');
   const original=await uploadPreparedPhoto(blob,item.path,item,report);
-  item.link??=await attachOrderPreview(original,item.preview);
+  item.link??=await attachOrderPreview(original,item.preview,item.camera?450:2500);
   const url=item.link;
   assertPhotoSession(uid);
   rememberOrderPhoto(url,blob);

@@ -104,3 +104,56 @@ test('thumbnail renders in the card while tapping it and a preview error use the
  assert.equal(img.src,original);
  assert.equal(img.marked,false);
 });
+
+test('camera worker decodes once and posts the small preview before the full quality image',async()=>{
+ const outputs=[];
+ let decodes=0,closes=0;
+ const ctx=vm.createContext({
+  self:{postMessage:data=>outputs.push(data)},
+  createImageBitmap:async()=>{decodes++;return {width:3000,height:4000,close(){closes++}}},
+  OffscreenCanvas:class{
+   constructor(width,height){this.width=width;this.height=height;}
+   getContext(){return {fillRect(){},drawImage(){}}}
+   async convertToBlob({quality,type}){return {width:this.width,height:this.height,type,quality,size:1000000}}
+  }
+ });
+ vm.runInContext(readFileSync(new URL('../collection-photo-worker.js',import.meta.url),'utf8'),ctx);
+ await ctx.self.onmessage({data:{}});
+ assert.equal(decodes,1);
+ assert.equal(closes,1);
+ assert.equal(outputs[0].preview.height,384);
+ assert.equal(outputs[1].photo.height,2560);
+ assert.equal(outputs[1].photo.width,1920);
+ assert.equal(outputs[1].photo.quality,.94);
+ ctx.createImageBitmap=async()=>{throw Error('unsupported')};
+ await ctx.self.onmessage({data:{}});
+ assert.equal(outputs[2].fallback,true);
+});
+
+test('camera panel shows the local shot before confirmation and releases UI on upload failure',async()=>{
+ const {ctx,order,inputs}=setup();
+ const img={},bar={removeAttribute(){delete this.value}},label={},removed=[];
+ const panel={setAttribute(){},querySelector:s=>({img,progress:bar,strong:label})[s],remove(){removed.push('panel')}};
+ const button={closest:()=>({dataset:{articleValue:'FP1'},querySelector:()=>({append:node=>assert.equal(node,panel)})}),setAttribute(){},removeAttribute(){}};
+ ctx.modal={hidden:false,dataset:{orderDetail:'a'},querySelector:()=>button};
+ ctx.URL={createObjectURL:()=> 'blob:camera',revokeObjectURL:url=>removed.push(url)};
+ ctx.document.createElement=tag=>tag==='div'?panel:{setAttribute(){},click(){inputs.push(this)}};
+ let fail;
+ ctx.uploadPhotos=async(id,entry,files,{onPreview,onProgress})=>{
+  onPreview(files[0]);
+  onProgress({prepared:1,completed:0,percent:35});
+  await new Promise((_,reject)=>{fail=reject});
+ };
+ ctx.toggleArticleCollected(0);
+ inputs[0].files=[{}];
+ const saving=inputs[0].onchange();
+ assert.equal(img.src,'blob:camera');
+ assert.equal(bar.value,35);
+ assert.equal(button.disabled,true);
+ assert.equal(order.articles[0].collected,false);
+ fail(Error('offline'));
+ await saving;
+ assert.equal(button.disabled,false);
+ assert.deepEqual(removed,['panel','blob:camera']);
+ assert.equal(order.articles[0].collected,false);
+});

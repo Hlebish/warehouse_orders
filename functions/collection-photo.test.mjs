@@ -87,3 +87,20 @@ test('JPEG compression prioritises detail and never upscales small inputs',async
   assert.deepEqual(await ctx.compressOrderPhoto({type:'image/jpeg'}),{width:w,height:h,type:'image/jpeg',quality:.94,size:700000});
  }
 });
+
+test('thumbnail renders in the card while tapping it and a preview error use the original',()=>{
+ const {ctx}=setup();
+ let onError;
+ ctx.URL=URL;
+ ctx.document.addEventListener=(type,fn)=>{if(type==='error')onError=fn};
+ vm.runInContext(source.slice(source.indexOf('// Storage failures for a preview'),source.indexOf('async function compressOrderPhoto(')),ctx);
+ const original='https://firebasestorage.googleapis.com/v0/b/example/o/orders%2Fone%2Ftwo%2Fphoto.jpg?alt=media&token=full-token#preview=mini-token';
+ const html=ctx.collectionPhotosHtml({entries:[{kind:'system',articleIndex:0,article:'A',photos:[original]}]},{article:'A'},0);
+ assert.ok(html.includes('data-photo="'+original+'"'));
+ assert.ok(html.includes('src="'+ctx.orderPreviewUrl(original)+'"'));
+ assert.ok(!html.includes('src="'+original+'"'));
+ const img={matches(){return this.marked},marked:true,removeAttribute(){this.marked=false},closest:()=>({dataset:{photo:original}})};
+ onError({target:img});
+ assert.equal(img.src,original);
+ assert.equal(img.marked,false);
+});

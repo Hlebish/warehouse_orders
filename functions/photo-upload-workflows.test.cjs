@@ -13,6 +13,7 @@ async function harness({ uploadBehavior } = {}) {
   const objects = new Map(), trace = [], attempts = new Map();
   let nextId = 0;
   const context = vm.createContext({
+    URL, setTimeout, clearTimeout, esc: s => s,
     photoTransfer: createPhotoTransfer({ prepare: async file => file, preparationConcurrency: 1, uploadConcurrency: 2 }),
     signedInUser: { uid: 'worker' }, storage: {},
     crypto: { randomUUID: () => 'photo-' + (++nextId) },
@@ -51,6 +52,7 @@ async function harness({ uploadBehavior } = {}) {
       return 'https://firebasestorage.googleapis.com/v0/b/example/o/' + encodeURIComponent(storagePath) + '?alt=media';
     },
   });
+  vm.runInContext(source.slice(source.indexOf('function orderPreviewUrl('), source.indexOf('function toggleArticleCollected(')), context);
   vm.runInContext(source.slice(start, end), context);
   return { context, objects, trace, attempts };
 }
@@ -216,4 +218,42 @@ test('retrying the actual shared-chat submit keeps its message ID and previously
   assert.equal(writes[0], writes[1], 'both submits must target the same immutable message');
   assert.equal(uploadPaths(app).length, 2, 'the second submit must not send either photo to Storage again');
   assert.equal(saved.size, 1);
+});
+
+function simulateOrderCamera(app) {
+  const ctx = app.context;
+  ctx.createImageBitmap = async () => ({width: 2560, height: 1920, close(){}});
+  ctx.document = {createElement: () => ({
+    getContext: () => ({drawImage(){}}),
+    toBlob(done) {
+      assert.equal(this.width, 384);
+      assert.equal(this.height, 288);
+      done(photo(15000));
+    }
+  })};
+  const get = ctx.getDownloadURL;
+  ctx.getDownloadURL = async path => (await get(path)) + '&token=' + (path.endsWith('.preview.jpg') ? 'preview-token' : 'original-token');
+}
+
+test('order photo uploads one small preview and retains the full URL for sharing and old clients', async () => {
+  const app = await harness(), ctx = app.context, files = [photo(1200000)];
+  simulateOrderCamera(app);
+  const [link] = await ctx.uploadPhotos('order','entry',files);
+  const preview = ctx.orderPreviewUrl(link);
+  assert.match(link,/\.jpg\?alt=media&token=original-token#preview=preview-token$/);
+  assert.match(preview,/\.preview\.jpg\?alt=media&token=preview-token$/);
+  assert.equal(ctx.orderPreviewSource(link),'data-order-preview src="'+preview+'"');
+  assert.equal(ctx.orderPreviewUrl(link.split('#')[0]),link.split('#')[0]);
+  assert.equal((await ctx.uploadPhotos('order','entry',files))[0],link);
+  assert.equal(uploadPaths(app).length,2);
+  assert.equal(app.objects.get(uploadPaths(app).find(path=>path.endsWith('.preview.jpg'))).size,15000);
+});
+
+test('failed thumbnail upload leaves a usable full-size order photo', async () => {
+  const app = await harness({uploadBehavior:({path})=>{if(path.endsWith('.preview.jpg'))throw Error('offline')}});
+  simulateOrderCamera(app);
+  const [link] = await app.context.uploadPhotos('order','entry',[photo(1200000)]);
+  assert.equal(uploadPaths(app).length,2);
+  assert.match(link,/token=original-token$/);
+  assert.equal(app.context.orderPreviewSource(link),'src="'+link+'"');
 });

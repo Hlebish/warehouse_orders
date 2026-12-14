@@ -4037,7 +4037,16 @@ async function saveEntry(){
    // Personal mention/reply cards and their push are generated from the saved entry on the server.
    if(!replyTarget)void queuePush(o.client||'Клиент не указан',text.slice(0,500),signedInUser.uid,o.id,'site','comments','',{entryId});
   }
-  render();toast(result.duplicate?'Запись уже была сохранена.':'Комментарий сохранён.');if(feedback.isCurrent()&&selectedId===o.id){openOrderAtEntry(o.id,entryId,true);}
+  render();toast(result.duplicate?'Запись уже была сохранена.':'Комментарий сохранён.');
+  if(feedback.isCurrent()&&selectedId===o.id){
+   // Notification links target history. A submitted comment belongs in the order overview.
+   pendingOrderEntryFocus=null;
+   openOrder(o.id,{fromForm:true,tab:'orderCardActions'});
+   const comment=[...$('modalBody').querySelectorAll('[data-order-comment-id]')].find(node=>node.dataset.orderCommentId===entryId);
+   if(comment)requestAnimationFrame(()=>{
+    if(comment.isConnected&&modal.dataset.orderCardTab==='orderCardActions')comment.scrollIntoView({block:'nearest'});
+   });
+  }
  }catch(error){feedback.fail(error);toast(error.message||'Не удалось сохранить комментарий.');}
  finally{entrySending=false;feedback.finish();}
 }

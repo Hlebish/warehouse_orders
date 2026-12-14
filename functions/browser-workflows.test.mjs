@@ -324,3 +324,30 @@ test('offline creation displays a persistent explanation without sending a reque
  await context.saveOrder();assert.equal(calls,0);assert.equal(fields.wizardIssue.hidden,false);
  assert.equal(fields.wizardIssueTitle.textContent,'Нет подключения к интернету');
 });
+
+test('saved comments and replies return to the order overview, without redirecting a different card',async()=>{
+ for(const mode of ['comment','reply','left']){
+  const order=base(),opened=[],scrolled=[];
+  order.entries=[{id:'parent',kind:'comment',authorId:'other',text:'Вопрос'}];
+  const modal={dataset:{entryDraftId:'new',replyToEntryId:mode==='reply'?'parent':'',orderCardTab:'orderCardHistory'}};
+  const comment={dataset:{orderCommentId:'new'},isConnected:true,scrollIntoView(){scrolled.push('new')}};
+  const fields={entryText:{value:'Ответ'},modalBody:{querySelectorAll:selector=>selector==='[data-order-comment-id]'?[comment]:[]}};
+  const {context}=harness(order,{
+   modal,$:id=>fields[id],pendingOrderEntryFocus:{orderId:order.id,entryId:'parent'},
+   startModalSave:()=>({success(){},fail(err){throw err},finish(){},isCurrent:()=>true}),
+   loadCurrentChatPeople:async()=>{},resolveOrderCommentMentions:()=>({ambiguous:[],recipients:[]}),
+   uploadPhotos:async()=>[],applyCommittedOrder(){},requestAnimationFrame:fn=>fn(),
+   openOrder(id,options){opened.push([id,options.tab,options.fromForm]);modal.dataset.orderCardTab=options.tab},
+   runTransaction:async(db,fn)=>{
+    const result=await fn({get:async path=>({exists:()=>path==='orders/'+order.id}),set(){}});
+    if(mode==='left')context.selectedId='another';
+    return result;
+   }
+  });
+  vm.runInContext(between('let entrySending=false;', 'async function setStatus('),context);
+  await context.saveEntry();
+  assert.deepEqual(opened,mode==='left'?[]:[[order.id,'orderCardActions',true]]);
+  assert.deepEqual(scrolled,mode==='left'?[]:['new']);
+  if(mode!=='left')assert.equal(context.pendingOrderEntryFocus,null);
+ }
+});

@@ -1,5 +1,5 @@
 // One camera decode, two JPEGs. No DOM access or uploads in this worker.
-self.onmessage=async ({data:file})=>{
+self.onmessage=async ({data:{file,turns=0}})=>{
  let bitmap;
  try{
   bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
@@ -7,10 +7,15 @@ self.onmessage=async ({data:file})=>{
    const ratio=Math.min(1,limit/Math.max(bitmap.width,bitmap.height));
    const width=Math.max(1,Math.round(bitmap.width*ratio));
    const height=Math.max(1,Math.round(bitmap.height*ratio));
-   const canvas=new OffscreenCanvas(width,height);
+   const canvas=new OffscreenCanvas(turns%2?height:width,turns%2?width:height);
    const ctx=canvas.getContext('2d',{alpha:false});
    ctx.fillStyle='#fff';
-   ctx.fillRect(0,0,width,height);
+   ctx.fillRect(0,0,canvas.width,canvas.height);
+   if(turns){
+    ctx.translate(canvas.width/2,canvas.height/2);
+    ctx.rotate(turns*Math.PI/2);
+    ctx.translate(-width/2,-height/2);
+   }
    ctx.imageSmoothingQuality='high';
    ctx.drawImage(bitmap,0,0,width,height);
    return canvas;

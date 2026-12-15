@@ -3425,6 +3425,42 @@ function startCollectionProgress(orderId,index,article){
  };
 }
 
+function reviewCollectionPhoto(file,article,save){
+ const dialog=document.createElement('dialog');
+ if(typeof dialog.showModal!=='function')return save(file);
+ dialog.className='collection-review';
+ dialog.setAttribute('aria-label','Фото сборки');
+ dialog.innerHTML=`<strong></strong><div class="shot-frame"><img alt="Фото товара"></div>
+  <div><button type="button">↶ Влево</button><button type="button">↷ Вправо</button></div>
+  <div><button type="button">Отмена</button><button type="button" disabled>Сохранить</button></div>`;
+ const title=dialog.querySelector('strong'),img=dialog.querySelector('img');
+ const [left,right,cancel,confirm]=dialog.querySelectorAll('button');
+ title.textContent=article;
+ let turns=0;
+ function rotate(step){
+  turns=(turns+step+4)%4;
+  img.classList.toggle('sideways',turns%2===1);
+  img.style.transform='rotate('+turns*90+'deg)';
+ }
+ left.onclick=()=>rotate(-1);
+ right.onclick=()=>rotate(1);
+ cancel.onclick=()=>dialog.close();
+ confirm.onclick=()=>dialog.close('save');
+ dialog.onkeydown=event=>event.stopPropagation();
+ const url=URL.createObjectURL(file);
+ dialog.onclose=()=>{
+  img.removeAttribute('src');
+  URL.revokeObjectURL(url);
+  dialog.remove();
+  if(dialog.returnValue==='save')save(file,turns);
+ };
+ img.onload=()=>{confirm.disabled=false;};
+ img.onerror=()=>{title.textContent='Не удалось открыть фото. Попробуйте ещё раз.';};
+ document.body.append(dialog);
+ dialog.showModal();
+ img.src=url;
+}
+
 function toggleArticleCollected(index){
   const o=state.orders.find(x=>x.id===selectedId);
   if(!o||!signedInUser||!(state.role==='warehouse'||canManageUsers)||!Number.isInteger(index))return;
@@ -3438,18 +3474,18 @@ function toggleArticleCollected(index){
   const nextCollected=item.collected!==true;
   const actorId=signedInUser.uid,actorName=profileName||roles[state.role]||'Сотрудник';
   const originalArticles=normalizeArticles(o.articles);
-  const save=file=>saveCollection(o.id,index,originalArticles,actorId,actorName,file);
+  const save=(file,turns=0)=>saveCollection(o.id,index,originalArticles,actorId,actorName,file,turns);
   if(!nextCollected)return save(null);
   // Keep the picker in the original click gesture. Cancellation starts no write.
   const picker=document.createElement('input');
   picker.type='file';
   picker.accept='image/*';
   picker.setAttribute('capture','environment');
-  picker.onchange=()=>{if(picker.files?.[0])return save(picker.files[0]);};
+  picker.onchange=()=>{if(picker.files?.[0])return reviewCollectionPhoto(picker.files[0],item.article,save);};
   picker.click();
 }
 
-async function saveCollection(orderId,index,originalArticles,actorId,actorName,file){
+async function saveCollection(orderId,index,originalArticles,actorId,actorName,file,turns=0){
   const o=state.orders.find(order=>order.id===orderId),item=o?.articles?.[index];
   const nextCollected=!originalArticles[index].collected;
   if(collectionWritesInFlight.has(orderId)){toast('Дождитесь сохранения предыдущей позиции.');return;}
@@ -3463,7 +3499,7 @@ async function saveCollection(orderId,index,originalArticles,actorId,actorName,f
   try{
     if(nextCollected)progress=startCollectionProgress(orderId,index,item.article);
     const photos=nextCollected?await uploadPhotos(orderId,collectionEntryId,[file],{
-      onProgress:progress?.update,onPreview:progress?.preview
+      turns,onProgress:progress?.update,onPreview:progress?.preview
     }):[];
     if(nextCollected&&!photos[0])throw new Error('Не удалось загрузить фотографию.');
     assertPhotoSession(actorId);
@@ -3891,8 +3927,9 @@ document.addEventListener('error',event=>{
 },true);
 async function compressOrderPhoto(file){
  if(!file.type.startsWith('image/'))throw new Error('Можно прикреплять только изображения.');
- if(typeof Worker==='function'&&cameraPreviewHandlers.has(file)){
-  const photo=await prepareCameraPhoto(file,cameraPreviewHandlers.get(file));
+ const {onPreview,turns=0}=cameraPreviewHandlers.get(file)||{};
+ if(typeof Worker==='function'&&onPreview){
+  const photo=await prepareCameraPhoto(file,onPreview,turns);
   if(photo){
    if(photo.size>8*1024*1024)throw new Error('Фото больше 8 МБ после сжатия.');
    return photo;
@@ -3904,11 +3941,19 @@ async function compressOrderPhoto(file){
  try{image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Не удалось открыть фото'));img.src=url;});}
  finally{URL.revokeObjectURL(url);}
  const scale=Math.min(1,2560/Math.max(image.width,image.height)),canvas=document.createElement('canvas');
- canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+ const width=Math.max(1,Math.round(image.width*scale)),height=Math.max(1,Math.round(image.height*scale));
+ canvas.width=turns%2?height:width;
+ canvas.height=turns%2?width:height;
  try{
   const context=canvas.getContext('2d');if(!context)throw new Error('Не удалось подготовить фото.');
   context.imageSmoothingQuality='high';
-  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
+  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+  if(turns){
+   context.translate(canvas.width/2,canvas.height/2);
+   context.rotate(turns*Math.PI/2);
+   context.translate(-width/2,-height/2);
+  }
+  context.drawImage(image,0,0,width,height);
   // Keep labels readable. Only unusually large frames need a second pass.
   const encode=quality=>new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
   let blob=await encode(.94);
@@ -3931,7 +3976,7 @@ function photoProgressText(progress){
  return 'Загрузка фото… '+Math.round(progress.percent??(progress.totalBytes?progress.bytesTransferred/progress.totalBytes*100:0))+'%';
 }
 const cameraPreviewHandlers=new WeakMap(),preparedOrderPreviews=new WeakMap();
-function prepareCameraPhoto(file,onPreview){
+function prepareCameraPhoto(file,onPreview,turns=0){
  return new Promise(resolve=>{
   let worker,timer,mini;
   function finish(result){
@@ -3940,7 +3985,7 @@ function prepareCameraPhoto(file,onPreview){
    resolve(result);
   }
   try{
-   worker=new Worker('./collection-photo-worker.js?v=1');
+   worker=new Worker('./collection-photo-worker.js?v=2');
    timer=setTimeout(()=>finish(null),15000);
    worker.onerror=worker.onmessageerror=()=>finish(null);
    worker.onmessage=({data})=>{
@@ -3952,7 +3997,7 @@ function prepareCameraPhoto(file,onPreview){
      finish(data.photo||null);
     }
    };
-   worker.postMessage(file);
+   worker.postMessage({file,turns});
   }catch{finish(null);}
  });
 }
@@ -4036,8 +4081,8 @@ async function attachOrderPreview(original,pending,timeout=2500){
  finally{clearTimeout(timer);}
 }
 const uploadedOrderPhotos=new WeakMap();
-async function uploadPhotos(orderId,entryId,files,{onProgress,onPreview}={}){
- if(onPreview&&files.length===1)cameraPreviewHandlers.set(files[0],onPreview);
+async function uploadPhotos(orderId,entryId,files,{onProgress,onPreview,turns=0}={}){
+ if((onPreview||turns)&&files.length===1)cameraPreviewHandlers.set(files[0],{onPreview,turns});
  const uid=signedInUser?.uid;if(!uid)throw new Error('Войдите в приложение.');
  const result=await photoTransfer.transfer(files,async(blob,i,report)=>{
   let cache=uploadedOrderPhotos.get(blob);if(!cache){cache=new Map();uploadedOrderPhotos.set(blob,cache);}

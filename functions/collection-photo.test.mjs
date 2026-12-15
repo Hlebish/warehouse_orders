@@ -14,7 +14,7 @@ function setup(){
     order,selectedId:'a',state:{orders:[order],role:'warehouse'},signedInUser:{uid:'worker'},profileName:'Склад',
     document:{createElement:()=>({setAttribute(k,v){this[k]=v},click(){inputs.push(this)}})},
     crypto:{randomUUID},isShipmentLocked:()=>false,hasPendingDefect:()=>false,areOrderArticlesReady,
-    uploadPhotos:async(id,entry,files)=>{uploads.push({id,entry,files});return ['https://photo/'+entry]},
+    uploadPhotos:async(id,entry,files,{turns})=>{uploads.push({id,entry,files,turns});return ['https://photo/'+entry]},
     assertPhotoSession:noop,isoNow:()=>new Date().toISOString(),db:{},doc:(_, ...args)=>args.join('/'),
     runTransaction:(_,fn)=>fn({get:async()=>({exists:()=>true,data:()=>order}),update:noop,set:(path,e)=>writes.push({path,e})}),
     entryToCloud:e=>e,serverCache:new Map(),saveOrdersCache:noop,render:noop,modal:{hidden:true},
@@ -81,7 +81,7 @@ test('JPEG compression prioritises detail and never upscales small inputs',async
   const canvas={getContext:()=>({fillRect(){},drawImage(){}}),toBlob(callback,type,quality){
     callback({width:this.width,height:this.height,type,quality,size:700000});
   }};
-  const ctx=vm.createContext({URL:{createObjectURL:()=>'',revokeObjectURL(){}},document:{createElement:()=>canvas},
+  const ctx=vm.createContext({cameraPreviewHandlers:new WeakMap(),URL:{createObjectURL:()=>'',revokeObjectURL(){}},document:{createElement:()=>canvas},
     Image:class{set src(value){this.width=width;this.height=height;this.onload()}}});
   vm.runInContext(source.slice(source.indexOf('async function compressOrderPhoto('),source.indexOf('const photoTransfer=')),ctx);
   assert.deepEqual(await ctx.compressOrderPhoto({type:'image/jpeg'}),{width:w,height:h,type:'image/jpeg',quality:.94,size:700000});
@@ -106,14 +106,14 @@ test('thumbnail renders in the card while tapping it and a preview error use the
 });
 
 test('camera worker decodes once and posts the small preview before the full quality image',async()=>{
- const outputs=[];
+ const outputs=[],angles=[];
  let decodes=0,closes=0;
  const ctx=vm.createContext({
   self:{postMessage:data=>outputs.push(data)},
   createImageBitmap:async()=>{decodes++;return {width:3000,height:4000,close(){closes++}}},
   OffscreenCanvas:class{
    constructor(width,height){this.width=width;this.height=height;}
-   getContext(){return {fillRect(){},drawImage(){}}}
+   getContext(){return {fillRect(){},drawImage(){},translate(){},rotate(angle){angles.push(angle)}}}
    async convertToBlob({quality,type}){return {width:this.width,height:this.height,type,quality,size:1000000}}
   }
  });
@@ -125,9 +125,15 @@ test('camera worker decodes once and posts the small preview before the full qua
  assert.equal(outputs[1].photo.height,2560);
  assert.equal(outputs[1].photo.width,1920);
  assert.equal(outputs[1].photo.quality,.94);
+ await ctx.self.onmessage({data:{file:{},turns:3}});
+ assert.deepEqual(angles,[1.5*Math.PI,1.5*Math.PI]);
+ assert.equal(outputs[2].preview.width,384);
+ assert.equal(outputs[2].preview.height,288);
+ assert.equal(outputs[3].photo.width,2560);
+ assert.equal(outputs[3].photo.height,1920);
  ctx.createImageBitmap=async()=>{throw Error('unsupported')};
  await ctx.self.onmessage({data:{}});
- assert.equal(outputs[2].fallback,true);
+ assert.equal(outputs[4].fallback,true);
 });
 
 test('camera panel shows the local shot before confirmation and releases UI on upload failure',async()=>{
@@ -156,4 +162,44 @@ test('camera panel shows the local shot before confirmation and releases UI on u
  assert.equal(button.disabled,false);
  assert.deepEqual(removed,['panel','blob:camera']);
  assert.equal(order.articles[0].collected,false);
+});
+
+test('collection review waits for confirmation, cancels and saves the selected angle once',async()=>{
+ const {ctx,inputs,order,writes,uploads}=setup();
+ const create=ctx.document.createElement;
+ const released=[];
+ ctx.URL={createObjectURL:()=> 'blob:shot',revokeObjectURL:url=>released.push(url)};
+ ctx.document.body={append(){}};
+ let dialog,buttons,img;
+ ctx.document.createElement=tag=>{
+  if(tag!=='dialog')return create(tag);
+  buttons=[{},{},{},{}];
+  img={style:{},classList:{toggle(){}},removeAttribute(){}};
+  dialog={setAttribute(){},showModal(){},remove(){},querySelector:s=>s==='img'?img:{},
+   querySelectorAll:()=>buttons,close(value){this.returnValue=value;this.onclose()}};
+  return dialog;
+ };
+ let saved;
+ const save=ctx.saveCollection;
+ ctx.saveCollection=(...args)=>{saved=save(...args)};
+ for(const cancel of [true,false]){
+  ctx.toggleArticleCollected(0);
+  const picker=inputs.at(-1);
+  picker.files=[{name:'FP1.jpg'}];
+  picker.onchange();
+  img.onload();
+  buttons[0].onclick();
+  assert.equal(img.style.transform,'rotate(270deg)');
+  buttons[1].onclick();
+  buttons[1].onclick();
+  assert.equal(img.style.transform,'rotate(90deg)');
+  assert.equal(writes.length+uploads.length,0);
+  assert.equal(order.articles[0].collected,false);
+  buttons[cancel?2:3].onclick();
+ }
+ await saved;
+ assert.equal(uploads.length,1);
+ assert.equal(uploads[0].turns,1);
+ assert.equal(order.articles[0].collected,true);
+ assert.equal(released.length,2);
 });

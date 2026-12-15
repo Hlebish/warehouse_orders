@@ -206,7 +206,8 @@ async function run(){
    if(width===320)assert.ok(cardBounds.some(card=>card.top>=cardBounds[0].top+cardBounds[0].height-1),'additional cards wrap on mobile');
 
    await page.evaluate(()=>window.setStatusOrders(['Создан','Отгружен кладовщиком','Отменён']));
-   assert.equal(await secondarySection.isVisible(),false,'primary and completed orders leave no additional row');
+   assert.equal(await visibleSecondary.count(),0);
+   assert.equal(await secondarySection.locator('#packedButton').isVisible(),true);
    await page.evaluate(()=>window.setOrderDefects([{kind:'system'},{kind:'viewed'},{kind:'comment'},{kind:'comment'},{kind:'defect'}],'Создан'));
   assert.equal(await page.locator('#ordersBody .entry-count').textContent(),'2','message badge only counts comments');
   await page.evaluate(()=>{document.body.classList.add('dark-theme');window.setStatusOrders(['Перенесен','Создан']);});
@@ -219,7 +220,8 @@ async function run(){
    if(width<=720)assert.equal(await paint('#ordersBody tr.order-card-row td'),'rgba(0, 0, 0, 0)');
   }
   await page.evaluate(()=>window.setStatusOrders([]));
-   assert.equal(await secondarySection.isVisible(),false,'empty queues leave no additional row');
+   assert.equal(await visibleSecondary.count(),0);
+   assert.equal(await secondarySection.locator('#packedButton').isVisible(),true);
    assert.equal(await page.locator('.inspection-stat-section').isHidden(),true);
    for(const id of ['inspectionPendingCard','inspectionCheckedCard','inspectionDefectsCard'])assert.equal(await page.locator('#'+id).isHidden(),true);
   }

@@ -9475,3 +9475,11 @@ body.dark-theme .order-create-access-error{background:#35191e;color:#fecaca;bord
 .collection-review>div:last-child button:last-child{background:#2464ce;border-color:#4380e3}
 .collection-review button:disabled{opacity:.5}
 .image-viewer[data-status]::after{content:attr(data-status);position:absolute;bottom:max(20px,env(safe-area-inset-bottom,0px));background:#101720e8;color:white;font-size:14px;padding:8px 14px;border-radius:18px;pointer-events:none}
+
+#packedPanel .packed-actions{display:flex;flex-wrap:wrap;gap:8px}
+#packedPanel .packed-actions button{min-height:44px;flex:auto}
+.packed-row{display:grid;grid-template-columns:76px minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.packed-row [data-photo]{background:transparent;border:none;padding:0}
+.packed-row img{display:block;width:76px;height:76px;object-fit:cover;border-radius:10px}
+.packed-row b,.packed-row small{display:block;overflow-wrap:anywhere}
+.packed-row small{margin-top:4px;color:var(--muted)}

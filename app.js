@@ -1060,7 +1060,7 @@ onMessage(messaging,async payload=>{
     notify(message,orderId,target,target==='chat'?'chat':'orders');
   }
 });
-function stopCloud(){recentOrderPhotos.clear();orderCommentCounts.clear();$('indexEntryHistory').disabled=false;$('indexEntryHistory').textContent='Обновить поиск по истории';$('entrySearchProgress').textContent='Поиск автоматически проверяет всю историю заказов.';clearStaffTemporaryPassword(true);lastBackendVersionCheck=0;clearArchiveLookup();persistOrderFormDraft();activeOrderFormDraft=null;fullOrderHistoryRequested=false;fullOrderHistoryReady=false;settleFullOrderHistory(false);if(generatorScreen.isOpen())closeModal();inspectionItems.stop();foregroundDataSync.reset();serverEntriesLoaded.clear();directPhotoCache.clear();directPhotoRequests.clear();flushOrdersCache();if(ordersRetryTimer!==null){clearTimeout(ordersRetryTimer);ordersRetryTimer=null}ordersRetryDelay=3000;ordersConnectionNoticeShown=false;ordersListenerBlocked=false;profileUnsubscribe?.();ordersUnsubscribe?.();chatUnsubscribe?.();chatBadgeUnsubscribe?.();chatUnreadReceiptUnsubscribe?.();notificationsUnsubscribe?.();profileUnsubscribe=ordersUnsubscribe=chatUnsubscribe=chatBadgeUnsubscribe=chatUnreadReceiptUnsubscribe=notificationsUnsubscribe=null;chatUnreadReceiptCount=0;chatLegacyUnread=false;chatUnread=false;for(const stop of entryUnsubscribes.values())stop();entryUnsubscribes.clear();for(const stop of defectEntryUnsubscribes.values())stop();defectEntryUnsubscribes.clear();serverCache.clear();state.orders=[];state.notices=[]}
+function stopCloud(){modal.stopPacked?.();recentOrderPhotos.clear();orderCommentCounts.clear();$('indexEntryHistory').disabled=false;$('indexEntryHistory').textContent='Обновить поиск по истории';$('entrySearchProgress').textContent='Поиск автоматически проверяет всю историю заказов.';clearStaffTemporaryPassword(true);lastBackendVersionCheck=0;clearArchiveLookup();persistOrderFormDraft();activeOrderFormDraft=null;fullOrderHistoryRequested=false;fullOrderHistoryReady=false;settleFullOrderHistory(false);if(generatorScreen.isOpen())closeModal();inspectionItems.stop();foregroundDataSync.reset();serverEntriesLoaded.clear();directPhotoCache.clear();directPhotoRequests.clear();flushOrdersCache();if(ordersRetryTimer!==null){clearTimeout(ordersRetryTimer);ordersRetryTimer=null}ordersRetryDelay=3000;ordersConnectionNoticeShown=false;ordersListenerBlocked=false;profileUnsubscribe?.();ordersUnsubscribe?.();chatUnsubscribe?.();chatBadgeUnsubscribe?.();chatUnreadReceiptUnsubscribe?.();notificationsUnsubscribe?.();profileUnsubscribe=ordersUnsubscribe=chatUnsubscribe=chatBadgeUnsubscribe=chatUnreadReceiptUnsubscribe=notificationsUnsubscribe=null;chatUnreadReceiptCount=0;chatLegacyUnread=false;chatUnread=false;for(const stop of entryUnsubscribes.values())stop();entryUnsubscribes.clear();for(const stop of defectEntryUnsubscribes.values())stop();defectEntryUnsubscribes.clear();serverCache.clear();state.orders=[];state.notices=[]}
 let pendingOrderEntryFocus=(()=>{const params=new URLSearchParams(location.search);return params.get('order')&&params.get('entry')?{orderId:params.get('order'),entryId:params.get('entry')}:null;})();
 const serverEntriesLoaded=new Set();
 const orderCommentCounts=createVisibleCommentCounts({
@@ -1879,7 +1879,9 @@ function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLow
  $('emptyState').querySelector('span').textContent=search&&archiveLookupPending?'Проверяем индекс всех заказов.':search&&archiveLookupStatus.includes('недоступен')?'Не удалось проверить всю историю. Повторите поиск.':emptyFiltered?'Измените условия поиска или сбросьте фильтры.':'Добавьте номер заказа после сборки.';
  $('emptyAddButton').hidden=emptyFiltered;
  const hasDateFilter=!!(dateFrom||dateTo);$('clearDateButton').hidden=!hasDateFilter;const filteredOrderCount=orders.length;const pageCount=Math.max(1,Math.ceil(filteredOrderCount/ordersPageSize));currentOrdersPage=Math.max(1,Math.min(currentOrdersPage,pageCount));const pageOrders=orders.slice((currentOrdersPage-1)*ordersPageSize,currentOrdersPage*ordersPageSize);orderCommentCounts.sync(signedInUser?pageOrders.map(order=>order.id):[]);const rows=[];let previousDate='',previousSection='';for(const o of pageOrders){const transferred=o.status==='Перенесен';const displayDate=transferred?(o.createdAt||o.transferredAt||o.updatedAt||o.createdAt):orderDisplayDate(o);const day=localDateKey(displayDate);const section=transferred?'transferred':'current';if(section!==previousSection){rows.push(`<tr class="date-separator ${transferred?'transferred-date-separator':'current-date-separator'}"><td colspan="7"><span>${transferred?'Перенесённые заказы · дата создания':'Текущие заказы · по дням'}</span></td></tr>`);previousSection=section;previousDate=''}if(day!==previousDate){rows.push(`<tr class="date-separator"><td colspan="7"><span>${esc(fmtDate(displayDate))}</span></td></tr>`);previousDate=day}rows.push(`<tr data-order="${esc(o.id)}" tabindex="0" role="button" aria-label="Открыть заказ № ${esc(o.number)}" class="order-card-row ${transferred?'transferred-order-row':''}"><td><a class="order-number" href="#" data-open="${esc(o.id)}">№ ${esc(o.number)}</a><span class="client-sub">создал ${esc(o.author||'Кладовщик')}</span></td><td><a class="client-name client-open" href="#" data-open="${esc(o.id)}">${esc(o.client)}</a><span class="client-sub">${fmtDateTime(displayDate)}</span></td><td><button type="button" class="row-open-status" data-open="${esc(o.id)}" title="Открыть заказ">${statusPill(o.status)}</button>${assemblyIndicator(o)}</td><td><button type="button" class="delivery-type-pill" data-open="${esc(o.id)}" title="Открыть карточку заказа"><span class="delivery-type-icon" aria-hidden="true">${o.deliveryType==='pickup'?'♧':o.deliveryType==='post'?'✉':o.deliveryType==='kamyanske'?'⌖':'↗'}</span><span>${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</span></button></td><td><button type="button" class="row-open-comments" data-open="${esc(o.id)}" title="Комментарии к заказу"><span class="comment-icon">💬</span><span class="entry-count">${orderCommentCounts.count(o)}</span></button></td><td class="time-cell">${fmtDate(displayDate)}</td><td><button class="row-menu" title="Открыть карточку" data-open="${esc(o.id)}">···</button></td></tr>`)}patchOrderRows($('ordersBody'),rows.join(''));const empty=orders.length===0;$('emptyState').classList.toggle('visible',empty);$('ordersBody').style.display=empty?'none':'';const statusCounts=Object.create(null);for(const order of state.orders)statusCounts[order.status]=(statusCounts[order.status]||0)+1;$('statTotal').textContent=statusCounts['Собран']||0;$('statCreated').textContent=statusCounts['Создан']||0;$('statPickup').textContent=statusCounts['Ожидает самовывоза']||0;
- for(const card of document.querySelectorAll('.secondary-stats > button')){
+ const packedButton=$('packedButton');
+ if(packedButton)packedButton.hidden=!(state.role==='warehouse'||canManageUsers);
+ for(const card of document.querySelectorAll('.secondary-stats > button[data-stat-key]')){
   const count=statusCounts[card.dataset.statKey]||0;
   card.querySelector('strong').textContent=count;
   card.hidden=count===0;
@@ -2089,6 +2091,7 @@ async function commitArticleEdit(order,expected,edited,patch,entry){
 let modalHistoryEntry=false;
 let orderReturnModalSnapshot=null;
 function showModal(title,body,buttons=[],eyebrow='КАРТОЧКА ЗАКАЗА',{replaceSidebar=false}={}){
+  modal.stopPacked?.();
   generatorScreen.close();
   openStaffPanel(false);
   directChatOpenRequest++;
@@ -2129,6 +2132,7 @@ function showModal(title,body,buttons=[],eyebrow='КАРТОЧКА ЗАКАЗА'
   }
 }
 function closeModal(fromPop=false){
+  modal.stopPacked?.();
   clearStaffTemporaryPassword();
   generatorScreen.close();
   directChatOpenRequest++;
@@ -6681,6 +6685,74 @@ if('serviceWorker'in navigator){
 }
 showAuth();
 
+
+function showPackedItems(){
+ if(!signedInUser||!(state.role==='warehouse'||canManageUsers))return;
+ const uid=signedInUser.uid,name=profileName||'Склад';
+ showModal('Проверено',`<section id="packedPanel">
+  <div class="field"><label for="packedArticle">Артикул</label>
+   <input id="packedArticle" maxlength="120" placeholder="Введите артикул" autocomplete="off" autocapitalize="characters"></div>
+  <div class="packed-actions"><button type="button" class="primary-button" id="packedCamera">📷 Сфотографировать</button>
+   <button type="button" class="secondary-button" id="packedGallery">Из галереи</button></div>
+  <p class="field-hint">Одно фото — одна упакованная деталь. После сохранения она ждёт нового заказа с этим артикулом.</p>
+  <p role="status" id="packedStatus"></p>
+  <h3>Отложено <span id="packedCount"></span></h3><div id="packedList">Загружаю…</div>
+ </section>`,[button('Закрыть','close')],'СКЛАД');
+ const field=$('packedArticle'),camera=$('packedCamera'),gallery=$('packedGallery');
+ const list=$('packedList'),count=$('packedCount'),status=$('packedStatus');
+ const pending=collection(db,'packedItems');
+ const stop=onSnapshot(query(pending,orderBy('createdAt','desc')),snap=>{
+  count.textContent='· '+snap.size;
+  list.innerHTML=snap.docs.map(item=>{
+   const row=item.data();
+   return `<div class="packed-row">
+    <button type="button" data-photo="${esc(row.photo)}"><img ${orderPreviewSource(row.photo)} loading="lazy" alt="Фото ${esc(row.article)}"></button>
+    <div><b>${esc(row.article)}</b><small>${esc(row.name)} · ${row.createdAt?esc(fmtDateTime(row.createdAt)):'Сохраняю…'}</small></div>
+    <button type="button" class="small-button danger" data-unpack="${esc(item.id)}">Убрать</button></div>`;
+  }).join('')||'<p class="field-hint">Нет отложенных деталей</p>';
+ },()=>{list.textContent='Не удалось загрузить список. Проверьте доступ и подключение.';});
+ modal.stopPacked=()=>{stop();delete modal.stopPacked;};
+ list.onclick=async event=>{
+  const remove=event.target.closest('[data-unpack]');
+  if(!remove||!confirm('Убрать эту деталь из отложенных?'))return;
+  try{assertPhotoSession(uid);await deleteDoc(doc(pending,remove.dataset.unpack));}
+  catch{toast('Не удалось убрать деталь.');}
+ };
+ function pick(capture){
+  const article=field.value.trim();
+  if(!article){status.textContent='Сначала укажи артикул.';field.focus();return;}
+  const input=document.createElement('input');
+  input.type='file';input.accept='image/*';
+  if(capture)input.setAttribute('capture','environment');
+  input.onchange=()=>{
+   const file=input.files?.[0];
+   if(!file||!field.isConnected||modal.hidden)return;
+   reviewCollectionPhoto(file,article,async(photo,turns=0)=>{
+    camera.disabled=gallery.disabled=field.disabled=true;
+    status.textContent='Подготовка фото…';
+    try{
+     assertPhotoSession(uid);
+     const id=crypto.randomUUID();
+     const [url]=await uploadPhotos('packed',id,[photo],{turns,onPreview:()=>{},onProgress:p=>{status.textContent=photoProgressText(p);}});
+     assertPhotoSession(uid);
+     if(!url)throw Error('Пустое фото');
+     await setDoc(doc(pending,id),{article,photo:url,uid,name,createdAt:serverTimestamp()});
+     field.value='';
+     status.textContent=article+' · отложено';
+     if(!field.isConnected||modal.hidden)toast(status.textContent);
+    }catch(error){
+     status.textContent='Не удалось отложить '+article+'. '+(error.message||'Попробуй ещё раз.');
+     if(!field.isConnected||modal.hidden)toast(status.textContent);
+    }finally{camera.disabled=gallery.disabled=field.disabled=false;}
+   });
+  };
+  input.click();
+ }
+ camera.onclick=()=>pick(true);
+ gallery.onclick=()=>pick(false);
+ field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();camera.click();}};
+}
+$('packedButton')?.addEventListener('click',showPackedItems);
 
 // A click covers both mouse and touch. Keep the backdrop in place until
 // release, and ignore drags that started inside the window.

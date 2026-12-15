@@ -752,6 +752,20 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /packedItems/{itemId} {
+      allow read, delete: if isWarehouse() || canManageUsers();
+      allow create: if (isWarehouse() || canManageUsers())
+        && itemId.matches('[a-f0-9-]{36}')
+        && request.resource.data.keys().hasOnly(['article','photo','uid','name','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() <= 200
+        && request.resource.data.article is string && request.resource.data.article.size() > 0
+        && request.resource.data.article.size() <= 120
+        && request.resource.data.photo is string && request.resource.data.photo.size() < 2048
+        && request.resource.data.photo.matches('https://firebasestorage[.]googleapis[.]com/v0/b/sklad-18f38[.]firebasestorage[.]app/o/orders%2[Ff]packed%2[Ff]' + itemId + '%2[Ff]photo-1-[a-f0-9-]+[.]jpg[?].+');
+    }
+
     match /buybackItems/{itemId} {
       function validReceiptField(data, key, maxSize) {
         return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxSize);

@@ -393,10 +393,12 @@ exports.import1COrder = onRequest(
           transaction.create(orderRef, order);
           return false;
         }
+        // A repeated 1C delivery must retain collection flags on unchanged rows.
+        const previous=existing.data().articles||[];
         transaction.update(orderRef, {
           number,
           client,
-          articles,
+          articles:articles.map((line,i)=>previous[i]?.article===line.article&&previous[i]?.quantity===line.quantity?previous[i]:line),
           source: '1c',
           externalId: sourceId,
           sourceType,
@@ -1345,7 +1347,12 @@ exports.linkBuybackToNewOrder = onDocumentCreated({ document: 'orders/{orderId}'
 
 const inspectionHandlers=createInspectionHandlers({db,FieldValue,HttpsError});
 exports.manageInspectionItem=onCall(inspectionHandlers.manage);
-exports.linkInspectionItemsToNewOrder=onDocumentCreated({document:'orders/{orderId}',retry:true},event=>inspectionHandlers.syncOrder(event.data,event.id));
+const {attachPacked}=require('./packed-items');
+exports.linkInspectionItemsToNewOrder=onDocumentCreated({document:'orders/{orderId}',retry:true},async event=>{
+ // Resolve existing inspection defects before awarding any collection marks.
+ await inspectionHandlers.syncOrder(event.data,event.id);
+ await attachPacked(db,event.data);
+});
 exports.linkInspectionItemsToOrderUpdate=onDocumentUpdated({document:'orders/{orderId}',retry:true},event=>{
  const before=event.data?.before.data()||{},after=event.data?.after.data()||{};
  const articleShape=order=>JSON.stringify((order.articles||[]).map(line=>({article:line.article,quantity:line.quantity||1})));

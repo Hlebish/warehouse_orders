@@ -9474,3 +9474,4 @@ body.dark-theme .order-create-access-error{background:#35191e;color:#fecaca;bord
 .collection-review button{flex:1;min-height:46px;border:1px solid #414c5a;background:#252d38;color:inherit;border-radius:10px;font-weight:600}
 .collection-review>div:last-child button:last-child{background:#2464ce;border-color:#4380e3}
 .collection-review button:disabled{opacity:.5}
+.image-viewer[data-status]::after{content:attr(data-status);position:absolute;bottom:max(20px,env(safe-area-inset-bottom,0px));background:#101720e8;color:white;font-size:14px;padding:8px 14px;border-radius:18px;pointer-events:none}

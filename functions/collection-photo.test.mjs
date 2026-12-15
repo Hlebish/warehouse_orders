@@ -121,16 +121,16 @@ test('camera worker decodes once and posts the small preview before the full qua
  await ctx.self.onmessage({data:{}});
  assert.equal(decodes,1);
  assert.equal(closes,1);
- assert.equal(outputs[0].preview.height,384);
- assert.equal(outputs[1].photo.height,2560);
- assert.equal(outputs[1].photo.width,1920);
- assert.equal(outputs[1].photo.quality,.94);
+ assert.equal(outputs[0].preview.height,640);
+ assert.equal(outputs[1].photo.height,3200);
+ assert.equal(outputs[1].photo.width,2400);
+ assert.equal(outputs[1].photo.quality,.95);
  await ctx.self.onmessage({data:{file:{},turns:3}});
  assert.deepEqual(angles,[1.5*Math.PI,1.5*Math.PI]);
- assert.equal(outputs[2].preview.width,384);
- assert.equal(outputs[2].preview.height,288);
- assert.equal(outputs[3].photo.width,2560);
- assert.equal(outputs[3].photo.height,1920);
+ assert.equal(outputs[2].preview.width,640);
+ assert.equal(outputs[2].preview.height,480);
+ assert.equal(outputs[3].photo.width,3200);
+ assert.equal(outputs[3].photo.height,2400);
  ctx.createImageBitmap=async()=>{throw Error('unsupported')};
  await ctx.self.onmessage({data:{}});
  assert.equal(outputs[4].fallback,true);
@@ -202,4 +202,35 @@ test('collection review waits for confirmation, cancels and saves the selected a
  assert.equal(uploads[0].turns,1);
  assert.equal(order.articles[0].collected,true);
  assert.equal(released.length,2);
+});
+
+test('viewer shows the thumbnail while loading, shares the full URL and reuses local camera files',()=>{
+ const nodes={imageViewer:{dataset:{},hidden:true},shareImageViewer:{dataset:{}}};
+ const images=[],released=[];
+ class Image{
+  constructor(){images.push(this)}
+  removeAttribute(){delete this.src}
+  replaceWith(next){nodes.imageViewerImage=next}
+ }
+ nodes.imageViewerImage=new Image();
+ const ctx=vm.createContext({$:id=>nodes[id],Image,history:{pushState(){},back(){}},location:{href:'/'},
+  URL:{createObjectURL:()=> 'blob:camera',revokeObjectURL:url=>released.push(url)},
+  recentOrderPhotos:new Map([['local.jpg',{}]])});
+ vm.runInContext(source.slice(source.indexOf('let imageViewerHistoryEntry='),source.indexOf('let sidebarHistoryEntry=')),ctx);
+ const photo={matches:()=>true,naturalWidth:640,currentSrc:'small.jpg',dataset:{photo:'remote.jpg'}};
+ ctx.openImageViewer(photo);
+ assert.equal(nodes.imageViewerImage.src,'small.jpg');
+ assert.equal(images.at(-1).src,'remote.jpg');
+ const late=images.at(-1).onload;
+ ctx.closeImageViewer(true);
+ photo.dataset.photo='local.jpg';
+ ctx.openImageViewer(photo);
+ late();
+ assert.equal(nodes.imageViewerImage.src,'small.jpg');
+ images.at(-1).onload();
+ assert.equal(nodes.imageViewerImage.src,'blob:camera');
+ assert.equal(nodes.shareImageViewer.dataset.sharePhoto,'local.jpg');
+ assert.equal(nodes.imageViewer.dataset.status,undefined);
+ ctx.closeImageViewer(true);
+ assert.deepEqual(released,['blob:camera']);
 });

@@ -21,14 +21,14 @@ self.onmessage=async ({data:{file,turns=0}})=>{
    return canvas;
   };
   const encode=(canvas,quality)=>canvas.convertToBlob({type:'image/jpeg',quality});
-  const preview=await encode(draw(384),.82);
+  const preview=await encode(draw(640),.90);
   if(preview.type!=='image/jpeg')throw Error('JPEG unavailable');
   self.postMessage({preview});
-  const main=draw(2560);
+  const main=draw(3200);
   bitmap.close();
   bitmap=null;
-  let photo=await encode(main,.94);
-  if(photo.size>4*1024*1024)photo=await encode(main,.90);
+  let photo=await encode(main,.95);
+  if(photo.size>4*1024*1024)photo=await encode(main,.92);
   if(photo.type!=='image/jpeg'||!photo.size)throw Error('JPEG unavailable');
   self.postMessage({photo});
  }catch{

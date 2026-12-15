@@ -351,3 +351,34 @@ test('saved comments and replies return to the order overview, without redirecti
   if(mode!=='left')assert.equal(context.pendingOrderEntryFocus,null);
  }
 });
+
+test('mouse and touch dismiss only the outer background, protecting all order input screens',()=>{
+ const listeners={};
+ let form='',closes=0,cancels=0;
+ const modal={hidden:false,querySelector:s=>s.split(', ').includes(form)};
+ const document={addEventListener:(key,fn)=>(listeners[key]??=[]).push(fn)};
+ const code=source.slice(source.indexOf('// A click covers both mouse and touch.'),source.indexOf('// Menus and popovers'));
+ vm.runInNewContext(code+'})();',{document,modal,closeModal:()=>closes++});
+ const click=(target,origin=target,clientX=5,pointerType='mouse')=>{
+  const event={target,clientX,clientY:50,pointerType,preventDefault(){},stopImmediatePropagation(){}};
+  listeners.pointerdown[0]({...event,target:origin});
+  listeners.click[0](event);
+ };
+ click(modal);
+ click(modal,modal,5,'touch');
+ click({});
+ click(modal,{});
+ assert.equal(closes,2);
+ for(form of ['#newOrderForm','#editOrderInfoForm','#orderArticlesEditor']){
+  click(modal);click(modal,modal,5,'touch');
+ }
+ assert.equal(closes,2);
+ const dialog={matches:()=>true,getBoundingClientRect:()=>({left:10,right:90,top:10,bottom:90}),close:()=>cancels++};
+ click(dialog,dialog,50);
+ click(dialog);
+ assert.equal(cancels,1);
+ assert.equal(closes,2);
+ form='#entryForm';
+ click(modal);
+ assert.equal(closes,3);
+});

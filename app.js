@@ -2001,6 +2001,10 @@ function restoreDraftFiles(input,files=[]){
  note.append(document.createTextNode('Фото в черновике: '+files.map(file=>file.name||'Фото').join(', ')+' '));
  const remove=document.createElement('button');remove.type='button';remove.className='small-button';remove.textContent='Убрать фото';remove.addEventListener('click',()=>{input.value='';restoredDraftFiles.delete(input);note.remove();if(activeEntryDraft)activeEntryDraft.changed=true;persistOpenEntryDraft();});
  note.append(remove);input.insertAdjacentElement('afterend',note);
+ if(input.hasAttribute?.('data-defect-photos')){
+  defectPhotoTools(input);
+  remove.addEventListener('click',()=>defectPhotoTools(input));
+ }
 }
 async function activateEntryDraft(kind,replyId='',preferredIndex=-1){
  const form=$('entryForm');if(!signedInUser||!selectedId||!form)return;
@@ -3634,7 +3638,7 @@ function replyToEntry(entryId){loadCurrentChatPeople();const o=state.orders.find
 function defectDraftHtml(o,index=0){
  const options=(o.articles||[]).map((line,i)=>({line,i})).filter(({line,i})=>!isArticleRemovedByDefect(o,i,line))
    .map(({line,i})=>`<option value="${i}"${i===index?' selected':''}>${esc(line.article)} · позиция ${i+1}</option>`).join('');
- return `<fieldset class="defect-draft" data-defect-draft data-entry-id="${crypto.randomUUID()}" data-created-at="${isoNow()}"><legend>Отдельный дефект</legend><div class="field"><label>Позиция заказа<select data-defect-position required>${options}</select></label></div><div class="field"><label>Тип дефекта<select data-defect-type><option value="">Не указан</option>${DEFECT_TYPES.map(type=>`<option>${esc(type)}</option>`).join('')}</select></label></div><div class="field"><label>Описание дефекта<textarea data-defect-text required placeholder="Что не так именно с этой деталью?"></textarea></label></div><div class="field"><label>Фото этой позиции<input data-defect-photos type="file" accept="image/*" multiple></label><small class="field-hint">До пяти фото. Они будут прикреплены только к этому дефекту.</small><button type="button" class="small-button primary-soft" data-action="annotate-defect-photo">◎ Отметить повреждение на фото</button></div><button type="button" class="small-button danger" data-action="remove-defect-draft">Убрать этот дефект</button></fieldset>`;
+ return `<fieldset class="defect-draft" data-defect-draft data-entry-id="${crypto.randomUUID()}" data-created-at="${isoNow()}"><legend>Отдельный дефект</legend><div class="field"><label>Позиция заказа<select data-defect-position required>${options}</select></label></div><div class="field"><label>Тип дефекта<select data-defect-type><option value="">Не указан</option>${DEFECT_TYPES.map(type=>`<option>${esc(type)}</option>`).join('')}</select></label></div><div class="field"><label>Описание дефекта<textarea data-defect-text required placeholder="Что не так именно с этой деталью?"></textarea></label></div><div class="field"><label>Фото этой позиции<input data-defect-photos type="file" accept="image/*" multiple></label><small class="field-hint">До пяти фото. Они будут прикреплены только к этому дефекту.</small></div><button type="button" class="small-button danger" data-action="remove-defect-draft">Убрать этот дефект</button></fieldset>`;
 }
 function addDefect(preferredIndex=-1){
  const o=state.orders.find(x=>x.id===selectedId);if(!o)return;
@@ -3644,74 +3648,169 @@ function addDefect(preferredIndex=-1){
  showModal('Добавить дефекты',`<form id="entryForm"><input id="entryKind" type="hidden" value="defect"><p class="field-hint">У каждой позиции своё описание, фотографии и отдельное решение менеджера.</p><div id="defectDraftList">${defectDraftHtml(o,first)}</div><button type="button" class="small-button primary-soft" data-action="add-defect-draft">＋ Ещё позиция с дефектом</button></form>`,[button('Назад','back-detail'),button('Сохранить дефекты','save-entry','primary-button')],'ДЕФЕКТЫ ДЕТАЛЕЙ');
  void activateEntryDraft('defect','',preferredIndex);
 }
-// An annotated copy is appended to the existing attachments. The original is
-// never overwritten; all files follow the existing draft/upload pipeline.
-async function annotateDefectPhoto(row){
- if(!row||entrySending)return;
- const input=row.querySelector('[data-defect-photos]'),files=filesForInput(input);
- if(!files.length){toast('Сначала прикрепите фото дефекта.');return;}
- if(files.length>=5){toast('Для копии с отметками нужно свободное место: максимум пять фото.');return;}
- row.querySelector('.defect-annotation')?.remove();
- const editor=document.createElement('div');editor.className='defect-annotation';
- editor.innerHTML='<label>Фото для разметки <select></select></label><p class="field-hint">Нажмите на повреждение. Ползунок меняет размер последнего круга и следующих отметок. Оригинал останется в заказе.</p><div class="defect-circle-size"><label>Размер круга <output data-circle-size-value>22%</output><input type="range" min="5" max="90" step="1" value="22" data-circle-size aria-label="Размер круга, процент короткой стороны фото"></label></div><canvas aria-label="Фото для разметки" tabindex="0"></canvas><div class="defect-annotation-actions"><button type="button" class="small-button" data-undo>↶ Убрать круг</button><button type="button" class="small-button good" data-save>Добавить копию</button><button type="button" class="small-button" data-close>Закрыть</button></div>';
- row.append(editor);
- const select=editor.querySelector('select'),canvas=editor.querySelector('canvas'),ctx=canvas.getContext('2d'),save=editor.querySelector('[data-save]'),size=editor.querySelector('[data-circle-size]'),sizeValue=editor.querySelector('[data-circle-size-value]');
- files.forEach((file,i)=>select.add(new Option(file.name||'Фото '+(i+1),String(i))));
- let image=null,marks=[],generation=0,busy=false;
+// The file input remains the source of truth for drafts, previews and upload.
+function defectPhotoTools(input){
+ const field=input.closest('.field');
+ if(!field)return;
+ field.querySelector('.mark-photos')?.remove();
+ const files=filesForInput(input);
+ if(!files.length)return;
+ const strip=document.createElement('div');
+ strip.className='mark-photos';
+ files.forEach((file,index)=>{
+  const button=document.createElement('button'),img=new Image();
+  button.type='button';
+  img.alt='Фото '+(index+1);
+  const url=URL.createObjectURL(file);
+  img.onload=img.onerror=()=>URL.revokeObjectURL(url);
+  img.src=url;
+  button.append(img,'Разметить');
+  button.onclick=()=>annotateDefectPhoto(input,index);
+  strip.append(button);
+ });
+ field.append(strip);
+}
+
+async function annotateDefectPhoto(input,index){
+ const files=filesForInput(input),file=files[index];
+ if(!file||input.disabled||entrySending)return;
+ const editor=document.createElement('dialog');
+ editor.className='defect-annotation';
+ editor.setAttribute('aria-label','Отметить повреждение');
+ editor.innerHTML=`<div class="defect-annotation-actions">
+  <button type="button" data-circle aria-pressed="true">◯ Круг</button>
+  <button type="button" data-arrow aria-pressed="false">↗ Стрелка</button>
+  <button type="button" data-undo disabled>↶ Отменить</button></div>
+  <small data-hint>Коснись центра повреждения.</small>
+  <canvas aria-label="Фото для разметки"></canvas>
+  <div class="defect-circle-size"><label>Размер круга <output data-circle-size-value>15%</output><input type="range" min="3" max="90" value="15" data-circle-size></label></div>
+  <div class="defect-annotation-actions">
+   <button type="button" data-close>Закрыть</button>
+   <button type="button" data-copy disabled>Добавить копию</button>
+   <button type="button" data-save disabled>Применить</button></div>`;
+ const get=key=>editor.querySelector(key);
+ const canvas=get('canvas'),ctx=canvas.getContext('2d'),size=get('[data-circle-size]'),output=get('[data-circle-size-value]');
+ const circle=get('[data-circle]'),arrow=get('[data-arrow]'),undo=get('[data-undo]'),save=get('[data-save]'),copy=get('[data-copy]'),hint=get('[data-hint]');
+ const existing=input.id==='editDefectPhotos'?JSON.parse(modal.dataset.defectEditBaseline).photos.length:0;
+ copy.hidden=existing+files.length>=5;
+ const marks=[];
+ let tool='circle',image=null,busy=false,drag=null,frame=0;
  function draw(){
-  if(!image||!ctx)return;
+  if(!image)return;
+  const short=Math.min(canvas.width,canvas.height);
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(image,0,0,canvas.width,canvas.height);
-  for(const mark of marks){
-   ctx.beginPath();ctx.arc(mark.x,mark.y,Math.max(1,Math.min(canvas.width,canvas.height)*mark.diameter/200),0,Math.PI*2);
-   ctx.strokeStyle='#fff';ctx.lineWidth=Math.max(5,canvas.width/160);ctx.stroke();
-   ctx.strokeStyle='#ff253d';ctx.lineWidth=Math.max(3,canvas.width/260);ctx.stroke();
+  ctx.lineCap=ctx.lineJoin='round';
+  ctx.strokeStyle='#ff1829';ctx.lineWidth=Math.max(1.5,short/300);
+  for(const m of marks){
+   ctx.beginPath();
+   if(m.tool==='circle'){
+    ctx.arc(m.x,m.y,short*m.diameter/200,0,Math.PI*2);
+   }else{
+    const dx=m.end.x-m.x,dy=m.end.y-m.y,angle=Math.atan2(dy,dx);
+    const head=Math.min(short*.045,Math.hypot(dx,dy)*.4);
+    ctx.moveTo(m.x,m.y);ctx.lineTo(m.end.x,m.end.y);
+    for(const a of [angle-.48,angle+.48]){
+     ctx.moveTo(m.end.x,m.end.y);
+     ctx.lineTo(m.end.x-head*Math.cos(a),m.end.y-head*Math.sin(a));
+    }
+   }
+   ctx.stroke();
   }
-  save.disabled=busy||!marks.length;
+  undo.disabled=save.disabled=copy.disabled=busy||!marks.length||!!drag;
  }
- async function load(){
-  const request=++generation;image=null;marks=[];save.disabled=true;
-  const url=URL.createObjectURL(files[Number(select.value)]);
-  try{
-   const img=new Image();img.src=url;await img.decode();
-   if(request!==generation||!editor.isConnected)return;
-   const scale=Math.min(1,1800/Math.max(img.naturalWidth,img.naturalHeight));
-   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
-   image=img;draw();
-  }catch{if(request===generation&&editor.isConnected)toast('Не удалось открыть фото для разметки.');}
-  finally{URL.revokeObjectURL(url);}
+ function choose(next){
+  if(busy||drag)return;
+  tool=next;
+  circle.setAttribute('aria-pressed',String(tool==='circle'));
+  arrow.setAttribute('aria-pressed',String(tool==='arrow'));
+  get('.defect-circle-size').hidden=tool!=='circle';
+  hint.textContent=tool==='circle'?'Коснись центра повреждения.':'Проведи линию от начала стрелки к месту брака.';
  }
+ circle.onclick=()=>choose('circle');
+ arrow.onclick=()=>choose('arrow');
  size.addEventListener('input',()=>{
   if(busy)return;
-  const diameter=Number(size.value);
-  sizeValue.textContent=diameter+'%';
-  if(marks.length)marks[marks.length-1].diameter=diameter;
+  output.textContent=size.value+'%';
+  if(marks.at(-1)?.tool==='circle')marks.at(-1).diameter=Number(size.value);
   draw();
  });
- select.addEventListener('change',load);
- canvas.addEventListener('click',event=>{
-  if(!image||busy||marks.length>=30)return;
+ function point(event){
   const rect=canvas.getBoundingClientRect();
-  marks.push({x:(event.clientX-rect.left)*canvas.width/rect.width,y:(event.clientY-rect.top)*canvas.height/rect.height,diameter:Number(size.value)});draw();
- });
- editor.querySelector('[data-undo]').onclick=()=>{if(!busy){marks.pop();if(marks.length){size.value=String(marks[marks.length-1].diameter);sizeValue.textContent=size.value+'%';}draw();}};
- editor.querySelector('[data-close]').onclick=()=>editor.remove();
- input.addEventListener('change',()=>editor.remove(),{once:true});
- save.onclick=async()=>{
-  if(busy||!marks.length||entrySending)return;
-  busy=true;save.disabled=true;select.disabled=true;size.disabled=true;
-  try{
-   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.92));
-   if(!blob||!editor.isConnected)return;
-   const current=filesForInput(input);
-   if(current.length>=5)throw new Error('Можно прикрепить максимум пять фото.');
-   const copy=new File([blob],'Дефект-разметка-'+Date.now()+'.jpg',{type:'image/jpeg'});
-   const transfer=new DataTransfer();[...current,copy].forEach(file=>transfer.items.add(file));
-   input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
-   editor.remove();toast('Фото с отметками добавлено. Оригинал сохранён.');
-  }catch(error){toast(error.message||'Не удалось добавить размеченную копию.');}
-  finally{busy=false;select.disabled=false;size.disabled=false;draw();}
+  const relative=(v,start,length)=>Math.max(0,Math.min(1,(v-start)/length));
+  return {x:relative(event.clientX,rect.left,rect.width)*canvas.width,
+          y:relative(event.clientY,rect.top,rect.height)*canvas.height};
+ }
+ canvas.onclick=event=>{
+  if(!image||busy||tool!=='circle')return;
+  marks.push({tool,...point(event),diameter:Number(size.value)});draw();
  };
- await load();
+ canvas.onpointerdown=event=>{
+  if(!image||busy||tool!=='arrow'||drag||event.button!==0)return;
+  canvas.setPointerCapture(event.pointerId);
+  const p=point(event);
+  drag={tool,...p,end:p,id:event.pointerId};
+  marks.push(drag);draw();
+ };
+ canvas.onpointermove=event=>{
+  if(!drag||drag.id!==event.pointerId)return;
+  drag.end=point(event);
+  if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw();});
+ };
+ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=event=>{
+  if(!drag||drag.id!==event.pointerId)return;
+  drag.end=point(event);
+  if(event.type!=='pointerup'||Math.hypot(drag.end.x-drag.x,drag.end.y-drag.y)<ctx.lineWidth*4)marks.pop();
+  drag=null;draw();
+ };
+ undo.onclick=()=>{
+  if(busy||drag)return;
+  marks.pop();
+  if(marks.at(-1)?.tool==='circle'){
+   size.value=String(marks.at(-1).diameter);output.textContent=size.value+'%';
+  }
+  draw();
+ };
+ get('[data-close]').onclick=()=>editor.close();
+ editor.onkeydown=e=>e.stopPropagation();
+ editor.onclose=()=>{
+  if(frame)cancelAnimationFrame(frame);
+  image=null;canvas.width=canvas.height=1;editor.remove();
+ };
+ async function apply(append){
+  if(busy||drag||!marks.length||entrySending||input.disabled||append&&copy.hidden)return;
+  busy=true;size.disabled=true;draw();
+  try{
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.95));
+   if(!editor.open||!input.isConnected)return;
+   if(!blob)throw Error('Не удалось сохранить разметку.');
+   const current=filesForInput(input);
+   if(current[index]!==file||current.length!==files.length)throw Error('Список фото изменился. Открой фото заново.');
+   const result=new File([blob],'Дефект-'+Date.now()+'.jpg',{type:'image/jpeg'});
+   const transfer=new DataTransfer();
+   current.forEach((original,i)=>transfer.items.add(!append&&i===index?result:original));
+   if(append)transfer.items.add(result);
+   input.files=transfer.files;
+   editor.close();
+   input.dispatchEvent(new Event('change',{bubbles:true}));
+   toast(append?'Копия с отметками добавлена.':'Разметка применена.');
+  }catch(error){hint.textContent=error.message||'Не удалось применить отметки.';}
+  finally{busy=false;size.disabled=false;if(editor.open)draw();}
+ }
+ save.onclick=()=>apply(false);
+ copy.onclick=()=>apply(true);
+ input.closest('.field').append(editor);
+ editor.showModal();
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  if(!editor.open||!editor.isConnected)return;
+  const scale=Math.min(1,2560/Math.max(img.naturalWidth,img.naturalHeight));
+  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  image=img;draw();
+ }catch{hint.textContent='Не удалось открыть фото для разметки.';}
+ finally{URL.revokeObjectURL(url);}
 }
 function addDefectDraft(){
  if(entrySending)return;
@@ -3880,7 +3979,8 @@ function appendClipboardImages(event,inputId,maxFiles=5,maxBytes=8*1024*1024){
 document.addEventListener('change',event=>{
   const input=event.target;
   if(input&&(['entryPhotos','editDefectPhotos','inspectionDefectPhotos'].includes(input.id)||input.hasAttribute?.('data-defect-photos')))warmPhotoFiles(filesForInput(input));
-  if(!input || !['entryPhotos','editDefectPhotos'].includes(input.id))return;
+  if(input?.matches?.('input[data-defect-photos],#editDefectPhotos,#inspectionDefectPhotos'))defectPhotoTools(input);
+  if(input?.id!=='entryPhotos')return;
   const box=input.closest('.upload-box');
   if(!box)return;
   let preview=box.querySelector('.attachment-selection-preview');
@@ -6453,7 +6553,7 @@ const notice=e.target.closest('[data-open-notification]');if(notice){const id=no
 if(defectReview){const idx=Number(defectReview.dataset.action.split(':')[1]);const o=state.orders.find(x=>x.id===selectedId);const pending=(o?.entries||[]).find(x=>x.kind==='defect'&&!x.decision&&(Number.isInteger(x.articleIndex)?x.articleIndex===idx:x.article===o?.articles?.[idx]?.article));if(pending){const articleButton=document.querySelector('[data-defect-article="'+idx+'"]');if(articleButton)articleButton.click();else toast('Не удалось открыть дефект этой позиции.');}return;}
 const defectPhotos=e.target.closest('[data-defect-photos]');
 if(defectPhotos){const o=state.orders.find(x=>x.id===selectedId),entry=o?.entries.find(x=>x.id===defectPhotos.dataset.defectPhotos);if(entry?.photos?.length){showModal('Фотографии дефекта','<div class="defect-work-photo-grid">'+entry.photos.map((p,n)=>'<img '+orderPreviewSource(p)+' loading="lazy" decoding="async" alt="Фото дефекта '+(n+1)+'" data-photo="'+esc(p)+'">').join('')+'</div>',[button('Назад к заказу','back-detail')],'ФОТО ДЕФЕКТА');}return;}
-const clientCardLink=e.target.closest('[data-open-client-card]');if(clientCardLink){e.preventDefault();openClientCardByName(clientCardLink.dataset.openClientCard||'',clientCardLink.dataset.openClientId||'',selectedId);return;}const act=e.target.closest('[data-action]')?.dataset.action;if(act){if(act==='close')closeModal();else if(act==='choose-order-client-record'){const option=e.target.closest('[data-client-record-id]');chooseOrderClientRecord(option?.dataset.clientRecordId||'',option?.dataset.orderId||'');}else if(act==='send-chat')sendChatMessage();else if(act==='test-push-notification')sendTestPushNotification();else if(act==='tests')openAdminTests();else if(act.startsWith('run-admin-test:'))runAdminTest(act.slice('run-admin-test:'.length),e.target.closest('[data-action]'));else if(act==='create-order')saveOrder();else if(act==='add-order-article'){const rows=$('orderArticlesRows');if(rows)rows.insertAdjacentHTML('beforeend',articleRowHtml());}else if(act==='remove-order-article'){e.target.closest('.order-article-row')?.remove();}else if(act==='new-client'){openClientForm();}else if(act.startsWith('edit-client:')){openClientForm(act.slice(12));}else if(act.startsWith('delete-client:')){deleteClient(act.slice(14));}else if(act.startsWith('save-client:')){saveClient(act.slice(12));}else if(act==='import-clients'){$('clientsExcelInput')?.click();}else if(act==='import-products'){$('productsExcelInput')?.click();}else if(act==='clients'){openClientsDirectory();}else if(act==='products'){openProductsDirectory();}else if(act==='photo-collage'){openPhotoCollageTool();}else if(act.startsWith('toggle-collected:')){toggleArticleCollected(Number(act.slice(17)));}else if(act==='open-edit-menu')openEditMenu();else if(act==='edit-articles')editArticles();else if(act==='edit-order-info')editOrderInfo();else if(act==='open-warehouse-actions')openOrderActionCategory('warehouse');else if(act==='open-manager-actions')openOrderActionCategory('manager');else if(act==='save-order-info')saveOrderInfo();else if(act==='save-articles')saveArticles();else if(act==='add-comment')addComment();else if(act.startsWith('reply-entry:'))replyToEntry(act.slice('reply-entry:'.length));else if(act==='add-defect')addDefect();else if(act.startsWith('add-defect:'))addDefect(Number(act.slice('add-defect:'.length)));else if(act==='annotate-defect-photo')void annotateDefectPhoto(e.target.closest('[data-defect-draft]'));else if(act==='add-defect-draft')addDefectDraft();else if(act==='remove-defect-draft'){if(!entrySending){e.target.closest('[data-defect-draft]')?.remove();if(activeEntryDraft)activeEntryDraft.changed=true;persistOpenEntryDraft();}}else if(act==='open-return')openReturnForm();else if(act==='save-return')saveReturn();else if(act.startsWith('cancel-return:')){const parts=act.split(':');cancelReturnAction(parts[1],parts.slice(2).join(':'));}else if(act.startsWith('open-return-order:')){openOrder(act.slice('open-return-order:'.length));}else if(act==='back-detail')backDetail();else if(act==='save-entry')saveEntry();else if(act==='toggle-assembly'){toggleAssemblyProgress();}else if(act==='set-assembled'){setStatus('Собран','Кладовщик отметил заказ как собран.');}else if(act==='set-shipped'){setStatus('Отгружен кладовщиком','Кладовщик отметил заказ как отгруженный.');}else if(act.startsWith('toggle-shipment-checked:')){const raw=act.slice(24),parts=raw.split('|');if(parts.length>=3){const dateKey=parts[0],orderId=decodeURIComponent(parts[1]),article=decodeURIComponent(parts.slice(2).join('|'));toggleShipmentItemChecked(dateKey,orderId,article);}}else if(act.startsWith('set-status:')){const status=act.slice(11);setStatus(status,`Статус заказа изменён на «${status}».`)}else if(act.startsWith('copy-order-article:')){void copyOrderArticle(Number(act.slice('copy-order-article:'.length)));}else if(act==='open-pick-route'){void openPickRoute();}else if(act.startsWith('article-defect-history:')){void openArticleDefectHistory(Number(act.slice('article-defect-history:'.length)));}else if(act.startsWith('open-defect-history-order:')){const parts=act.split(':');openOrderAtEntry(parts[1],parts[2],true);}else if(act==='show-on-map'){const mapButton=e.target.closest('[data-map-article]');void showArticleOnMap(mapButton?.dataset.mapArticle||'',(mapButton?.dataset.mapCells||'').split(','),mapButton?.dataset.mapIndex===undefined?null:Number(mapButton.dataset.mapIndex));}else if(act==='set-created'){setStatus('Создан','Кладовщик вернул заказ в статус «Создан».');}else if(act==='set-pickup-waiting'){if(isManagerRole()||canManageUsers){setStatus('Ожидает самовывоза','Менеджер отметил заказ как ожидающий самовывоза.');}}else if(act==='set-pickup-done'){if(isManagerRole()||canManageUsers){setStatus('Клиент забрал самовывозом','Клиент забрал заказ самовывозом.');}}else if(act==='set-transferred'){if(isManagerRole()||canManageUsers){setStatus('Перенесен','Заказ перенесен.');}}else if(act==='set-approval')setStatus('На согласовании','Начал согласование заказа с клиентом.');else if(act==='approve-order')approveOrder();else if(act==='confirm-approve')confirmApprove();else if(act==='cancel-order')cancelOrder();else if(act==='confirm-cancel')confirmCancel();else if(act==='mark-seen')markViewed();else if(act==='delete-order')deleteOrder();else if(act==='confirm-delete')confirmDelete();else if(act.startsWith('delete-entry:'))deleteEntry(act.split(':')[1]);else if(act.startsWith('confirm-delete-entry:'))confirmDeleteEntry(act.split(':')[1]);else if(act==='confirm-defect-cancel')confirmDefectCancel();else if(act==='sign-out'){closeModal();signOut(auth)}else if(act==='open-staff')showStaff();else if(act==='new-staff')newStaff();else if(act==='create-staff')createStaff();else if(act==='edit-avatar')showAvatarEditor();else if(act==='save-avatar')saveAvatar();else if(act==='remove-avatar')removeAvatar();else if(act==='back-profile')backProfile();else if(act==='change-password')changePassword();else if(act==='save-password')savePassword();else if(act==='set-login-password')setLoginPassword();else if(act==='save-login-password')saveLoginPassword();else if(act==='deleted-orders')showDeletedOrders();else if(act==='site-history')showAuditLog();else if(act==='analytics')showWarehouseAnalytics();else if(act==='returns')showReturns();else if(act==='returns-date'){showReturns($('returnsDateFrom')?.value||'', $('returnsDateTo')?.value||'',$('returnsSearch')?.value||'');}else if(act==='shipment-manifest')openShipmentManifest();else if(act==='daily-report')openDailyReport();else if(act==='print-daily-report'){const mode=$('reportPeriodMode')?.value||'day';if(mode==='month'){const month=$('monthlyReportMonth')?.value||'';if(!/^\d{4}-\d{2}$/.test(month)){toast('Выберите месяц отчёта.');return;}const [year,monthNumber]=month.split('-').map(Number);const start=month+'-01',end=localDateKey(new Date(year,monthNumber,0));generateDailyReport(start,end);}else{const day=$('dailyReportDate')?.value||localDateKey(new Date());generateDailyReport(day,day);}}else if(act==='print-driver-day'){printDriverDay($('shipmentDate')?.value);}else if(act==='shipment-date'){openShipmentManifest($('shipmentDate')?.value||localDateKey(new Date()));}else if(act==='shipment-day-prev'){openShipmentDayOffset(-1);}else if(act==='shipment-day-next'){openShipmentDayOffset(1);}else if(act==='shipment-day-today'){openShipmentManifest(localDateKey(new Date()));}else if(act.startsWith('confirm-shipment:'))confirmShipmentManifest(act.slice(17));else if(act.startsWith('revoke-shipment:'))revokeShipmentManifest(act.slice(16));else if(act==='check-app-update'){if(isAndroidWarehouse()&&window.AndroidWarehouse?.checkForAppUpdate){window.AndroidWarehouse.checkForAppUpdate();closeModal();}else{toast('Проверка обновлений доступна в Android-приложении.');}}else if(act==='toggle-theme'){applyTheme(document.body.classList.contains('dark-theme')?'light':'dark');profileMenu();}else if(act==='toggle-chat-indicator'){if(signedInUser){const key='warehouse_chat_indicator_'+signedInUser.uid;localStorage.setItem(key,chatUnreadIndicatorMode()==='bell'?'dot':'bell');paintChatBadge();profileMenu();toast(chatUnreadIndicatorMode()==='bell'?'Индикатор чата изменён на колокольчик.':'Индикатор чата изменён на жёлтую точку.');}}else if(act.startsWith('view-deleted-order:'))showDeletedOrder(act.slice('view-deleted-order:'.length));else if(act.startsWith('save-role:'))changeStaffRole(act.slice('save-role:'.length));else if(act.startsWith('toggle-user:')){const[,uid,mode]=act.split(':');toggleStaff(uid,mode==='on')}else if(act==='enable-notifications'){enablePush()}else if(act==='disable-notifications'){disablePush()}else if(act==='toggle-extra-phone-notifications'){toggleExtraPhoneNotifications()}else if(act==='mark-notifications-read'){markNotificationsRead()}else if(act.startsWith('toggle-notification:')){toggleNotificationSetting(act.slice('toggle-notification:'.length))}else if(act.startsWith('reply-chat:')){startChatReply(act.slice('reply-chat:'.length))}else if(act==='cancel-chat-reply'){cancelChatReply()}else if(act.startsWith('defect-confirm:'))decideDefect(act.split(':')[1],'Подтверждён');else if(act.startsWith('defect-remove:'))decideDefect(act.split(':')[1],'Удалена из заказа');else if(act.startsWith('edit-defect:'))editDefect(act.split(':')[1]);else if(act==='confirm-defect-remove')confirmDefectRemove();else if(act==='save-defect-edit')saveDefectEdit();else if(act.startsWith('defect-cancel:')){pendingDefectId=act.split(':')[1];decideDefect(pendingDefectId,'Отменён')}return}const photo=e.target.closest('[data-photo]');if(photo)openImageViewer(photo)});
+const clientCardLink=e.target.closest('[data-open-client-card]');if(clientCardLink){e.preventDefault();openClientCardByName(clientCardLink.dataset.openClientCard||'',clientCardLink.dataset.openClientId||'',selectedId);return;}const act=e.target.closest('[data-action]')?.dataset.action;if(act){if(act==='close')closeModal();else if(act==='choose-order-client-record'){const option=e.target.closest('[data-client-record-id]');chooseOrderClientRecord(option?.dataset.clientRecordId||'',option?.dataset.orderId||'');}else if(act==='send-chat')sendChatMessage();else if(act==='test-push-notification')sendTestPushNotification();else if(act==='tests')openAdminTests();else if(act.startsWith('run-admin-test:'))runAdminTest(act.slice('run-admin-test:'.length),e.target.closest('[data-action]'));else if(act==='create-order')saveOrder();else if(act==='add-order-article'){const rows=$('orderArticlesRows');if(rows)rows.insertAdjacentHTML('beforeend',articleRowHtml());}else if(act==='remove-order-article'){e.target.closest('.order-article-row')?.remove();}else if(act==='new-client'){openClientForm();}else if(act.startsWith('edit-client:')){openClientForm(act.slice(12));}else if(act.startsWith('delete-client:')){deleteClient(act.slice(14));}else if(act.startsWith('save-client:')){saveClient(act.slice(12));}else if(act==='import-clients'){$('clientsExcelInput')?.click();}else if(act==='import-products'){$('productsExcelInput')?.click();}else if(act==='clients'){openClientsDirectory();}else if(act==='products'){openProductsDirectory();}else if(act==='photo-collage'){openPhotoCollageTool();}else if(act.startsWith('toggle-collected:')){toggleArticleCollected(Number(act.slice(17)));}else if(act==='open-edit-menu')openEditMenu();else if(act==='edit-articles')editArticles();else if(act==='edit-order-info')editOrderInfo();else if(act==='open-warehouse-actions')openOrderActionCategory('warehouse');else if(act==='open-manager-actions')openOrderActionCategory('manager');else if(act==='save-order-info')saveOrderInfo();else if(act==='save-articles')saveArticles();else if(act==='add-comment')addComment();else if(act.startsWith('reply-entry:'))replyToEntry(act.slice('reply-entry:'.length));else if(act==='add-defect')addDefect();else if(act.startsWith('add-defect:'))addDefect(Number(act.slice('add-defect:'.length)));else if(act==='add-defect-draft')addDefectDraft();else if(act==='remove-defect-draft'){if(!entrySending){e.target.closest('[data-defect-draft]')?.remove();if(activeEntryDraft)activeEntryDraft.changed=true;persistOpenEntryDraft();}}else if(act==='open-return')openReturnForm();else if(act==='save-return')saveReturn();else if(act.startsWith('cancel-return:')){const parts=act.split(':');cancelReturnAction(parts[1],parts.slice(2).join(':'));}else if(act.startsWith('open-return-order:')){openOrder(act.slice('open-return-order:'.length));}else if(act==='back-detail')backDetail();else if(act==='save-entry')saveEntry();else if(act==='toggle-assembly'){toggleAssemblyProgress();}else if(act==='set-assembled'){setStatus('Собран','Кладовщик отметил заказ как собран.');}else if(act==='set-shipped'){setStatus('Отгружен кладовщиком','Кладовщик отметил заказ как отгруженный.');}else if(act.startsWith('toggle-shipment-checked:')){const raw=act.slice(24),parts=raw.split('|');if(parts.length>=3){const dateKey=parts[0],orderId=decodeURIComponent(parts[1]),article=decodeURIComponent(parts.slice(2).join('|'));toggleShipmentItemChecked(dateKey,orderId,article);}}else if(act.startsWith('set-status:')){const status=act.slice(11);setStatus(status,`Статус заказа изменён на «${status}».`)}else if(act.startsWith('copy-order-article:')){void copyOrderArticle(Number(act.slice('copy-order-article:'.length)));}else if(act==='open-pick-route'){void openPickRoute();}else if(act.startsWith('article-defect-history:')){void openArticleDefectHistory(Number(act.slice('article-defect-history:'.length)));}else if(act.startsWith('open-defect-history-order:')){const parts=act.split(':');openOrderAtEntry(parts[1],parts[2],true);}else if(act==='show-on-map'){const mapButton=e.target.closest('[data-map-article]');void showArticleOnMap(mapButton?.dataset.mapArticle||'',(mapButton?.dataset.mapCells||'').split(','),mapButton?.dataset.mapIndex===undefined?null:Number(mapButton.dataset.mapIndex));}else if(act==='set-created'){setStatus('Создан','Кладовщик вернул заказ в статус «Создан».');}else if(act==='set-pickup-waiting'){if(isManagerRole()||canManageUsers){setStatus('Ожидает самовывоза','Менеджер отметил заказ как ожидающий самовывоза.');}}else if(act==='set-pickup-done'){if(isManagerRole()||canManageUsers){setStatus('Клиент забрал самовывозом','Клиент забрал заказ самовывозом.');}}else if(act==='set-transferred'){if(isManagerRole()||canManageUsers){setStatus('Перенесен','Заказ перенесен.');}}else if(act==='set-approval')setStatus('На согласовании','Начал согласование заказа с клиентом.');else if(act==='approve-order')approveOrder();else if(act==='confirm-approve')confirmApprove();else if(act==='cancel-order')cancelOrder();else if(act==='confirm-cancel')confirmCancel();else if(act==='mark-seen')markViewed();else if(act==='delete-order')deleteOrder();else if(act==='confirm-delete')confirmDelete();else if(act.startsWith('delete-entry:'))deleteEntry(act.split(':')[1]);else if(act.startsWith('confirm-delete-entry:'))confirmDeleteEntry(act.split(':')[1]);else if(act==='confirm-defect-cancel')confirmDefectCancel();else if(act==='sign-out'){closeModal();signOut(auth)}else if(act==='open-staff')showStaff();else if(act==='new-staff')newStaff();else if(act==='create-staff')createStaff();else if(act==='edit-avatar')showAvatarEditor();else if(act==='save-avatar')saveAvatar();else if(act==='remove-avatar')removeAvatar();else if(act==='back-profile')backProfile();else if(act==='change-password')changePassword();else if(act==='save-password')savePassword();else if(act==='set-login-password')setLoginPassword();else if(act==='save-login-password')saveLoginPassword();else if(act==='deleted-orders')showDeletedOrders();else if(act==='site-history')showAuditLog();else if(act==='analytics')showWarehouseAnalytics();else if(act==='returns')showReturns();else if(act==='returns-date'){showReturns($('returnsDateFrom')?.value||'', $('returnsDateTo')?.value||'',$('returnsSearch')?.value||'');}else if(act==='shipment-manifest')openShipmentManifest();else if(act==='daily-report')openDailyReport();else if(act==='print-daily-report'){const mode=$('reportPeriodMode')?.value||'day';if(mode==='month'){const month=$('monthlyReportMonth')?.value||'';if(!/^\d{4}-\d{2}$/.test(month)){toast('Выберите месяц отчёта.');return;}const [year,monthNumber]=month.split('-').map(Number);const start=month+'-01',end=localDateKey(new Date(year,monthNumber,0));generateDailyReport(start,end);}else{const day=$('dailyReportDate')?.value||localDateKey(new Date());generateDailyReport(day,day);}}else if(act==='print-driver-day'){printDriverDay($('shipmentDate')?.value);}else if(act==='shipment-date'){openShipmentManifest($('shipmentDate')?.value||localDateKey(new Date()));}else if(act==='shipment-day-prev'){openShipmentDayOffset(-1);}else if(act==='shipment-day-next'){openShipmentDayOffset(1);}else if(act==='shipment-day-today'){openShipmentManifest(localDateKey(new Date()));}else if(act.startsWith('confirm-shipment:'))confirmShipmentManifest(act.slice(17));else if(act.startsWith('revoke-shipment:'))revokeShipmentManifest(act.slice(16));else if(act==='check-app-update'){if(isAndroidWarehouse()&&window.AndroidWarehouse?.checkForAppUpdate){window.AndroidWarehouse.checkForAppUpdate();closeModal();}else{toast('Проверка обновлений доступна в Android-приложении.');}}else if(act==='toggle-theme'){applyTheme(document.body.classList.contains('dark-theme')?'light':'dark');profileMenu();}else if(act==='toggle-chat-indicator'){if(signedInUser){const key='warehouse_chat_indicator_'+signedInUser.uid;localStorage.setItem(key,chatUnreadIndicatorMode()==='bell'?'dot':'bell');paintChatBadge();profileMenu();toast(chatUnreadIndicatorMode()==='bell'?'Индикатор чата изменён на колокольчик.':'Индикатор чата изменён на жёлтую точку.');}}else if(act.startsWith('view-deleted-order:'))showDeletedOrder(act.slice('view-deleted-order:'.length));else if(act.startsWith('save-role:'))changeStaffRole(act.slice('save-role:'.length));else if(act.startsWith('toggle-user:')){const[,uid,mode]=act.split(':');toggleStaff(uid,mode==='on')}else if(act==='enable-notifications'){enablePush()}else if(act==='disable-notifications'){disablePush()}else if(act==='toggle-extra-phone-notifications'){toggleExtraPhoneNotifications()}else if(act==='mark-notifications-read'){markNotificationsRead()}else if(act.startsWith('toggle-notification:')){toggleNotificationSetting(act.slice('toggle-notification:'.length))}else if(act.startsWith('reply-chat:')){startChatReply(act.slice('reply-chat:'.length))}else if(act==='cancel-chat-reply'){cancelChatReply()}else if(act.startsWith('defect-confirm:'))decideDefect(act.split(':')[1],'Подтверждён');else if(act.startsWith('defect-remove:'))decideDefect(act.split(':')[1],'Удалена из заказа');else if(act.startsWith('edit-defect:'))editDefect(act.split(':')[1]);else if(act==='confirm-defect-remove')confirmDefectRemove();else if(act==='save-defect-edit')saveDefectEdit();else if(act.startsWith('defect-cancel:')){pendingDefectId=act.split(':')[1];decideDefect(pendingDefectId,'Отменён')}return}const photo=e.target.closest('[data-photo]');if(photo)openImageViewer(photo)});
 let imageViewerHistoryEntry=false,imageViewerBackPending=false;
 let viewerRequest=null;
 function clearViewerRequest(){
@@ -6517,6 +6617,8 @@ document.addEventListener('touchstart',e=>{if(!e.touches||e.touches.length!==1)r
 document.addEventListener('touchend',e=>{if(!tracking||!e.changedTouches||e.changedTouches.length!==1)return;const t=e.changedTouches[0];const dx=t.clientX-startX,dy=t.clientY-startY;tracking=false;if(dx>=threshold&&Math.abs(dy)<80)openSidebar();},{passive:true});
 })();
 window.handleNativeBack=function(){
+  const annotation=document.querySelector('dialog.defect-annotation[open]');
+  if(annotation){annotation.close();return true;}
   if(photoSharing.close())return true;
   if(imageViewerBackPending)return true;
   if(warehouseMapPanel.close())return true;
@@ -6761,7 +6863,7 @@ $('packedButton')?.addEventListener('click',showPackedItems);
   function outside(event){
     const target=event.target;
     if(target===modal)return true;
-    if(!target.matches?.('dialog.collection-review'))return false;
+    if(!target.matches?.('dialog.collection-review,dialog.defect-annotation'))return false;
     // Native dialogs retarget backdrop clicks to the dialog itself.
     const box=target.getBoundingClientRect();
     return event.clientX<box.left||event.clientX>=box.right||

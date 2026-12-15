@@ -313,30 +313,66 @@ test('failed deletion batch preserves the original content and adds no removal e
   assert.equal(h.effects.some(effect=>effect[0]==='audit'),false);
 });
 
-test('defect annotation slider resizes the last circle only and sets the next diameter', async()=>{
-  const element=()=>({listeners:{},addEventListener(name,callback){this.listeners[name]=callback;},disabled:false});
-  const select={...element(),value:'0',add(){}}, size={...element(),value:'22'}, output={textContent:'22%'};
-  let arcs=[];
-  const ctx={drawImage(){arcs=[];},beginPath(){},arc(x,y,radius){arcs.push({x,y,radius});},stroke(){}};
-  const canvas={...element(),getContext:()=>ctx,getBoundingClientRect:()=>({left:0,top:0,width:600,height:500})};
-  const undo=element(),save=element(),close=element(),input=element();
-  const editor={isConnected:true,querySelector:key=>({'select':select,'canvas':canvas,'[data-circle-size]':size,'[data-circle-size-value]':output,'[data-undo]':undo,'[data-save]':save,'[data-close]':close})[key]};
-  const row={querySelector:key=>key==='[data-defect-photos]'?input:null,append(){}};
-  const context={entrySending:false,filesForInput:()=>[{name:'photo.jpg'}],toast:()=>assert.fail('unexpected error'),
-    document:{createElement:()=>editor},Option:class{},Image:class{naturalWidth=1200;naturalHeight=1000;async decode(){}},
-    URL:{createObjectURL:()=> 'blob:photo',revokeObjectURL(){}}};
-  vm.createContext(context);vm.runInContext(between('async function annotateDefectPhoto(', 'function addDefectDraft('),context);
-  await context.annotateDefectPhoto(row);
-  canvas.listeners.click({clientX:100,clientY:100});
-  assert.deepEqual(arcs,[{x:200,y:200,radius:110}]);
-  size.value='50';size.listeners.input();
-  assert.equal(output.textContent,'50%');assert.equal(arcs[0].radius,250);
-  canvas.listeners.click({clientX:400,clientY:300});
-  assert.deepEqual(arcs.map(mark=>mark.radius),[250,250]);
-  size.value='80';size.listeners.input();
-  assert.deepEqual(arcs.map(mark=>mark.radius),[250,400]);
-  undo.onclick();
-  assert.deepEqual(arcs.map(mark=>mark.radius),[250]);assert.equal(size.value,'50');
+async function markEditor(count=2){
+ const element=()=>({listeners:{},addEventListener(name,fn){this.listeners[name]=fn},setAttribute(k,v){this[k]=v}});
+ const arcs=[],lines=[],events=[];
+ const ctx={fillRect(){},drawImage(){arcs.length=lines.length=0;},beginPath(){},arc(x,y,radius){arcs.push({x,y,radius})},
+  moveTo(x,y){lines.push(['M',x,y])},lineTo(x,y){lines.push(['L',x,y])},stroke(){}};
+ const canvas={...element(),getContext:()=>ctx,getBoundingClientRect:()=>({left:10,top:10,width:600,height:500}),
+  setPointerCapture(id){this.captured=id},toBlob(fn){fn({size:123})}};
+ const size={...element(),value:'15'},output={},undo=element(),save=element(),copy=element(),arrow=element();
+ const controls={'canvas':canvas,'[data-circle-size]':size,'[data-circle-size-value]':output,
+  '[data-undo]':undo,'[data-save]':save,'[data-copy]':copy,'[data-arrow]':arrow};
+ const editor={...element(),isConnected:true,querySelector:key=>controls[key]??=element(),showModal(){this.open=true},close(){this.open=false}};
+ const files=Array.from({length:count},(_,i)=>({name:i+'.jpg'}));
+ const input={files,isConnected:true,closest:()=>({append(){}}),dispatchEvent:e=>events.push(e.type)};
+ const context={entrySending:false,filesForInput:input=>input.files,toast(){},Event,
+  File:class{constructor(blobs,name){this.name=name}},DataTransfer:class{files=[];items={add:f=>this.files.push(f)}},
+  document:{createElement:()=>editor},Image:class{naturalWidth=1200;naturalHeight=1000;async decode(){}},
+  URL:{createObjectURL:()=> 'blob:photo',revokeObjectURL(){}}};
+ vm.createContext(context);vm.runInContext(between('async function annotateDefectPhoto(', 'function addDefectDraft('),context);
+ await context.annotateDefectPhoto(input,1);
+ return {canvas,size,output,arcs,lines,undo,save,copy,arrow,files,input,events,ctx};
+}
+
+test('defect slider resizes the last circle only and sets the next diameter',async()=>{
+ const {canvas,size,output,arcs,undo,copy,input,files}=await markEditor();
+ canvas.onclick({clientX:110,clientY:110});
+ assert.deepEqual(arcs,[{x:200,y:200,radius:75}]);
+ size.value='50';size.listeners.input();
+ assert.equal(output.textContent,'50%');assert.equal(arcs[0].radius,250);
+ canvas.onclick({clientX:410,clientY:310});
+ assert.deepEqual(arcs.map(mark=>mark.radius),[250,250]);
+ size.value='80';size.listeners.input();
+ assert.deepEqual(arcs.map(mark=>mark.radius),[250,400]);
+ undo.onclick();
+ assert.deepEqual(arcs.map(mark=>mark.radius),[250]);assert.equal(size.value,'50');
+ await copy.onclick();
+ assert.equal(input.files.length,3);
+ assert.equal(input.files[1],files[1]);
+});
+
+test('touch arrow points to the release, supports cancellation, and applies only to the chosen attachment at the limit',async()=>{
+ const {canvas,arcs,lines,arrow,undo,copy,save,files,input,events,ctx}=await markEditor(5);
+ assert.equal(copy.hidden,true);
+ canvas.onclick({clientX:310,clientY:210});
+ arrow.onclick();
+ const start={button:0,pointerId:9,clientX:60,clientY:60};
+ const end={pointerId:9,clientX:410,clientY:310,type:'pointerup'};
+ canvas.onpointerdown(start);
+ canvas.onpointercancel({...end,type:'pointercancel'});
+ assert.equal(lines.length,0);
+ canvas.onpointerdown(start);canvas.onpointerup(end);
+ assert.deepEqual(lines.slice(0,2),[['M',100,100],['L',800,600]]);
+ assert.equal(lines.length,6);assert.equal(arcs.length,1);
+ assert.equal(ctx.strokeStyle,'#ff1829');assert.ok(ctx.lineWidth<=4);
+ undo.onclick();assert.equal(lines.length,0);assert.equal(arcs.length,1);
+ canvas.onpointerdown(start);canvas.onpointerup(end);
+ await save.onclick();
+ assert.equal(input.files.length,5);
+ assert.match(input.files[1].name,/^Дефект-/);
+ for(const i of [0,2,3,4])assert.equal(input.files[i],files[i]);
+ assert.deepEqual(events,['change']);
 });
 
 test('two order card tabs support keyboard and shortcut navigation',()=>{

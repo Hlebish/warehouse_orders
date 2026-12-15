@@ -8836,9 +8836,20 @@ body.dark-theme #directChatMessages .direct-forwarded-label{color:#b1bac3}
 .order-history>.timeline>.timeline-item:is([data-event-kind="assembled"],[data-event-kind="shipped"],[data-event-kind="pickup"],[data-event-kind="defect-decision"]):before{border-color:#27966a;background:#27966a}
 .order-history>.timeline>.timeline-item:is([data-event-kind="created"],[data-event-kind="assembly-started"]):before{border-color:#588cd3;background:#588cd3}
 .smart-defect-type{display:inline-block;margin:5px 0;padding:4px 8px;border:1px solid #c75c64;border-radius:8px;font-size:12px;font-weight:700;color:#c75c64}
-.defect-annotation{display:grid;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:10px}
-.defect-annotation canvas{display:block;width:100%;max-width:540px;height:auto;cursor:crosshair;justify-self:center}
-.defect-annotation-actions{display:flex;gap:8px;flex-wrap:wrap}
+.mark-photos{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.mark-photos button{display:grid;gap:6px;padding:6px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;font-size:13px;font-weight:600}
+.mark-photos img{width:94px;height:76px;object-fit:cover;border-radius:6px}
+dialog.defect-annotation[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:min(96vw,800px);max-height:96dvh;overflow:auto;padding:12px;border:1px solid #394558;border-radius:15px;background:#151b23;color:#f3f6fc;overscroll-behavior:contain}
+dialog.defect-annotation::backdrop{background:#03060be8}
+dialog.defect-annotation canvas{display:block;width:auto;height:auto;max-width:100%;max-height:56dvh;cursor:crosshair;justify-self:center;touch-action:none;user-select:none;border:0;padding:0}
+.defect-annotation-actions{display:flex;gap:6px;flex-wrap:wrap}
+.defect-annotation-actions button{flex:1 0 auto;min-height:42px;border:1px solid #46566c;background:#263241;color:#fff;font-size:13px;font-weight:600;border-radius:9px;padding:7px}
+.defect-annotation-actions button[aria-pressed=true]{background:#58232d;border-color:#ff6572}
+.defect-annotation-actions button[data-save]{background:#2067cb}
+.defect-annotation-actions button:disabled{opacity:.45}
+.defect-annotation [hidden]{display:none!important}
+.defect-annotation [data-hint]{color:#c2cddd}
+.defect-annotation .defect-circle-size :is(label,output){color:#fff!important}
 @media(max-width:480px){.smart-assembly{padding:11px}.workflow-times{grid-template-columns:repeat(2,minmax(0,1fr))}.workflow-times>div:last-child{grid-column:1/-1}.smart-assembly-filter select{flex:1 1 160px}}
 
 

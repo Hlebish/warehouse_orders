@@ -3,7 +3,7 @@ const clean = value => String(value || '').normalize('NFKC').replace(/\u00a0/g, 
 const spaced = value => clean(value).replace(/\s+/g, ' ');
 const vendorPatterns = [
   {supplier:'Форма Партс', pattern:/ФОРМА\s*ПАРТС|FORMA\s*PARTS|\bS19[-\s]\d{7,}/i},
-  {supplier:'АвтоНова-Д Плюс', pattern:/АВТО\s*НОВА|AUTONOVA|АВТОНОВА|\bАПА\d{5,}/i},
+  {supplier:'АвтоНова-Д Плюс', pattern:/АВТО\s*НОВА|AUTONOVA|АВТОНОВА|АПА\s*\d{5,}/i},
   {supplier:'ЕЛІТ-Україна', pattern:/ЕЛІТ[-\s]*УКРАЇНА|ELIT[-\s]*UKRAINE|ЕЛІТ[-\s]*УКРАИНА|\bDP26F\d{6,}/i}
 ];
 function classify(full) {
@@ -35,7 +35,9 @@ function dateFromText(text) {
     ? year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0') : '';
 }
 function getInvoiceNumber(text) {
-  return (text.match(/\b(?:S19[-\s]\d{7,9}|АПА\d{6,10}|DP\d{2}[A-Z]\d{6,10})\b/i) || [])[0]?.replace(/\s+/g, '-') || '';
+  const nova=text.match(/АПА\s*(\d{6,10})\b/i);
+  if(nova)return 'АПА'+nova[1];
+  return (text.match(/\b(?:S19[-\s]\d{7,9}|DP\d{2}[A-Z]\d{6,10})\b/i) || [])[0]?.replace(/\s+/g, '-') || '';
 }
 function quantityFromTail(tail, supplier) {
   // Suppliers place quantity before OR after unit/price. Only accept unambiguous matches.
@@ -121,4 +123,116 @@ export function parsePhotoInvoice({fullText = '', tableText = '', codeText = ''}
     if (columnRows.length > rows.length) rows = columnRows;
   }
   return {supplier, invoiceNumber, sourceDate, rows, recognizedText: source, focusedText:clean(tableText)};
+}
+// Search for long ruled lines, allowing a slight camera tilt. Coordinates
+// are normalized to the detected table, not to the edges of the page.
+export function novaGrid(gray,w,h){
+ const step=Math.max(1,Math.round(w/230)), offset=Math.max(3,Math.round(w*.005));
+ const lines=[];
+ for(let tilt=-40;tilt<=40;tilt+=2){
+  const slope=tilt/1000;
+  const margin=Math.ceil(w*Math.abs(slope)/2)+offset;
+  for(let y=margin;y<h-margin;y++){
+   let count=0,first=-1,last=0;
+   for(let x=0;x<w;x+=step){
+    const i=Math.round(y+slope*(x-w/2))*w+x;
+    if(gray[i]+28<Math.min(gray[i-offset*w],gray[i+offset*w])){
+     if(first<0)first=x;
+     last=x;count++;
+    }
+   }
+   if(count*step>w*.39)lines.push({y,slope,first,last,count});
+  }
+ }
+ const best=[];
+ for(const l of lines.sort((a,b)=>b.count-a.count)){
+  if(best.every(b=>Math.abs(b.y-l.y)>w*.012))best.push(l);
+ }
+ best.sort((a,b)=>a.y-b.y);
+ let group=[],longest=[];
+ for(const line of best){
+  const prev=group.at(-1);
+  if(prev&&(line.y-prev.y>w*.12||Math.abs(line.slope-prev.slope)>.015))group=[];
+  group.push(line);
+  if(group.length>longest.length)longest=group;
+ }
+ return longest.length>=3?longest:[];
+}
+
+export function novaCells(gray,w,h){
+ const lines=novaGrid(gray,w,h);
+ if(!lines.length)return [];
+ const median=key=>lines.map(l=>l[key]).sort((a,b)=>a-b)[Math.floor(lines.length/2)];
+ const left=median('first'),span=median('last')-left;
+ const at=(line,x)=>Math.round(line.y+line.slope*(x-w/2));
+ // Refine approximate column boundaries using the vertical rules.
+ function border(fraction){
+  const center=Math.round(left+span*fraction);
+  let score=0,edge=center;
+  for(let x=center-Math.round(span*.022);x<=center+span*.022;x++){
+   if(x<0||x>=w)continue;
+   let n=0;
+   for(let y=at(lines[0],x);y<at(lines.at(-1),x);y++)if(gray[y*w+x]<150)n++;
+   if(n>score){score=n;edge=x;}
+  }
+  return edge;
+ }
+ const [start,end,price,total,right]=[.157,.39,.813,.914,1].map(border);
+ const pad=Math.max(2,Math.round(span*.004));
+ if(start<0||right>=w||[end-start,total-price,right-total].some(n=>n<=2*pad))return [];
+ return lines.slice(1,-1).map((top,index)=>{
+  const bottom=lines[index+2];
+  function cell(x0,x1,code=false){
+   const height=bottom.y-top.y-2*pad,width=x1-x0-2*pad;
+   const pixels=new Uint8Array(width*height);
+   let last=-1;
+   for(let x=0;x<width;x++){
+    const col=x0+pad+x;
+    let ink=0;
+    for(let y=0;y<height;y++){
+     const value=gray[(at(top,col)+pad+y)*w+col];
+     pixels[y*width+x]=Math.min(255,Math.max(0,(value-90)*2.6));
+     if(value<150)ink++;
+    }
+    if(code&&last>span*.05&&x-last>span*.011){
+     for(let y=0;y<height;y++)pixels.fill(255,y*width+x,(y+1)*width);
+     break;
+    }
+    if(ink>=2)last=x;
+   }
+   return {pixels,width,height};
+  }
+  return {cells:[cell(start,end,true),cell(price,total),cell(total,right)],y:top.y-10,height:bottom.y-top.y+20};
+ });
+}
+
+export function novaRow([code,unit,amount]){
+ const article=spaced(code).replace(/\s/g,'').toUpperCase();
+ const cents=value=>{
+  const match=spaced(value).replace(/\s/g,'').match(/^(\d{1,7})[.,](\d{2})$/);
+  return match?Number(match[1]+match[2]):0;
+ };
+ const price=cents(unit),sum=cents(amount);
+ // Handwritten circles can obscure the quantity. Never default an unknown count to one.
+ const quantity=price&&sum&&sum%price===0&&sum/price<=100000?sum/price:'';
+ return {article:/^[A-Z0-9][A-Z0-9./-]{4,29}$/.test(article)&&/\d/.test(article)?article:'',
+  quantity,name:'',needsReview:true};
+}
+
+export function withNovaCells(parsed,items){
+ const rows=items.map(({text,strip})=>{
+  const row=novaRow(text);
+  const found=parsed.rows.filter(r=>r.article===row.article);
+  if(found.length===1){
+   row.name=found[0].name;
+   if(!found[0].needsReview){
+    if(!row.quantity)row.quantity=found[0].quantity;
+    else if(row.quantity!==found[0].quantity)row.quantity='';
+   }
+  }
+  return {...row,strip};
+ });
+ const valid=rows.filter(r=>r.article).length;
+ if(!valid||valid<parsed.rows.length||rows.filter(r=>!r.article).length>valid)return parsed;
+ return {...parsed,rows};
 }

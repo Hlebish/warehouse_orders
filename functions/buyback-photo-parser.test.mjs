@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parsePhotoInvoice} from '../buyback-photo-parser.mjs';
+import {parsePhotoInvoice,novaCells,withNovaCells,novaRow} from '../buyback-photo-parser.mjs';
 
 test('Forma Parts: article, quantity, document date and supplier', () => {
   const result = parsePhotoInvoice({fullText: [
@@ -87,4 +87,37 @@ test('Do not duplicate fully recognized FP line from the secondary OCR pass', ()
     codeText:'FP 1704 F2-P'
   });
   assert.equal(result.rows.length,1);
+});
+
+test('АвтоНова: separated shelf and catalog columns, circled quantities and mixed decimal marks',()=>{
+ const parsed=parsePhotoInvoice({fullText:'Видаткова накладна № АПА0688951 від 09.11.2026',tableText:'a102\n148351'});
+ assert.equal(parsed.invoiceNumber,'АПА0688951');
+ assert.equal(parsed.rows.length,0);
+ const items=[
+  ['148351','314,55','314.55'],['30103332','205,95','1 235,70'],
+  ['TH699487J','803.25','803,25'],['263600','497,30','497,30'],['057198405B','1628.15','1628.15']
+ ].map((text,i)=>({text,strip:String(i)}));
+ const result=withNovaCells(parsed,items);
+ assert.deepEqual(result.rows.map(r=>[r.article,r.quantity]),[
+  ['148351',1],['30103332',6],['TH699487J',1],['263600',1],['057198405B',1]
+ ]);
+ assert.equal(result.rows[4].strip,'4');
+ assert.equal(novaRow(['148351','314,55','344.55']).quantity,'');
+ assert.equal(novaRow(['148351','','']).quantity,'');
+ assert.equal(withNovaCells(result,items.slice(1)),result);
+ assert.equal(withNovaCells(result,items).rows.length,5);
+});
+
+test('АвтоНова: locate tilted table, skip header, separate article and both prices',()=>{
+ const w=1000,h=510,pixels=new Uint8Array(w*h).fill(202);
+ for(let x=65;x<=965;x++)for(const y of [120,155,192,218,273,327,375]){
+  const i=(y+Math.round((x-500)*.014))*w+x;
+  pixels[i]=pixels[i+w]=80;
+ }
+ for(const x of [205,415,795,887,962])for(let y=130;y<365;y++)pixels[y*w+x]=80;
+ const rows=novaCells(pixels,w,h);
+ assert.equal(rows.length,5);
+ assert.equal(rows[0].cells.length,3);
+ assert.equal(rows[0].cells[0].width,202);
+ assert.equal(novaCells(pixels.fill(230),w,h).length,0);
 });

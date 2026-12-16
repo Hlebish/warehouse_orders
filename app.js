@@ -2,7 +2,7 @@ import { buildArticleMovement, movementMatches, movementCategory } from './artic
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
 import { createFormDraftStore, mapLimited, pushDiagnosticText } from './client-reliability.mjs?v=2026.11.27.01';
 import { createPhotoTransfer } from './photo-transfer.mjs?v=2026.11.27.01';
-import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.12.16.1';
+import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.12.16.2';
 import { createGeneratorScreen } from './generator-screen.mjs?v=2026.11.27.05';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCredential, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword, updatePassword, EmailAuthProvider, reauthenticateWithCredential, GoogleAuthProvider, signInWithPopup, linkWithCredential, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
@@ -1104,7 +1104,7 @@ function scheduleCommentCounts(){
    if(cell&&cell.textContent!==value){
     cell.textContent=value;
     // A later full patch must compare against the actual DOM.
-    body.__ordersHtml=null;
+    row.__orderMarkup=null;
    }
   }
  });
@@ -1351,23 +1351,30 @@ function renderStaffPanel(){
  $('staffFilterAll')?.setAttribute('aria-pressed',String(!staffDrawerUnreadOnly));
  $('staffFilterUnread')?.setAttribute('aria-pressed',String(staffDrawerUnreadOnly));
  const avatar=person=>person.avatarUrl?'<img src="'+esc(person.avatarUrl)+'" alt="">':'<span>'+esc(String(person.displayName||'?').trim().split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toLocaleUpperCase('ru')||'?')+'</span>';
- const active=document.activeElement,focusedRow=active?.closest?.('[data-staff-conversation-id]'),focusedRail=active?.closest?.('[data-staff-rail-id]');
- const focusedPeer=focusedRow?.dataset.staffConversationId,focusedWrite=active?.hasAttribute?.('data-staff-message-id');
- const scroller=list.closest('.staff-panel-scroll'),scrollTop=scroller?.scrollTop||0,railScroll=rail.scrollTop;
- rail.innerHTML=model.allItems.length?model.allItems.map(person=>'<button type="button" class="staff-rail-avatar'+(person.unreadCount?' has-direct-unread':'')+'" data-staff-rail-id="'+esc(person.uid)+'" title="'+esc(person.displayName||'Сотрудник')+(person.unreadCount?' · новых: '+person.unreadCount:'')+'" aria-label="Открыть сообщения · '+esc(person.displayName||'Сотрудник')+'"><span class="staff-avatar">'+avatar(person)+'<i class="'+(person.online?'is-online':'')+'"></i></span>'+(person.unreadCount?'<b class="staff-rail-unread staff-rail-unread-count">'+(person.unreadCount>99?'99+':person.unreadCount)+'</b>':'')+'</button>').join(''):'<span class="staff-rail-loading">—</span>';
+ const railHtml=model.allItems.length?model.allItems.map(person=>'<button type="button" class="staff-rail-avatar'+(person.unreadCount?' has-direct-unread':'')+'" data-staff-rail-id="'+esc(person.uid)+'" title="'+esc(person.displayName||'Сотрудник')+(person.unreadCount?' · новых: '+person.unreadCount:'')+'" aria-label="Открыть сообщения · '+esc(person.displayName||'Сотрудник')+'"><span class="staff-avatar">'+avatar(person)+'<i class="'+(person.online?'is-online':'')+'"></i></span>'+(person.unreadCount?'<b class="staff-rail-unread staff-rail-unread-count">'+(person.unreadCount>99?'99+':person.unreadCount)+'</b>':'')+'</button>').join(''):'<span class="staff-rail-loading">—</span>';
  const timeLabel=when=>{
   if(!when)return '';
   const date=new Date(when),today=new Date();
   return date.toDateString()===today.toDateString()?date.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):date.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'});
  };
- list.innerHTML=items.length?items.map(person=>{
+ const listHtml=items.length?items.map(person=>{
   const status=person.online?'В сети':presenceLastSeenLabel(person.lastSeen);
   const role=person.roleLabel||roles[person.role]||'';
   return '<div class="staff-conversation-row'+(person.unreadCount?' has-unread':'')+'" data-staff-conversation-id="'+esc(person.uid)+'"><button type="button" class="staff-conversation-open" data-staff-open-id="'+esc(person.uid)+'" aria-label="Открыть переписку с '+esc(person.displayName||'сотрудником')+(person.unreadCount?', непрочитанных: '+person.unreadCount:'')+'"><span class="staff-avatar">'+avatar(person)+'<i class="'+(person.online?'is-online':'')+'"></i></span><span class="staff-conversation-copy"><span class="staff-conversation-title"><b>'+esc(person.displayName||'Сотрудник')+'</b>'+(person.lastActivity?'<time title="'+esc(fmtDateTime(person.lastActivity))+'">'+esc(timeLabel(person.lastActivity))+'</time>':'')+'</span><span class="staff-conversation-meta"><span class="staff-conversation-presence'+(person.online?' is-online':'')+'" title="'+esc(person.online?person.activity:'Не в сети')+'">'+esc(status)+'</span>'+(role?'<span class="staff-conversation-role">'+esc(role)+'</span>':'')+'</span>'+(person.urgentCount?'<span class="staff-conversation-urgent">Срочное обращение</span>':'')+'<span class="staff-conversation-preview">'+esc(person.preview)+'</span></span></button><span class="staff-conversation-actions">'+(person.unreadCount?'<span class="staff-conversation-unread" aria-label="Непрочитанных сообщений: '+person.unreadCount+'">'+(person.unreadCount>99?'99+':person.unreadCount)+'</span>':'')+'<button type="button" class="staff-presence-message" data-staff-message-id="'+esc(person.uid)+'" aria-label="Написать '+esc(person.displayName||'сотруднику')+'" title="Написать личное сообщение"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.75 5.75h14.5a1.75 1.75 0 0 1 1.75 1.75v9a1.75 1.75 0 0 1-1.75 1.75H9l-4.25 2v-3.75A1.75 1.75 0 0 1 3 14.75v-7a2 2 0 0 1 1.75-2Z"/><path d="m7.5 9 4.5 3.5L16.5 9"/></svg><span>Написать</span></button></span></div>';
  }).join(''):'<div class="staff-empty">'+(staffDrawerSearch?'Сотрудники или сообщения не найдены.':staffDrawerUnreadOnly?'Непрочитанных личных сообщений нет.':staffDirectoryLoadError?'Не удалось загрузить сотрудников. Повторяем попытку…':'Здесь появятся сотрудники и личные переписки.')+'</div>';
+ // Presence heartbeats usually leave both views unchanged. Avoid forced
+ // layout from reading scroll positions and rebuilding the avatar images.
+ const updateList=list.__staffMarkup!==listHtml,updateRail=rail.__staffMarkup!==railHtml;
+ if(updateList||updateRail){
+ const active=document.activeElement,focusedRow=active?.closest?.('[data-staff-conversation-id]'),focusedRail=active?.closest?.('[data-staff-rail-id]');
+ const focusedPeer=focusedRow?.dataset.staffConversationId,focusedWrite=active?.hasAttribute?.('data-staff-message-id');
+ const scroller=list.closest('.staff-panel-scroll'),scrollTop=scroller?.scrollTop||0,railScroll=rail.scrollTop;
+ if(updateList){list.innerHTML=listHtml;list.__staffMarkup=listHtml;}
+ if(updateRail){rail.innerHTML=railHtml;rail.__staffMarkup=railHtml;}
  if(scroller)scroller.scrollTop=scrollTop;rail.scrollTop=railScroll;
  if(focusedPeer){const selector=focusedWrite?'[data-staff-message-id]':'[data-staff-open-id]';const target=[...list.querySelectorAll(selector)].find(node=>(node.dataset.staffMessageId||node.dataset.staffOpenId)===focusedPeer);target?.focus({preventScroll:true});}
  else if(focusedRail){[...rail.querySelectorAll('[data-staff-rail-id]')].find(node=>node.dataset.staffRailId===focusedRail.dataset.staffRailId)?.focus({preventScroll:true});}
+ }
  const urgentNotices=(Array.isArray(state.notices)?state.notices:[])
   .filter(n=>!n.read&&flagOn(n,'isUrgent')&&n.directChatThreadId&&n.authorId&&String(n.authorId)!==String(signedInUser?.uid||''))
   .sort((a,b)=>(asDate(b.createdAt||b.at)?.getTime()||0)-(asDate(a.createdAt||a.at)?.getTime()||0));
@@ -1915,6 +1922,20 @@ function scheduleArchiveSearch(raw){
  };
  archiveLookupTimer=setTimeout(lookup,350);
 }
+// Cache only the rendered fields. In-place edits, live comment counts and
+// updated dates must all invalidate a row, including pending local writes.
+const orderRowCache=new WeakMap();
+function orderRowHtml(o,displayDate,transferred){
+ const count=orderCommentCounts.count(o);
+ const fields=[o.id,o.number,o.author,o.client,o.status,o.deliveryType,transferred,
+  asDate(displayDate)?.getTime(),o.assemblyInProgress,o.assemblyStartedByName,
+  asDate(o.assemblyStartedAt)?.getTime(),count];
+ const old=orderRowCache.get(o);
+ if(old&&fields.every((value,i)=>value===old.fields[i]))return old.html;
+ const html=`<tr data-order="${esc(o.id)}" tabindex="0" role="button" aria-label="Открыть заказ № ${esc(o.number)}" class="order-card-row ${transferred?'transferred-order-row':''}"><td><a class="order-number" href="#" data-open="${esc(o.id)}">№ ${esc(o.number)}</a><span class="client-sub">создал ${esc(o.author||'Кладовщик')}</span></td><td><a class="client-name client-open" href="#" data-open="${esc(o.id)}">${esc(o.client)}</a><span class="client-sub">${fmtDateTime(displayDate)}</span></td><td><button type="button" class="row-open-status" data-open="${esc(o.id)}" title="Открыть заказ">${statusPill(o.status)}</button>${assemblyIndicator(o)}</td><td><button type="button" class="delivery-type-pill" data-open="${esc(o.id)}" title="Открыть карточку заказа"><span class="delivery-type-icon" aria-hidden="true">${o.deliveryType==='pickup'?'♧':o.deliveryType==='post'?'✉':o.deliveryType==='kamyanske'?'⌖':'↗'}</span><span>${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</span></button></td><td><button type="button" class="row-open-comments" data-open="${esc(o.id)}" title="Комментарии к заказу"><span class="comment-icon">💬</span><span class="entry-count">${count}</span></button></td><td class="time-cell">${fmtDate(displayDate)}</td><td><button class="row-menu" title="Открыть карточку" data-open="${esc(o.id)}">···</button></td></tr>`;
+ orderRowCache.set(o,{fields,html});
+ return html;
+}
 function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLowerCase('ru');const dateFrom=$('dateFromFilter')?.value||'';const dateTo=$('dateToFilter')?.value||'';const delivery=$('deliveryFilter').value,payment=$('paymentFilter').value,dateField=$('orderDateField').value;
  const filtering=Boolean(search||delivery||payment||dateFrom||dateTo);
  if(search)scheduleArchiveSearch($('searchInput').value);else{clearArchiveLookup();if(signedInUser&&!fullOrderHistoryRequested&&(filtering||ARCHIVE_STATUSES.includes(activeFilter)))queueMicrotask(requestFullOrderHistory);}const historyButton=$('loadFullOrderHistory');if(historyButton){historyButton.hidden=fullOrderHistoryReady;historyButton.disabled=fullOrderHistoryWaiters.size>0;historyButton.textContent=historyButton.disabled?'Загрузка истории…':'Загрузить всю историю';}const indexedIds=new Set(archiveLookupRows.map(o=>o.id));const orderSource=search?[...new Map([...archiveLookupRows,...state.orders].map(o=>[o.id,o])).values()]:state.orders;const searchMatches=prepareOrderSearch(search);
@@ -1927,7 +1948,7 @@ function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLow
  $('emptyAddButton').hidden=emptyFiltered;
  const hasDateFilter=!!(dateFrom||dateTo);$('clearDateButton').hidden=!hasDateFilter;const filteredOrderCount=orders.length;const pageCount=Math.max(1,Math.ceil(filteredOrderCount/ordersPageSize));currentOrdersPage=Math.max(1,Math.min(currentOrdersPage,pageCount));const pageOrders=orders.slice((currentOrdersPage-1)*ordersPageSize,currentOrdersPage*ordersPageSize);visibleCommentOrders.clear();
  if(signedInUser)for(const order of pageOrders)visibleCommentOrders.set(order.id,order);
- orderCommentCounts.sync(signedInUser?pageOrders.map(order=>order.id):[]);const rows=[];let previousDate='',previousSection='';for(const o of pageOrders){const transferred=o.status==='Перенесен';const displayDate=transferred?(o.createdAt||o.transferredAt||o.updatedAt||o.createdAt):orderDisplayDate(o);const day=localDateKey(displayDate);const section=transferred?'transferred':'current';if(section!==previousSection){rows.push(`<tr class="date-separator ${transferred?'transferred-date-separator':'current-date-separator'}"><td colspan="7"><span>${transferred?'Перенесённые заказы · дата создания':'Текущие заказы · по дням'}</span></td></tr>`);previousSection=section;previousDate=''}if(day!==previousDate){rows.push(`<tr class="date-separator"><td colspan="7"><span>${esc(fmtDate(displayDate))}</span></td></tr>`);previousDate=day}rows.push(`<tr data-order="${esc(o.id)}" tabindex="0" role="button" aria-label="Открыть заказ № ${esc(o.number)}" class="order-card-row ${transferred?'transferred-order-row':''}"><td><a class="order-number" href="#" data-open="${esc(o.id)}">№ ${esc(o.number)}</a><span class="client-sub">создал ${esc(o.author||'Кладовщик')}</span></td><td><a class="client-name client-open" href="#" data-open="${esc(o.id)}">${esc(o.client)}</a><span class="client-sub">${fmtDateTime(displayDate)}</span></td><td><button type="button" class="row-open-status" data-open="${esc(o.id)}" title="Открыть заказ">${statusPill(o.status)}</button>${assemblyIndicator(o)}</td><td><button type="button" class="delivery-type-pill" data-open="${esc(o.id)}" title="Открыть карточку заказа"><span class="delivery-type-icon" aria-hidden="true">${o.deliveryType==='pickup'?'♧':o.deliveryType==='post'?'✉':o.deliveryType==='kamyanske'?'⌖':'↗'}</span><span>${o.deliveryType==='pickup'?'Самовывоз':o.deliveryType==='post'?'Доставка почтой':o.deliveryType==='kamyanske'?'Доставка в Камянское':'Доставка по городу'}</span></button></td><td><button type="button" class="row-open-comments" data-open="${esc(o.id)}" title="Комментарии к заказу"><span class="comment-icon">💬</span><span class="entry-count">${orderCommentCounts.count(o)}</span></button></td><td class="time-cell">${fmtDate(displayDate)}</td><td><button class="row-menu" title="Открыть карточку" data-open="${esc(o.id)}">···</button></td></tr>`)}patchOrderRows($('ordersBody'),rows.join(''));const empty=orders.length===0;$('emptyState').classList.toggle('visible',empty);$('ordersBody').style.display=empty?'none':'';const statusCounts=Object.create(null);for(const order of state.orders)statusCounts[order.status]=(statusCounts[order.status]||0)+1;$('statTotal').textContent=statusCounts['Собран']||0;$('statCreated').textContent=statusCounts['Создан']||0;$('statPickup').textContent=statusCounts['Ожидает самовывоза']||0;
+ orderCommentCounts.sync(signedInUser?pageOrders.map(order=>order.id):[]);const rows=[];let previousDate='',previousSection='';for(const o of pageOrders){const transferred=o.status==='Перенесен';const displayDate=transferred?(o.createdAt||o.transferredAt||o.updatedAt||o.createdAt):orderDisplayDate(o);const day=localDateKey(displayDate);const section=transferred?'transferred':'current';if(section!==previousSection){rows.push(`<tr class="date-separator ${transferred?'transferred-date-separator':'current-date-separator'}"><td colspan="7"><span>${transferred?'Перенесённые заказы · дата создания':'Текущие заказы · по дням'}</span></td></tr>`);previousSection=section;previousDate=''}if(day!==previousDate){rows.push(`<tr class="date-separator"><td colspan="7"><span>${esc(fmtDate(displayDate))}</span></td></tr>`);previousDate=day}rows.push(orderRowHtml(o,displayDate,transferred))}patchOrderRows($('ordersBody'),rows);const empty=orders.length===0;$('emptyState').classList.toggle('visible',empty);$('ordersBody').style.display=empty?'none':'';const statusCounts=Object.create(null);for(const order of state.orders)statusCounts[order.status]=(statusCounts[order.status]||0)+1;$('statTotal').textContent=statusCounts['Собран']||0;$('statCreated').textContent=statusCounts['Создан']||0;$('statPickup').textContent=statusCounts['Ожидает самовывоза']||0;
  const packedButton=$('packedButton');
  if(packedButton)packedButton.hidden=!(state.role==='warehouse'||canManageUsers);
  for(const card of document.querySelectorAll('.secondary-stats > button[data-stat-key]')){

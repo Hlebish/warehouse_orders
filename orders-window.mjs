@@ -57,25 +57,65 @@ export function watchOrderWindow({db,collection,query,where,onSnapshot},next,err
  }
  return stop;
 }
-// Reuse unchanged rows and move existing nodes instead of destroying the table.
-export function patchOrderRows(body,html){
- if(body.__ordersHtml===html)return;
- // A tbody context is necessary for parsing table rows.
- const temporary=body.ownerDocument.createElement('tbody');temporary.innerHTML=html;
- const keyed=new Map();const counts=new Map();
- const key=row=>{const base=row.dataset.order?'order:'+row.dataset.order:'section:'+row.className+':'+row.textContent;const n=counts.get(base)||0;counts.set(base,n+1);return base+':'+n;};
- for(const row of [...body.children])keyed.set(key(row),row);
- counts.clear();
- let cursor=body.firstElementChild;
- for(const desired of [...temporary.children]){
-  const id=key(desired),old=keyed.get(id);keyed.delete(id);
-  const node=old&&old.isEqualNode(desired)?old:desired;
-  if(node!==old&&old){if(cursor===old)cursor=old.nextElementSibling;old.remove();}
-  if(node!==cursor)body.insertBefore(node,cursor);
-  cursor=node.nextElementSibling;
+// Each fragment is one complete, escaped <tr>. Match the original markup
+// directly so a one-order edit doesn't require parsing all 50 rows.
+export function patchOrderRows(body,fragments){
+ const available=new Map();
+ for(const row of body.children){
+  const key=row.__orderMarkup;
+  if(!available.has(key))available.set(key,[]);
+  available.get(key).push(row);
  }
- for(const row of keyed.values())row.remove();
- body.__ordersHtml=html;
+ const missing=[];
+ const desired=fragments.map(html=>{
+  const row=available.get(html)?.pop();
+  if(!row)missing.push(html);
+  return row;
+ });
+ // Parse new rows together, in table context. Keep duplicate date headers.
+ if(missing.length){
+  const batch=body.ownerDocument.createElement('tbody');
+  batch.innerHTML=missing.join('');
+  let index=0;
+  for(let i=0;i<desired.length;i++){
+   if(desired[i])continue;
+   const row=batch.children[index++];
+   row.__orderMarkup=fragments[i];
+   desired[i]=row;
+  }
+ }
+ // Preserve the row and unaffected controls when only a few cells change.
+ // Replacing a whole row can trigger layout for every subsequent sibling.
+ const fresh=new Map(desired.filter(row=>row.parentNode!==body&&row.dataset.order)
+  .map(row=>[row.dataset.order,row]));
+ const reused=new Map();
+ for(const group of available.values())for(const row of group){
+  const next=fresh.get(row.dataset.order);
+  if(!next||row.cells.length!==next.cells.length||!row.cloneNode(false).isEqualNode(next.cloneNode(false))){
+   row.remove();
+   continue;
+  }
+  for(const [i,cell] of Array.from(next.cells).entries()){
+   const current=row.cells[i];
+   if(current.isEqualNode(cell))continue;
+   const pill=current.querySelector('.status-pill'),replacement=cell.querySelector('.status-pill');
+   if(pill&&replacement){
+    pill.className=replacement.className;
+    pill.textContent=replacement.textContent;
+    if(current.isEqualNode(cell))continue;
+   }
+   row.replaceChild(cell,current);
+  }
+  row.__orderMarkup=next.__orderMarkup;
+  reused.set(next,row);
+  fresh.delete(row.dataset.order);
+ }
+ let cursor=body.firstElementChild;
+ for(const candidate of desired){
+  const row=reused.get(candidate)||candidate;
+  if(row!==cursor)body.insertBefore(row,cursor);
+  cursor=row.nextElementSibling;
+ }
 }
 
 // Filter before sorting and compute each date key only once per visible order.

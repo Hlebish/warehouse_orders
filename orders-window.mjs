@@ -10,26 +10,26 @@ export function watchOrderWindow({db,collection,query,where,onSnapshot},next,err
  }
  const parts=new Array(queries.length).fill(null);
  let previous=new Map(),closed=false,stops=[],sequence=0;
- const revision=doc=>{const data=doc.data();const value=data.updatedAt||data.createdAt;const ms=typeof value?.toMillis==='function'?value.toMillis():Date.parse(value);return Number.isFinite(ms)?ms:0;};
+ const revision=data=>{const value=data.updatedAt||data.createdAt;const ms=typeof value?.toMillis==='function'?value.toMillis():Date.parse(value);return Number.isFinite(ms)?ms:0;};
  const prefer=(a,b)=>{
   if(!a)return b;
   if(a.doc.metadata?.hasPendingWrites!==b.doc.metadata?.hasPendingWrites)return b.doc.metadata?.hasPendingWrites?b:a;
-  const delta=revision(b.doc)-revision(a.doc);
+  const delta=b.time-a.time;
   return delta>0||(delta===0&&b.sequence>a.sequence)?b:a;
  };
  const emit=()=>{
   if(closed||parts.every(x=>!x))return;
   const candidates=new Map();
   for(const part of parts.filter(Boolean))for(const [id,record] of part.records)candidates.set(id,prefer(candidates.get(id),record));
-  const merged=new Map([...candidates].map(([id,record])=>[id,record.doc]));
-  const changes=[];
-  for(const [id,doc] of merged){
+  const changes=[],docs=[];
+  for(const [id,record] of candidates){
+   docs.push(record.doc);
    const old=previous.get(id);
-   if(!old||(old!==doc&&JSON.stringify(old.data())!==JSON.stringify(doc.data())))changes.push({type:old?'modified':'added',doc});
+   if(!old||old.signature!==record.signature)changes.push({type:old?'modified':'added',doc:record.doc});
   }
-  for(const [id,doc] of previous)if(!merged.has(id))changes.push({type:'removed',doc});
-  previous=merged;
-  next({docs:[...merged.values()],metadata:{fromCache:parts.some(x=>!x||x.snapshot.metadata.fromCache),hasPendingWrites:parts.some(x=>x?.snapshot.metadata.hasPendingWrites)},docChanges:()=>changes});
+  for(const [id,record] of previous)if(!candidates.has(id))changes.push({type:'removed',doc:record.doc});
+  previous=candidates;
+  next({docs,metadata:{fromCache:parts.some(x=>!x||x.snapshot.metadata.fromCache),hasPendingWrites:parts.some(x=>x?.snapshot.metadata.hasPendingWrites)},docChanges:()=>changes});
  };
  const stop=()=>{if(closed)return;closed=true;stops.forEach(fn=>fn());};
  for(const [i,q] of queries.entries()){
@@ -37,10 +37,19 @@ export function watchOrderWindow({db,collection,query,where,onSnapshot},next,err
   const unsubscribe=onSnapshot(q,{includeMetadataChanges:true},snapshot=>{
    if(closed)return;
    const old=parts[i],records=new Map();
+   // Include metadata transitions because pending local writes take priority
+   // over overlapping query results. Preserve snapshot order for equal dates.
+   const changed=old&&typeof snapshot.docChanges==='function'
+    ?new Set(snapshot.docChanges({includeMetadataChanges:true}).map(change=>change.doc.id)):null;
    for(const doc of snapshot.docs){
     const record=old?.records.get(doc.id);
-    const unchanged=record&&JSON.stringify(record.doc.data())===JSON.stringify(doc.data());
-    records.set(doc.id,{doc,sequence:unchanged?record.sequence:++sequence});
+    if(record&&changed&&!changed.has(doc.id)){
+     records.set(doc.id,record);
+     continue;
+    }
+    const data=doc.data(),signature=JSON.stringify(data);
+    const unchanged=record&&record.signature===signature;
+    records.set(doc.id,{doc,signature,time:revision(data),sequence:unchanged?record.sequence:++sequence});
    }
    parts[i]={snapshot,records};emit();
   },err=>{if(closed)return;stop();error(err);});

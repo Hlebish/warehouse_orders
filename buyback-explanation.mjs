@@ -1,7 +1,24 @@
 const sku = value => String(value || '').normalize('NFKC').toLocaleUpperCase('ru').replace(/[^\p{L}\p{N}]/gu, '');
+// Build once per inventory snapshot, including lots hidden by the current filter.
+export function indexBuybackQuantities(inventory) {
+  const totals = new Map();
+  for (const row of inventory) {
+    const key = sku(row.article);
+    let counts = totals.get(key);
+    if (!counts) {
+      counts = {sold: 0, available: 0, stocked: 0};
+      totals.set(key, counts);
+    }
+    const qty = Math.max(0, Number(row.quantity) || 0);
+    if (row.status === 'sold') counts.sold += qty;
+    else if (row.status === 'active' || row.status === 'expired') counts.available += qty;
+    else if (row.status === 'stocked') counts.stocked += qty;
+  }
+  return totals;
+}
 export function explainBuybackItem(item, inventory = [], order) {
-  const same = inventory.filter(other => sku(other.article) === sku(item.article));
-  const sum = statuses => same.filter(other => statuses.includes(other.status)).reduce((total, other) => total + Math.max(0, Number(other.quantity) || 0), 0);
+  const totals = Array.isArray(inventory) ? indexBuybackQuantities(inventory) : inventory;
+  const counts = totals.get(sku(item.article)) || {sold: 0, available: 0, stocked: 0};
   const orderId = item.orderId || item.soldByOrderId || item.returnedFromOrderId || '';
   const orderNumber = order?.number || item.orderNumber || item.soldByOrderNumber || item.returnedFromOrderNumber || '';
   const active = ['active', 'expired'].includes(item.status);
@@ -22,5 +39,5 @@ export function explainBuybackItem(item, inventory = [], order) {
     title = ({returned: 'Возвращено поставщику', cancelled: 'Карточка отменена', shipped: 'Отгружено просроченным'})[item.status] || 'Срок остановлен';
     detail = 'Эта карточка не входит в количество товара в работе.';
   }
-  return {title, detail, warning, orderId, orderNumber, sold: sum(['sold']), available: sum(['active', 'expired']), stocked: sum(['stocked'])};
+  return {title, detail, warning, orderId, orderNumber, ...counts};
 }

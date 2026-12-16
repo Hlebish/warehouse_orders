@@ -18,3 +18,40 @@ test('stock acceptance records its actor and does not reset the receipt date or 
  assert.equal(stocked.receivedAt,row.receivedAt);assert.equal(stocked.stockedBy,'accountant');assert.equal(buybackPhase(stocked,now),'stocked');
  const info=explainBuybackItem(stocked,[stocked]);assert.equal(info.available,0);assert.equal(info.stocked,2);assert.match(info.detail,/Срок возврата закрыт/);
 });
+
+test('inventory index combines normalized SKUs across all filters and refreshes after sales',async()=>{
+ const {indexBuybackQuantities}=await import('../buyback-explanation.mjs');
+ const rows=['active','sold','expired','stocked','returned','cancelled','active'].map((status,i)=>({status,quantity:i+1,article:i===6?'FP2':i%2?'ＦＰ 1':'fp-1'}));
+ const totals=indexBuybackQuantities(rows);
+ assert.deepEqual(totals.get('FP1'),{available:4,sold:2,stocked:4});
+ assert.equal(explainBuybackItem(rows[6],totals).available,7);
+ rows[0].status='sold';
+ assert.equal(explainBuybackItem(rows[0],indexBuybackQuantities(rows)).sold,3);
+ assert.equal(totals.get('FP1').sold,2);
+});
+
+test('hidden inventory skips cards, only linked explanations repaint and empty search unsubscribes',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {runInNewContext}=await import('node:vm');
+ const source=readFileSync(new URL('../buyback.js',import.meta.url),'utf8');
+ const items=['a','b','a'].map((orderId,i)=>({id:String(i),article:'FP'+i,quantity:1,status:'active',receivedAt:'2026-01-01',orderId}));
+ const listeners=new Map(),nodes={},elements={};
+ const $=id=>elements[id]??={dataset:{},querySelectorAll:()=>[]};
+ const overlay={hidden:true,querySelectorAll:selector=>selector==='[data-buyback-explanation]'?
+  Array.from($('buybackList').innerHTML.matchAll(/data-buyback-explanation="(\d+)"/g),([,id])=>nodes[id]={dataset:{buybackExplanation:id}}):[]};
+ const context={...await import('../buyback-state.mjs'),...await import('../buyback-explanation.mjs'),
+  $,overlay,items,sortedBuybackItems:items,hasBuybackAccess:true,selectedStatus:'expired',selectedSupplier:'',selectedSearch:'',
+  buybackSupplierNames:[],buybackSearchCache:new WeakMap(),visibleBuybackCount:100,db:{},doc:(_,type,id)=>id,
+  onSnapshot(id,cb){listeners.set(id,cb);return()=>listeners.delete(id)}};
+ runInNewContext(source.slice(source.indexOf('function elapsedDays('),source.indexOf('let buybackHistoryEntry=')),context);
+ context.render();
+ assert.equal(elements.buybackList,undefined);
+ overlay.hidden=false;context.render();
+ assert.equal(listeners.size,2);
+ listeners.get('a')({exists:()=>true,data:()=>({number:'42',status:'Собран'})});
+ assert.match(nodes[0].innerHTML,/42/);
+ assert.match(nodes[2].innerHTML,/42/);
+ assert.equal(nodes[1].innerHTML,undefined);
+ context.selectedSearch='missing';context.render();
+ assert.equal(listeners.size,0);
+});

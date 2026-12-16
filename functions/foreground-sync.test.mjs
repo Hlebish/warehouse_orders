@@ -68,3 +68,16 @@ test('server reconciliation retains pending local orders and loads the stored de
  h.snapshot([added],false,[{doc:added,type:'added'}]);assert.equal(h.context.state.orders.length,2);assert.equal(h.renders(),1);assert.equal(h.notices.length,0);
  assert.deepEqual(storedOrderDeliveryDetails(h.context.state.orders.find(order=>order.id==='new')),storedOrderDeliveryDetails(added.data()));
 });
+
+test('mixed removal batches retain pending writes and update the surviving row',()=>{
+ const h=ordersHarness(),c=h.context,stopped=[];
+ const docs=['a','b','c','d'].map(id=>({id,data:()=>({number:id,status:'Создан'})}));
+ h.snapshot(docs,false,docs.map(doc=>({doc,type:'added'})));
+ for(const {id} of docs)c.entryUnsubscribes.set(id,()=>stopped.push(id));
+ c.pendingWrites.add('b');
+ const updated={id:'d',data:()=>({number:'d',status:'Собран'})};
+ h.snapshot([updated],false,[...docs.slice(0,3).map(doc=>({doc,type:'removed'})),{doc:updated,type:'modified'}]);
+ assert.deepEqual(stopped,['a','c']);
+ assert.deepEqual(Array.from(c.state.orders,o=>[o.id,o.status]),[['b','Создан'],['d','Собран']]);
+ assert.deepEqual([...c.serverCache.keys()],['b','d']);
+});

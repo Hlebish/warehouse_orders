@@ -1,4 +1,4 @@
-import { explainBuybackItem } from './buyback-explanation.mjs?v=2026.11.12.08';
+import { explainBuybackItem, indexBuybackQuantities } from './buyback-explanation.mjs?v=2026.12.16.3';
 import { localDateKey, validReceivedDate } from './buyback-dates.mjs?v=2026.11.12.05';
 import { buybackAgeDays, buybackPhase, buybackIsCritical, buybackIsTimed, buybackStockPatch } from './buyback-state.mjs?v=2026.11.12.08';
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
@@ -523,7 +523,12 @@ const dateInput=$('buybackDate');
 dateInput.value=localDateKey();
 function showToast(message){const stack=$('toastStack');if(stack){const el=document.createElement('div');el.className='toast';el.textContent=message;stack.append(el);setTimeout(()=>el.remove(),3500)}}
 function elapsedDays(date){return buybackAgeDays(date);}
+const deadlineFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC'});
 function deadline(item){const [year,month,day]=item.receivedAt.split('-').map(Number);return new Date(Date.UTC(year,month-1,day+13))}
+function deadlineLabel(item){
+ const date=deadline(item);
+ return Number.isNaN(date.getTime())?'Invalid Date':deadlineFormat.format(date);
+}
 function refreshSupplierSuggestions(){
  const names=buybackSupplierNames;
  for(const id of ['buybackSupplierSuggestions','buybackEditSupplierSuggestions']){
@@ -538,20 +543,29 @@ function refreshSupplierSuggestions(){
 let buybackRenderScheduled=false;
 function scheduleBuybackRender(){if(buybackRenderScheduled)return;buybackRenderScheduled=true;requestAnimationFrame(()=>{buybackRenderScheduled=false;render()})}
 const buybackOrderInfo=new Map(),buybackOrderStops=new Map(),buybackCommentDrafts=new Map(),buybackCommentBases=new Map();
+const explanationGroups=new Map();
+let quantities=null,loadFailed=false;
 function buybackExplanationHtml(item){
- const info=explainBuybackItem(item,items,buybackOrderInfo.get(item.orderId||item.soldByOrderId||item.returnedFromOrderId||''));
+ const info=explainBuybackItem(item,quantities??=indexBuybackQuantities(items),buybackOrderInfo.get(item.orderId||item.soldByOrderId||item.returnedFromOrderId||''));
  return '<div class="buyback-explanation '+(info.warning?'buyback-sync-warning':'')+'"><b>'+escapeHtml(info.title)+'</b><p>'+escapeHtml(info.detail)+'</p><small>Всего по этому артикулу: продано '+info.sold+' шт. · в работе '+info.available+' шт.'+(info.stocked?' · принято на склад '+info.stocked+' шт.':'')+'</small>'+(info.orderId?'<button type="button" class="buyback-action-edit" data-buyback-open-order="'+escapeHtml(info.orderId)+'">Открыть заказ'+(info.orderNumber?' № '+escapeHtml(info.orderNumber):'')+'</button>':'')+'</div>';
 }
-function paintBuybackExplanations(){
- overlay.querySelectorAll('[data-buyback-explanation]').forEach(node=>{const item=items.find(item=>item.id===node.dataset.buybackExplanation);if(item)node.innerHTML=buybackExplanationHtml(item);});
+function paintBuybackExplanations(id){
+ for(const {node,item} of explanationGroups.get(id)||[])node.innerHTML=buybackExplanationHtml(item);
 }
-function watchBuybackLinkedOrders(){
- if(overlay.hidden)return;
- const visibleIds=new Set([...overlay.querySelectorAll('[data-buyback-explanation]')].map(node=>node.dataset.buybackExplanation));
- const ids=new Set(items.filter(item=>visibleIds.has(item.id)).map(item=>item.orderId||item.soldByOrderId||item.returnedFromOrderId).filter(Boolean));
- for(const [id,stop]of buybackOrderStops)if(!ids.has(id)){stop();buybackOrderStops.delete(id);buybackOrderInfo.delete(id);}
+function watchBuybackLinkedOrders(displayed){
+ explanationGroups.clear();
+ const byId=new Map(displayed.map(item=>[item.id,item]));
+ for(const node of overlay.querySelectorAll('[data-buyback-explanation]')){
+  const item=byId.get(node.dataset.buybackExplanation);
+  const id=item?.orderId||item?.soldByOrderId||item?.returnedFromOrderId;
+  if(!id)continue;
+  if(!explanationGroups.has(id))explanationGroups.set(id,[]);
+  explanationGroups.get(id).push({node,item});
+ }
+ const ids=explanationGroups.keys();
+ for(const [id,stop]of buybackOrderStops)if(!explanationGroups.has(id)){stop();buybackOrderStops.delete(id);buybackOrderInfo.delete(id);}
  for(const id of ids){if(buybackOrderStops.has(id))continue;
-  buybackOrderStops.set(id,onSnapshot(doc(db,'orders',id),snap=>{buybackOrderInfo.set(id,snap.exists()?snap.data():null);paintBuybackExplanations();},()=>{buybackOrderInfo.set(id,null);paintBuybackExplanations();}));
+  buybackOrderStops.set(id,onSnapshot(doc(db,'orders',id),snap=>{buybackOrderInfo.set(id,snap.exists()?snap.data():null);paintBuybackExplanations(id);},()=>{buybackOrderInfo.set(id,null);paintBuybackExplanations(id);}));
  }
 }
 function rememberBuybackCommentDrafts(){
@@ -591,14 +605,26 @@ async function acceptExpiredBuyback(itemId){
 }
 
 function render(){
+ if(!hasBuybackAccess||loadFailed)return;
+ const now=new Date();
+ if(overlay.hidden){
+  $('buybackNavAlert').hidden=!items.some(item=>buybackIsCritical(item,now));
+  return;
+ }
  rememberBuybackCommentDrafts();
  refreshSupplierSuggestions();
- const active=items.filter(x=>['active','approaching','critical'].includes(buybackPhase(x)));
- const expiredItems=items.filter(x=>buybackPhase(x)==='expired');
- const criticalItems=items.filter(x=>buybackIsCritical(x));
- const warnItems=items.filter(x=>buybackPhase(x)==='approaching');
- $('buybackNavAlert').hidden=!hasBuybackAccess||criticalItems.length===0;
- $('buybackSummary').innerHTML=`<button type="button" class="buyback-chip buyback-stat-card" data-buyback-stat="active"><span class="buyback-stat-icon blue">⬡</span><span class="buyback-stat-label">В работе</span><b>${active.length}</b></button><button type="button" class="buyback-chip buyback-stat-card" data-buyback-stat="approaching"><span class="buyback-stat-icon amber">◷</span><span class="buyback-stat-label">Срок подходит</span><b>${warnItems.length}</b></button><button type="button" class="buyback-chip buyback-stat-card" data-buyback-stat="critical"><span class="buyback-stat-icon red">!</span><span class="buyback-stat-label">Критично</span><b>${criticalItems.length}</b></button><button type="button" class="buyback-chip buyback-stat-card" data-buyback-stat="expired"><span class="buyback-stat-icon neutral">⌛</span><span class="buyback-stat-label">Просрочено</span><b>${expiredItems.length}</b></button>`;
+ const phases=new Map();
+ let activeCount=0,expiredCount=0,criticalCount=0,warnCount=0;
+ for(const item of items){
+  const phase=buybackPhase(item,now);
+  phases.set(item,phase);
+  if(phase==='active'||phase==='approaching'||phase==='critical')activeCount++;
+  if(phase==='expired')expiredCount++;
+  if(phase==='critical')criticalCount++;
+  if(phase==='approaching')warnCount++;
+ }
+ $('buybackNavAlert').hidden=criticalCount===0;
+ $('buybackSummary').innerHTML=`<button type="button" class="buyback-chip buyback-stat-card" data-buyback-stat="active"><span class="buyback-stat-icon blue">⬡</span><span class="buyback-stat-label">В работе</span><b>${activeCount}</b></button><button type="button" class="buyback-chip buyback-stat-card" data-buyback-stat="approaching"><span class="buyback-stat-icon amber">◷</span><span class="buyback-stat-label">Срок подходит</span><b>${warnCount}</b></button><button type="button" class="buyback-chip buyback-stat-card" data-buyback-stat="critical"><span class="buyback-stat-icon red">!</span><span class="buyback-stat-label">Критично</span><b>${criticalCount}</b></button><button type="button" class="buyback-chip buyback-stat-card" data-buyback-stat="expired"><span class="buyback-stat-icon neutral">⌛</span><span class="buyback-stat-label">Просрочено</span><b>${expiredCount}</b></button>`;
  const normalizedSearch=String(selectedSearch||'').trim().toLocaleLowerCase('ru');
  const searchableText=item=>{
   const cached=buybackSearchCache.get(item);if(cached!==undefined)return cached;
@@ -615,21 +641,21 @@ function render(){
  // Поиск работает по всей истории и не зависит от выбранного статуса/поставщика.
  const visible=sortedBuybackItems.filter(x=>{
    if(normalizedSearch)return searchableText(x).includes(normalizedSearch);
-   const isExpired=buybackPhase(x)==='expired';
-   const matchesStatus=selectedStatus==='shipped'?x.status==='shipped':selectedStatus==='expired'?isExpired:selectedStatus==='approaching'?!isExpired&&x.status==='active'&&elapsedDays(x.receivedAt)>=6&&elapsedDays(x.receivedAt)<10:selectedStatus==='critical'?!isExpired&&x.status==='active'&&elapsedDays(x.receivedAt)>=10&&elapsedDays(x.receivedAt)<14:(selectedStatus==='active'?!isExpired&&x.status==='active':x.status===selectedStatus);
+   const isExpired=phases.get(x)==='expired';
+   const matchesStatus=selectedStatus==='shipped'?x.status==='shipped':selectedStatus==='expired'?isExpired:selectedStatus==='approaching'?x.status==='active'&&phases.get(x)==='approaching':selectedStatus==='critical'?x.status==='active'&&phases.get(x)==='critical':(selectedStatus==='active'?!isExpired&&x.status==='active':x.status===selectedStatus);
    return matchesStatus&&(!selectedSupplier||String(x.supplier||'')===selectedSupplier);
  });
  const searched=visible;
- if(!searched.length){$('buybackList').innerHTML='<div class="buyback-empty">'+(normalizedSearch?'По вашему запросу ничего не найдено.':'Здесь пока нет записей.')+'</div>';return}
+ if(!searched.length){watchBuybackLinkedOrders([]);$('buybackList').innerHTML='<div class="buyback-empty">'+(normalizedSearch?'По вашему запросу ничего не найдено.':'Здесь пока нет записей.')+'</div>';return}
  const displayed=searched.slice(0,visibleBuybackCount);
  const renderItem=item=>{
   const days=elapsedDays(item.receivedAt),left=14-days;
-  const isExpired=buybackPhase(item)==='expired';
-  const phase=buybackPhase(item),cls=isExpired?'expired':phase==='critical'?'critical':phase==='approaching'?'warn':'';
+  const isExpired=phases.get(item)==='expired';
+  const phase=phases.get(item),cls=isExpired?'expired':phase==='critical'?'critical':phase==='approaching'?'warn':'';
   const status=item.status==='stocked'?'ПРИНЯТ НА СКЛАД':item.status==='shipped'?'ОТГРУЖЕН':isExpired?'ПРОСРОЧЕН':item.status==='active'?(item.returnedFromReturnId||item.returnedAt?'ВОЗВРАЩЁН В РАБОТУ':days>=10?'Срок подходит к концу':days>=6?'Срок возврата приближается':days>=3?'Товар залежался на складе':'Срок идёт'):(item.status==='returned'?'Возвращён':item.status==='sold'?'Продан':item.status==='cancelled'?'Отменён':'');
   const bar=Math.max(0,Math.min(100,days/14*100));
   const actions=buybackActions(item);
-  return `<article class="buyback-card ${cls}" data-buyback-item-id="${escapeHtml(item.id)}"><div><div class="buyback-article">${escapeHtml(item.article)} <span style="font-weight:500;color:#8a94a1">× ${item.quantity}</span></div>${item.name?'<div style="margin-top:4px;font-size:12px;color:#aab4c0">' + escapeHtml(item.name) + '</div>':''}<div class="buyback-meta">${item.supplier?'<b>Поставщик:</b> '+escapeHtml(item.supplier)+' · ':''}Принят: ${escapeHtml(item.receivedAt)} · Последний день срока: <b>${escapeHtml(deadline(item).toLocaleDateString('ru-RU',{timeZone:'UTC'}))}</b> · Прошло дней: <b>${Math.max(0,days)}</b>${item.stockedAt?' · Принят на собственный склад: <b>'+escapeHtml(item.stockedAt)+'</b>':''}${item.shippedAt?' · Дата отгрузки: <b>'+escapeHtml(item.shippedAt)+'</b>':''}${item.shippedLate?' · <b style="color:#e6a0a0">Отгружен после просрочки на '+Math.max(0,Number(item.overdueDaysAtShipment)||0)+' дн.</b>':''}${item.orderNumber?' · Заказ: <b>№ '+escapeHtml(item.orderNumber)+'</b>':''}${item.clientName?' · Клиент: <b>'+escapeHtml(item.clientName)+'</b>':''}${item.soldByOrderNumber?' · Продано по заказу: <b>№ '+escapeHtml(item.soldByOrderNumber)+'</b>':''}${item.soldToClient?' · Покупатель: <b>'+escapeHtml(item.soldToClient)+'</b>':''}${item.soldAt?' · Продан: <b>'+escapeHtml(item.soldAt)+'</b>':''}${item.returnedAt?' · Возвращён: <b>'+escapeHtml(item.returnedAt)+'</b>':''}${item.cancelledAt?' · Отменён: <b>'+escapeHtml(item.cancelledAt)+'</b>':''}${item.returnedFromOrderNumber?' · Возврат из заказа: <b>№ '+escapeHtml(item.returnedFromOrderNumber)+'</b>':''} · ${isExpired?'Просрочено на '+Math.max(0,days-14)+' дн.':item.status==='active'?'Осталось дней: '+Math.max(0,left):'14-дневный срок остановлен'}</div>${buybackIsTimed(item)?'<div class="buyback-progress"><span style="width:'+bar+'%"></span></div>':''}<div class="buyback-status">${status}</div><div data-buyback-explanation="${escapeHtml(item.id)}">${buybackExplanationHtml(item)}</div><div class="buyback-comment"><label for="buybackComment-${escapeHtml(item.id)}">Комментарий к товару</label><textarea id="buybackComment-${escapeHtml(item.id)}" data-buyback-comment="${escapeHtml(item.id)}" data-base-comment="${escapeHtml(buybackCommentBases.get(item.id)??item.comment??'')}" maxlength="1000" placeholder="Напишите примечание по этому товару…">${escapeHtml(buybackCommentDrafts.get(item.id)??item.comment??'')}</textarea><div class="buyback-comment-footer"><button type="button" class="buyback-comment-save" data-save-buyback-comment="${escapeHtml(item.id)}">Сохранить комментарий</button><span class="buyback-comment-saved">${buybackCommentDrafts.has(item.id)?'Черновик — не сохранено':item.comment?'Комментарий сохранён':'Можно оставить пустым'}</span></div></div></div><div class="buyback-actions">${actions}</div></article>`;
+  return `<article class="buyback-card ${cls}" data-buyback-item-id="${escapeHtml(item.id)}"><div><div class="buyback-article">${escapeHtml(item.article)} <span style="font-weight:500;color:#8a94a1">× ${item.quantity}</span></div>${item.name?'<div style="margin-top:4px;font-size:12px;color:#aab4c0">' + escapeHtml(item.name) + '</div>':''}<div class="buyback-meta">${item.supplier?'<b>Поставщик:</b> '+escapeHtml(item.supplier)+' · ':''}Принят: ${escapeHtml(item.receivedAt)} · Последний день срока: <b>${escapeHtml(deadlineLabel(item))}</b> · Прошло дней: <b>${Math.max(0,days)}</b>${item.stockedAt?' · Принят на собственный склад: <b>'+escapeHtml(item.stockedAt)+'</b>':''}${item.shippedAt?' · Дата отгрузки: <b>'+escapeHtml(item.shippedAt)+'</b>':''}${item.shippedLate?' · <b style="color:#e6a0a0">Отгружен после просрочки на '+Math.max(0,Number(item.overdueDaysAtShipment)||0)+' дн.</b>':''}${item.orderNumber?' · Заказ: <b>№ '+escapeHtml(item.orderNumber)+'</b>':''}${item.clientName?' · Клиент: <b>'+escapeHtml(item.clientName)+'</b>':''}${item.soldByOrderNumber?' · Продано по заказу: <b>№ '+escapeHtml(item.soldByOrderNumber)+'</b>':''}${item.soldToClient?' · Покупатель: <b>'+escapeHtml(item.soldToClient)+'</b>':''}${item.soldAt?' · Продан: <b>'+escapeHtml(item.soldAt)+'</b>':''}${item.returnedAt?' · Возвращён: <b>'+escapeHtml(item.returnedAt)+'</b>':''}${item.cancelledAt?' · Отменён: <b>'+escapeHtml(item.cancelledAt)+'</b>':''}${item.returnedFromOrderNumber?' · Возврат из заказа: <b>№ '+escapeHtml(item.returnedFromOrderNumber)+'</b>':''} · ${isExpired?'Просрочено на '+Math.max(0,days-14)+' дн.':item.status==='active'?'Осталось дней: '+Math.max(0,left):'14-дневный срок остановлен'}</div>${buybackIsTimed(item)?'<div class="buyback-progress"><span style="width:'+bar+'%"></span></div>':''}<div class="buyback-status">${status}</div><div data-buyback-explanation="${escapeHtml(item.id)}">${buybackExplanationHtml(item)}</div><div class="buyback-comment"><label for="buybackComment-${escapeHtml(item.id)}">Комментарий к товару</label><textarea id="buybackComment-${escapeHtml(item.id)}" data-buyback-comment="${escapeHtml(item.id)}" data-base-comment="${escapeHtml(buybackCommentBases.get(item.id)??item.comment??'')}" maxlength="1000" placeholder="Напишите примечание по этому товару…">${escapeHtml(buybackCommentDrafts.get(item.id)??item.comment??'')}</textarea><div class="buyback-comment-footer"><button type="button" class="buyback-comment-save" data-save-buyback-comment="${escapeHtml(item.id)}">Сохранить комментарий</button><span class="buyback-comment-saved">${buybackCommentDrafts.has(item.id)?'Черновик — не сохранено':item.comment?'Комментарий сохранён':'Можно оставить пустым'}</span></div></div></div><div class="buyback-actions">${actions}</div></article>`;
  };
  const groups=new Map();
  const supplierKey=value=>{
@@ -649,7 +675,7 @@ function render(){
  }
  const groupRows=[...groups.entries()].map(([key,groupItems])=>{
   const label=key==='unknown'?'Не указан поставщик':key==='formaparts'?'Форма Партс':supplierLabels.get(key);
-  const urgent=groupItems.filter(item=>buybackIsCritical(item)).length;
+  const urgent=groupItems.filter(item=>phases.get(item)==='critical').length;
   return {key,label,groupItems,urgent,oldest:Math.max(...groupItems.map(item=>elapsedDays(item.receivedAt)))};
  }).sort((a,b)=>b.urgent-a.urgent||b.oldest-a.oldest||a.label.localeCompare(b.label,'ru'));
  const openSupplierGroups=new Set([...$('buybackList').querySelectorAll('.buyback-supplier-group[open]')].map(group=>group.dataset.supplierKey));
@@ -659,7 +685,7 @@ function render(){
  }).join('')+'</div>'+(searched.length>displayed.length?'<div class="buyback-list-pagination"><span>Показано '+displayed.length+' из '+searched.length+'</span><button type="button" class="buyback-action-edit" data-buyback-more>Показать ещё</button></div>':'<div class="buyback-list-pagination"><span>Показано '+searched.length+' товаров</span></div>');
 
 
- watchBuybackLinkedOrders();
+ watchBuybackLinkedOrders(displayed);
 }
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 let buybackHistoryEntry=false;
@@ -667,13 +693,13 @@ function open(){
  if(!hasBuybackAccess)return;
  if(!overlay.hidden)return;
  overlay.hidden=false;
- watchBuybackLinkedOrders();paintBuybackExplanations();
+ render();
  nav?.classList.add('active');
  // Make the phone/browser Back gesture close this panel instead of leaving the site.
  try{history.pushState({...history.state,buybackPanelOpen:true},'');buybackHistoryEntry=true}catch{buybackHistoryEntry=false}
 }
 function close(fromPopState=false){
- rememberBuybackCommentDrafts();for(const stop of buybackOrderStops.values())stop();buybackOrderStops.clear();buybackOrderInfo.clear();
+ rememberBuybackCommentDrafts();for(const stop of buybackOrderStops.values())stop();buybackOrderStops.clear();explanationGroups.clear();buybackOrderInfo.clear();
  if(!quantityOverlay.hidden)finishBuybackQuantity(null);
  if(overlay.hidden)return;
  overlay.hidden=true;
@@ -707,8 +733,7 @@ function openBuybackItemFromStat(itemId){
  selectedSupplier='';
  const supplierFilter=$('buybackSupplierFilter');if(supplierFilter)supplierFilter.value='';
  closeBuybackStatModal(false,true);
- open();
- render();
+ if(overlay.hidden)open();else render();
  const card=[...document.querySelectorAll('[data-buyback-item-id]')].find(el=>el.dataset.buybackItemId===itemId);
  if(card){
   const group=card.closest('.buyback-supplier-group');if(group)group.open=true;
@@ -910,8 +935,8 @@ overlay.addEventListener('click',async e=>{
   }catch(err){console.error('Не удалось изменить статус перекупного товара',err);showToast(err?.code==='permission-denied'?'Нет прав на изменение перекупного товара.':err?.message||'Не удалось изменить статус.')}
 });
 onAuthStateChanged(auth,user=>{
- for(const stop of buybackOrderStops.values())stop();buybackOrderStops.clear();buybackOrderInfo.clear();buybackCommentDrafts.clear();buybackCommentBases.clear();$('buybackList').innerHTML='';
- currentUser=user;
+ for(const stop of buybackOrderStops.values())stop();buybackOrderStops.clear();explanationGroups.clear();buybackOrderInfo.clear();buybackCommentDrafts.clear();buybackCommentBases.clear();$('buybackList').innerHTML='';
+ currentUser=user;quantities=null;loadFailed=false;
  unsubscribe?.();unsubscribe=null;profileUnsubscribe?.();profileUnsubscribe=null;items=[];sortedBuybackItems=[];buybackSupplierNames=[];hasBuybackAccess=false;
  nav.hidden=true;$('buybackNavAlert').hidden=true;overlay.hidden=true;
  if(!user)return;
@@ -919,11 +944,11 @@ onAuthStateChanged(auth,user=>{
   const profile=profileSnap.data()||{};
   hasBuybackAccess=profile.active===true&&(profile.admin===true||['accountant','chief_accountant','director'].includes(profile.role));
   nav.hidden=!hasBuybackAccess;
-  if(!hasBuybackAccess){unsubscribe?.();unsubscribe=null;items=[];close();return}
+  if(!hasBuybackAccess){unsubscribe?.();unsubscribe=null;items=[];sortedBuybackItems=[];buybackSupplierNames=[];quantities=null;close();return}
   if(unsubscribe)return;
   unsubscribe=onSnapshot(query(collection(db,'buybackItems'),orderBy('receivedAt','desc')),snap=>{
-   items=snap.docs.map(d=>({id:d.id,...d.data()}));sortedBuybackItems=items.slice().sort((a,b)=>String(b.receivedAt||'').localeCompare(String(a.receivedAt||'')));buybackSupplierNames=[...new Set(items.map(item=>String(item.supplier||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru',{sensitivity:'base'}));scheduleBuybackRender();
-  },err=>{unsubscribe=null;console.error('buybackItems snapshot failed',err);$('buybackList').innerHTML='<div class="buyback-empty">Нет доступа к перекупному товару. Обновите страницу или обратитесь к администратору.</div>';});
+   quantities=null;loadFailed=false;items=snap.docs.map(d=>({id:d.id,...d.data()}));sortedBuybackItems=items.slice().sort((a,b)=>String(b.receivedAt||'').localeCompare(String(a.receivedAt||'')));buybackSupplierNames=[...new Set(items.map(item=>String(item.supplier||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru',{sensitivity:'base'}));scheduleBuybackRender();
+  },err=>{unsubscribe=null;loadFailed=true;watchBuybackLinkedOrders([]);console.error('buybackItems snapshot failed',err);$('buybackList').innerHTML='<div class="buyback-empty">Нет доступа к перекупному товару. Обновите страницу или обратитесь к администратору.</div>';});
  },err=>{console.error('Не удалось проверить доступ к перекупному товару',err);nav.hidden=true;close()});
 });
 

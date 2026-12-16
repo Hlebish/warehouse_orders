@@ -2,7 +2,7 @@ import { buildArticleMovement, movementMatches, movementCategory } from './artic
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
 import { createFormDraftStore, mapLimited, pushDiagnosticText } from './client-reliability.mjs?v=2026.11.27.01';
 import { createPhotoTransfer } from './photo-transfer.mjs?v=2026.11.27.01';
-import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.12.16.2';
+import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.12.16.3';
 import { createGeneratorScreen } from './generator-screen.mjs?v=2026.11.27.05';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCredential, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword, updatePassword, EmailAuthProvider, reauthenticateWithCredential, GoogleAuthProvider, signInWithPopup, linkWithCredential, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
@@ -1226,18 +1226,22 @@ function watchOrders(){
    if(firstServer){const localIds=new Set(snap.docs.map(d=>d.id));state.orders=state.orders.filter(o=>localIds.has(o.id)||pendingWrites.has(o.id)||(!fullOrderHistoryRequested&&(o.id===selectedId||o.id===pendingNotificationOrderId)));firstServerSnapshot=false;}
    const changes=snap.docChanges();
    if(!firstServer&&!changes.length)return;
-   const orderIndexById=new Map(state.orders.map((order,index)=>[order.id,index]));
+   // Firestore emits one change per document. Compact once for the entire batch.
+   const removed=new Set();
+   for(const {type,doc} of changes){
+     if(type!=='removed'||pendingWrites.has(doc.id))continue;
+     removed.add(doc.id);
+     entryUnsubscribes.get(doc.id)?.();entryUnsubscribes.delete(doc.id);serverCache.delete(doc.id);
+   }
+   if(removed.size)state.orders=state.orders.filter(order=>!removed.has(order.id));
+   const orderIndexById=new Map();
+   if(changes.some(change=>change.type!=='removed')){
+     state.orders.forEach((order,index)=>orderIndexById.set(order.id,index));
+   }
    let openedOrderDetailsChanged=false;
    for(const change of changes){
+     if(change.type==='removed')continue;
      const d=change.doc;
-     if(change.type==='removed'){
-       if(!pendingWrites.has(d.id)){
-         state.orders=state.orders.filter(o=>o.id!==d.id);
-         entryUnsubscribes.get(d.id)?.();entryUnsubscribes.delete(d.id);serverCache.delete(d.id);
-         orderIndexById.clear();state.orders.forEach((order,index)=>orderIndexById.set(order.id,index));
-       }
-       continue;
-     }
      const data=d.data(),prior=serverCache.get(d.id),pending=pendingOrderData.get(d.id);
      const existingIndex=orderIndexById.get(d.id);
      const existingOrder=existingIndex===undefined?null:state.orders[existingIndex];
@@ -1245,7 +1249,7 @@ function watchOrders(){
      if(existingOrder&&selectedId===d.id&&!modal.hidden&&modal.dataset.orderDetail===d.id&&
        (existingOrder.status!==data.status||!equal(storedOrderDeliveryDetails(existingOrder),deliveryDetails)))openedOrderDetailsChanged=true;
      const order={id:d.id,number:pending?.number??data.number,client:pending?.client??(data.client||''),clientId:pending?.clientId??(data.clientId||''),deliveryType:['city','pickup','post','kamyanske'].includes(data.deliveryType)?data.deliveryType:'city',...deliveryDetails,status:pending?.status??data.status,returnCancelled:data.returnCancelled===true||(Array.isArray(data.returns)&&data.returns.some(r=>r?.status==='cancelled')),articles:pending?.articles??(Array.isArray(data.articles)?data.articles:[]),createdAt:data.createdAt,updatedAt:data.updatedAt,transferredAt:data.transferredAt,resumedAt:data.resumedAt,assembledAt:data.assembledAt,shippedAt:data.shippedAt,assemblyInProgress:data.assemblyInProgress===true,assemblyStartedAt:data.assemblyStartedAt,assemblyStartedBy:data.assemblyStartedBy,assemblyStartedByName:data.assemblyStartedByName,returns:Array.isArray(data.returns)?data.returns:[],author:data.createdByName||'Сотрудник',createdByName:data.createdByName||'',createdBy:data.createdBy,updatedBy:data.updatedBy,updatedByName:data.updatedByName,entries:prior?.entries||[],returns:Array.isArray(data.returns)?data.returns:[]};
-     let at=orderIndexById.get(d.id);if(at===undefined){at=state.orders.length;state.orders.push(order);orderIndexById.set(d.id,at);}else state.orders[at]={...order,entries:state.orders[at].entries||[]};serverCache.set(d.id,{...order,articles:(order.articles||[]).map(x=>({...x})),entries:(prior?.entries||[]).map(x=>({...x}))});
+     let at=existingIndex;if(at===undefined){at=state.orders.length;state.orders.push(order);orderIndexById.set(d.id,at);}else state.orders[at]={...order,entries:state.orders[at].entries||[]};serverCache.set(d.id,{...order,articles:(order.articles||[]).map(x=>({...x})),entries:(prior?.entries||[]).map(x=>({...x}))});
      // The server sends a single summary for the new order and its related actions.
      if(pending && data.number===pending.number && data.client===pending.client && data.status===pending.status){pendingOrderData.delete(d.id);}
    }
@@ -1938,7 +1942,14 @@ function orderRowHtml(o,displayDate,transferred){
 }
 function renderOrdersUI(){const search=$('searchInput').value.trim().toLocaleLowerCase('ru');const dateFrom=$('dateFromFilter')?.value||'';const dateTo=$('dateToFilter')?.value||'';const delivery=$('deliveryFilter').value,payment=$('paymentFilter').value,dateField=$('orderDateField').value;
  const filtering=Boolean(search||delivery||payment||dateFrom||dateTo);
- if(search)scheduleArchiveSearch($('searchInput').value);else{clearArchiveLookup();if(signedInUser&&!fullOrderHistoryRequested&&(filtering||ARCHIVE_STATUSES.includes(activeFilter)))queueMicrotask(requestFullOrderHistory);}const historyButton=$('loadFullOrderHistory');if(historyButton){historyButton.hidden=fullOrderHistoryReady;historyButton.disabled=fullOrderHistoryWaiters.size>0;historyButton.textContent=historyButton.disabled?'Загрузка истории…':'Загрузить всю историю';}const indexedIds=new Set(archiveLookupRows.map(o=>o.id));const orderSource=search?[...new Map([...archiveLookupRows,...state.orders].map(o=>[o.id,o])).values()]:state.orders;const searchMatches=prepareOrderSearch(search);
+ if(search)scheduleArchiveSearch($('searchInput').value);else{clearArchiveLookup();if(signedInUser&&!fullOrderHistoryRequested&&(filtering||ARCHIVE_STATUSES.includes(activeFilter)))queueMicrotask(requestFullOrderHistory);}const historyButton=$('loadFullOrderHistory');if(historyButton){historyButton.hidden=fullOrderHistoryReady;historyButton.disabled=fullOrderHistoryWaiters.size>0;historyButton.textContent=historyButton.disabled?'Загрузка истории…':'Загрузить всю историю';}const indexedIds=new Set(archiveLookupRows.map(o=>o.id));let orderSource=state.orders;
+ if(search&&archiveLookupRows.length){
+  const merged=new Map();
+  for(const order of archiveLookupRows)merged.set(order.id,order);
+  for(const order of state.orders)merged.set(order.id,order);
+  orderSource=Array.from(merged.values());
+ }
+ const searchMatches=prepareOrderSearch(search);
  const candidates=orderSource.filter(order=>(activeFilter==='all'||order.status===activeFilter)&&matchesOrderFields(order,{delivery,payment,dateField,dateFrom,dateTo},orderDisplayDate,localDateKey)&&
    (!search||indexedIds.has(order.id)||searchMatches(order)));
  const orders=sortOrderRows(candidates,{activeFilter,search:'',includeKamyanske:filtering,orderDisplayDate,localDateKey,asDate});

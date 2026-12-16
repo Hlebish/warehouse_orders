@@ -154,3 +154,15 @@ test('notification copy contains actual comments, article differences and change
  assert.match(orderEvent(base,{...base,articles:[{article:'AAA',quantity:2},{article:'BBB',quantity:1}]}).body,/AAA: 1 → 2.*BBB/);
  assert.match(orderEvent(base,{...base,mainComment:'Позвонить клиенту'}).body,/Комментарий: Позвонить клиенту/);
 });
+
+test('metadata-only snapshots complete sync without reading query documents again',async()=>{
+ const {watchOrderWindow}=await import('../orders-window.mjs');
+ const listeners=[],out=[];
+ const stop=watchOrderWindow({db:{},collection:()=>({}),query:()=>({}),where:()=>({}),onSnapshot:(q,opts,fn)=>{listeners.push(fn);return()=>{};}},s=>out.push(s),assert.fail);
+ listeners.forEach((fn,i)=>fn({docs:i?[]:[{id:'a',data:()=>({status:'Создан'})}],metadata:{fromCache:true}}));
+ for(const fn of listeners)fn({get docs(){throw Error('unexpected full scan')},docChanges:()=>[],metadata:{fromCache:false}});
+ assert.equal(out.at(-1).metadata.fromCache,false);
+ assert.deepEqual(out.at(-1).docChanges(),[]);
+ assert.deepEqual(out.at(-1).docs.map(d=>d.id),['a']);
+ stop();
+});

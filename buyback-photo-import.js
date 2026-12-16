@@ -3,7 +3,7 @@ import { getAuth } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-aut
 import { getFirestore, collection, doc, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 import { localDateKey, validReceivedDate } from './buyback-dates.mjs?v=2026.11.12.05';
-import { parsePhotoInvoice, novaCells, withNovaCells } from './buyback-photo-parser.mjs?v=2026.12.15.3';
+import { parsePhotoInvoice, novaCells, withNovaCells, formaCells, formaCellArticle, withFormaCells } from './buyback-photo-parser.mjs?v=2026.12.16.4';
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -55,22 +55,29 @@ async function canvases(file) {
     return {full,table,codes,page};
   } finally { URL.revokeObjectURL(url); }
 }
-async function readNovaGrid(worker,page,status){
+async function readInvoiceGrid(worker,page,status,forma=false){
   const {width,height}=page;
   const data=page.getContext('2d').getImageData(0,0,width,height).data;
   const gray=new Uint8Array(width*height);
   for(let i=0;i<gray.length;i++)gray[i]=Math.round(.299*data[i*4]+.587*data[i*4+1]+.114*data[i*4+2]);
-  const grid=novaCells(gray,width,height);
+  const grid=(forma?formaCells:novaCells)(gray,width,height);
   if(!grid.length)return [];
-  const items=grid.map(({y,height})=>{
+  const items=grid.map(({y,height,preview})=>{
     const strip=document.createElement('canvas');
-    strip.width=width;strip.height=height;
-    strip.getContext('2d').drawImage(page,0,-y);
+    strip.width=width;strip.height=preview?.height??height;
+    const ctx=strip.getContext('2d');
+    if(preview){
+      const img=ctx.createImageData(width,strip.height);
+      preview.pixels.forEach((v,i)=>{img.data.fill(v,i*4,i*4+3);img.data[i*4+3]=255;});
+      ctx.putImageData(img,0,0);
+    }else ctx.drawImage(page,0,-y);
     return {text:[],strip:strip.toDataURL('image/jpeg',.90)};
   });
   const cell=document.createElement('canvas'),zoom=document.createElement('canvas');
   for(const codes of [true,false]){
-    await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:codes?'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./-':'0123456789,.'});
+    if(forma&&!codes&&!items.some(item=>formaCellArticle(item.text[0])))return [];
+    const alphabet=forma?'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ':'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./-';
+    await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:codes?alphabet:'0123456789,.'});
     for(const [i,{cells}] of grid.entries()){
       status.textContent=(codes?'Читаю артикулы':'Сверяю цену и сумму')+' · '+(i+1)+' из '+grid.length;
       for(const {pixels,width:w,height:h} of codes?cells.slice(0,1):cells.slice(1)){
@@ -249,7 +256,16 @@ function install() {
       const cropped = (await worker.recognize(table)).data.text || '';
       let parsed = parsePhotoInvoice({fullText:entire,tableText:cropped});
       let codeText = '';
-      if (parsed.supplier === 'Форма Партс' && !parsed.rows.length) {
+      if(!parsed.supplier||parsed.supplier==='Форма Партс'){
+        status.textContent='Ищу строки таблицы и выравниваю наклон…';
+        try{
+          const cells=await readInvoiceGrid(worker,page,status,true);
+          const result=withFormaCells(parsed,cells);
+          if(result!==parsed)codeText=cells.map(row=>row.text[0].trim()).join('\n');
+          parsed=result;
+        }catch(error){console.warn('Не удалось прочитать ячейки FP',error);}
+      }
+      if ((!parsed.supplier||parsed.supplier === 'Форма Партс') && !parsed.rows.length) {
         status.textContent = 'Уточняю FP-артикулы отдельно от таблицы…';
         await worker.setParameters({
           tessedit_pageseg_mode:'11',
@@ -261,7 +277,7 @@ function install() {
       }
       if(parsed.supplier==='АвтоНова-Д Плюс'){
         try{
-          parsed=withNovaCells(parsed,await readNovaGrid(worker,page,status));
+          parsed=withNovaCells(parsed,await readInvoiceGrid(worker,page,status));
         }catch(error){console.warn('Не удалось прочитать ячейки накладной',error);}
       }
       rawText.value = entire + (cropped ? '\n\n--- ТАБЛИЦА ---\n' + cropped : '')

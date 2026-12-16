@@ -121,3 +121,31 @@ test('АвтоНова: locate tilted table, skip header, separate article and b
  assert.equal(rows[0].cells[0].width,202);
  assert.equal(novaCells(pixels.fill(230),w,h).length,0);
 });
+
+test('Forma Parts finds seven slanted rows without relying on a readable header',async()=>{
+ const {formaCells}=await import('../buyback-photo-parser.mjs');
+ const w=1000,h=560,pixels=new Uint8Array(w*h).fill(214);
+ for(let x=66;x<=910;x++)for(const y of [142,184,208,232,256,280,304,328,352]){
+  const i=(y+Math.round((x-500)*.092))*w+x;
+  pixels[i]=pixels[i+w]=72;
+ }
+ for(const x of [104,218,750,830,908])for(let y=100;y<390;y++)pixels[y*w+x]=68;
+ const grid=formaCells(pixels,w,h);
+ assert.equal(grid.length,7);
+ assert.ok(grid.every(row=>row.cells.length===3&&row.preview.width===w));
+ assert.deepEqual(formaCells(pixels.fill(230),w,h),[]);
+});
+
+test('FP grid needs independent evidence, handles compact codes and checks prices',async()=>{
+ const {withFormaCells}=await import('../buyback-photo-parser.mjs');
+ const blank=parsePhotoInvoice();
+ const cells=[['FP1234200','203500','2035.00'],['FP 71 W233','42,00','84,00'],
+  ['FP 1234 R1-E','234,00','241,00'],['FP 1234 900-P','','']].map((text,i)=>({text,strip:String(i)}));
+ assert.equal(withFormaCells(blank,cells.slice(0,1)),blank);
+ const result=withFormaCells(blank,cells);
+ assert.equal(result.supplier,'Форма Партс');
+ assert.deepEqual(result.rows.map(r=>[r.article,r.quantity]),[['FP 1234 200',1],['FP 71 W233',2],['FP 1234 R1-E',''],['FP 1234 900-P','']]);
+ assert.equal(result.rows[1].strip,'1');
+ assert.equal(parsePhotoInvoice({fullText:'SI19-12345678'}).supplier,'Форма Партс');
+ assert.equal(parsePhotoInvoice({codeText:'FP 1234 200\nFP 1234 201'}).rows.length,2);
+});

@@ -2,7 +2,7 @@
 const clean = value => String(value || '').normalize('NFKC').replace(/\u00a0/g, ' ').replace(/[|│]/g, ' ').replace(/[‐‑–—]/g, '-').trim();
 const spaced = value => clean(value).replace(/\s+/g, ' ');
 const vendorPatterns = [
-  {supplier:'Форма Партс', pattern:/ФОРМА\s*ПАРТС|FORMA\s*PARTS|\bS19[-\s]\d{7,}/i},
+  {supplier:'Форма Партс', pattern:/ФОРМА\s*ПАРТС|FORMA\s*PARTS|\bS[IІ]?19[-\s]\d{7,}/i},
   {supplier:'АвтоНова-Д Плюс', pattern:/АВТО\s*НОВА|AUTONOVA|АВТОНОВА|АПА\s*\d{5,}/i},
   {supplier:'ЕЛІТ-Україна', pattern:/ЕЛІТ[-\s]*УКРАЇНА|ELIT[-\s]*UKRAINE|ЕЛІТ[-\s]*УКРАИНА|\bDP26F\d{6,}/i}
 ];
@@ -37,7 +37,7 @@ function dateFromText(text) {
 function getInvoiceNumber(text) {
   const nova=text.match(/АПА\s*(\d{6,10})\b/i);
   if(nova)return 'АПА'+nova[1];
-  return (text.match(/\b(?:S19[-\s]\d{7,9}|DP\d{2}[A-Z]\d{6,10})\b/i) || [])[0]?.replace(/\s+/g, '-') || '';
+  return (text.match(/\b(?:S[IІ]?19[-\s]\d{7,9}|DP\d{2}[A-Z]\d{6,10})\b/i) || [])[0]?.replace(/\s+/g, '-') || '';
 }
 function quantityFromTail(tail, supplier) {
   // Suppliers place quantity before OR after unit/price. Only accept unambiguous matches.
@@ -110,7 +110,8 @@ function formaCodesFromColumn(codeText) {
 }
 export function parsePhotoInvoice({fullText = '', tableText = '', codeText = ''} = {}) {
   const source = clean(fullText);
-  const supplier = classify(source) || classify(clean(tableText));
+  const supplier = classify(source) || classify(clean(tableText)) ||
+    (formaCodesFromColumn(codeText).length>=2?'Форма Партс':'');
   const sourceDate = dateFromText(source);
   const invoiceNumber = getInvoiceNumber(source);
   const fullRows = source.split(/\r?\n/).map(line => parseLine(line, supplier)).filter(Boolean);
@@ -126,10 +127,10 @@ export function parsePhotoInvoice({fullText = '', tableText = '', codeText = ''}
 }
 // Search for long ruled lines, allowing a slight camera tilt. Coordinates
 // are normalized to the detected table, not to the edges of the page.
-export function novaGrid(gray,w,h){
+export function novaGrid(gray,w,h,range=40,increment=2){
  const step=Math.max(1,Math.round(w/230)), offset=Math.max(3,Math.round(w*.005));
  const lines=[];
- for(let tilt=-40;tilt<=40;tilt+=2){
+ for(let tilt=-range;tilt<=range;tilt+=increment){
   const slope=tilt/1000;
   const margin=Math.ceil(w*Math.abs(slope)/2)+offset;
   for(let y=margin;y<h-margin;y++){
@@ -235,4 +236,84 @@ export function withNovaCells(parsed,items){
  const valid=rows.filter(r=>r.article).length;
  if(!valid||valid<parsed.rows.length||rows.filter(r=>!r.article).length>valid)return parsed;
  return {...parsed,rows};
+}
+
+// Forma Parts has the SKU immediately after the row number. Track the
+// slant of both edges of each row instead of cropping a fixed page region.
+export function formaCells(gray,w,h){
+ const lines=novaGrid(gray,w,h,140,4);
+ if(lines.length<3||lines.length>52)return [];
+ const median=key=>lines.map(l=>l[key]).sort((a,b)=>a-b)[Math.floor(lines.length/2)];
+ const left=median('first'),span=median('last')-left;
+ const at=(l,x)=>Math.round(l.y+l.slope*(x-w/2));
+ const rows=[];
+ const middle=lines[Math.floor(lines.length/2)];
+ const drift=l=>Math.round((middle.y-l.y)*middle.slope);
+ const edges=[.045,.18,.81,.903,1].map(f=>{
+  const center=Math.round(left+f*span);
+  let best=0,edge=center;
+  for(let x=center-26;x<=center+26;x++){
+   let score=0;
+   for(let y=lines[0].y;y<lines.at(-1).y;y++){
+    const col=x+Math.round((middle.y-y)*middle.slope);
+    if(col<1||col>=w-1)continue;
+    const pos=Math.round(y+middle.slope*(col-w/2))*w+col;
+    score+=Math.min(50,Math.max(0,175-Math.min(gray[pos],gray[pos-1],gray[pos+1])));
+   }
+   if(score>best){best=score;edge=x;}
+  }
+  return edge;
+ });
+ for(let i=1;i<lines.length-1;i++){
+  const top=lines[i],bottom=lines[i+1],height=bottom.y-top.y;
+  if(height<12||height>span*.075)continue;
+  function crop(start,end,pad){
+   const width=end-start-2*pad,rows=height-2*pad;
+   const pixels=new Uint8Array(width*rows);
+   for(let x=0;x<width;x++){
+    const col=start+x+pad,first=at(top,col)+pad,last=at(bottom,col)-pad;
+    for(let y=0;y<rows;y++){
+     const value=gray[Math.round(first+y*(last-first)/rows)*w+col];
+     pixels[y*width+x]=Math.min(255,Math.max(0,(value-95)*2.6));
+    }
+   }
+   return {pixels,width,height:rows};
+  }
+  const [a,b,c,d,e]=edges.map(x=>x+drift(top)-1);
+  if(a<0||e>w)continue;
+  if(b-a<60||d-c<30||e-d<30)continue;
+  rows.push({cells:[crop(a,b,3),crop(c,d,3),crop(d,e,3)],preview:crop(0,w,0)});
+ }
+ return rows;
+}
+
+export function formaCellArticle(value){
+ const code=spaced(value).toUpperCase().replace(/^F\s*[PР]\s*/,'FP');
+ const parts=code.match(/^FP(\d{2,5})\s+([A-Z0-9][A-Z0-9-]{1,7})$/)
+  ||code.match(/^FP(\d{4})(\d{3}|[A-Z]\d-?[A-Z0-9]|\d{3}-[A-Z])$/)
+  ||code.match(/^FP(\d{2})([A-Z]\d{3})$/);
+ return parts?'FP '+parts[1]+' '+parts[2]:'';
+}
+
+export function withFormaCells(parsed,items){
+ if(parsed.supplier&&parsed.supplier!=='Форма Партс')return parsed;
+ const rows=items.map(({text:[code,unit,amount],strip})=>{
+  const article=formaCellArticle(code);
+  const price=spaced(unit).replace(/\s/g,''),total=spaced(amount).replace(/\s/g,'');
+  let quantity=novaRow(['',price,total]).quantity;
+  // Accept a missing decimal separator only if the other column has
+  // two decimal places and both digit sequences match exactly.
+  if((/^\d+[.,]\d{2}$/.test(price)&&price.replace(/[.,]/,'')===total)||
+     (/^\d+[.,]\d{2}$/.test(total)&&total.replace(/[.,]/,'')===price))quantity=1;
+  const matches=article?parsed.rows.filter(r=>formaCellArticle(r.article)===article):[];
+  const prev=matches.length===1?matches[0]:null;
+  if(prev&&!prev.needsReview){
+   if(quantity&&quantity!==prev.quantity)quantity='';
+   else quantity=prev.quantity;
+  }
+  return {article,quantity,name:prev?.name||'',strip,needsReview:true};
+ });
+ const valid=rows.filter(row=>row.article).length;
+ if(valid<(parsed.supplier?1:2)||valid<parsed.rows.length||valid*2<rows.length)return parsed;
+ return {...parsed,supplier:'Форма Партс',rows};
 }

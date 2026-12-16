@@ -46,6 +46,8 @@ function bindDialogLifecycle(app) {
     persistOrderFormDraft() {}, persistOpenEntryDraft() {}, activeOrderFormDraft: null, activeEntryDraft: null,
     chatUnsubscribe: null, directChatUnsubscribe: null,
     clearArchiveLookup() {}, settleFullOrderHistory() {}, inspectionItems: { stop() {} }, foregroundDataSync: { reset() {} },
+    visibleCommentOrders: new Map([['order', {}]]), searchQuery: 'FP',
+    prepareOrderSearch(query) { app.context.searchQuery = query; },
     recentOrderPhotos: new Map([["photo", {}]]), orderCommentCounts: { clear() {} }, serverEntriesLoaded: new Set(), directPhotoCache: new Map(), directPhotoRequests: new Map(), flushOrdersCache() {},
     ordersRetryTimer: null, profileUnsubscribe: null, ordersUnsubscribe: null, chatBadgeUnsubscribe: null,
     chatUnreadReceiptUnsubscribe: null, notificationsUnsubscribe: null, entryUnsubscribes: new Map(), defectEntryUnsubscribes: new Map(),
@@ -113,6 +115,8 @@ test('authorization loss erases and closes the password dialog without restoring
   app.context.orderReturnModalSnapshot = { title: 'Earlier administrator dialog' };
   app.context.signedInUser = null;
   app.context.stopCloud();
+  assert.equal(app.context.visibleCommentOrders.size, 0);
+  assert.equal(app.context.searchQuery, '');
   assert.equal(app.context.recentOrderPhotos.size, 0);
   assert.equal(app.nodes.staffTemporaryPassword.value, '');
   assert.equal(app.context.modal.hidden, true);

@@ -27,6 +27,10 @@ test('order delivery fields respect role and status rules, including legacy orde
     const shipment = {status:'Отгружен менеджером', shippedAt:now, assemblyInProgress:false};
     for (const actor of ['manager','accountant','chief_accountant']) {
       await assertSucceeds(setDoc(order('warehouse', actor), legacy));
+      const assembly = {articles:[{article:'A',quantity:1,collected:true}], status:'Собран',
+        assembledAt:now, assemblyInProgress:false, assemblyStartedAt:now, assemblyStartedBy:actor, assemblyStartedByName:actor};
+      await assertFails(updateDoc(order(actor,actor),patch(actor,{...assembly,assemblyStartedBy:'warehouse'})));
+      await assertSucceeds(updateDoc(order(actor,actor),patch(actor,assembly)));
       await assertFails(updateDoc(order('warehouse', actor), patch('warehouse', shipment)));
       await assertFails(updateDoc(order(actor, actor), patch(actor, {...shipment, client:'Other'})));
       await assertSucceeds(updateDoc(order(actor, actor), patch(actor, shipment)));

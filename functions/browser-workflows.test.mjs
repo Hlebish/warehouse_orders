@@ -17,7 +17,7 @@ function harness(order,overrides={}){
    profileName:'Сотрудник',roles:{warehouse:'Кладовщик'},db:{},serverCache:new Map(),pendingWrites:new Set(),pendingOrderData:new Map(),
    console:{error(){},warn(){}},crypto:{randomUUID:()=> 'entry-id'},modal:{hidden:false,dataset:{orderDetail:order.id}},
    isoNow:()=> '2026-11-12T12:00:00Z',doc:(_db,...parts)=>parts.join('/'),
-   isShipmentLocked:o=>['Отгружен кладовщиком','Клиент забрал самовывозом'].includes(o.status),canEditOrder:o=>!['Отгружен кладовщиком','Клиент забрал самовывозом'].includes(o.status),
+   isShipmentLocked:o=>['Отгружен кладовщиком','Отгружен менеджером','Клиент забрал самовывозом'].includes(o.status),canEditOrder:o=>!['Отгружен кладовщиком','Отгружен менеджером','Клиент забрал самовывозом'].includes(o.status),
    render(){},saveOrdersCache(){},openOrder(){},notify:(...args)=>events.push(['notify',...args]),
    toast:message=>events.push(['toast',message]),queuePush:async(...args)=>events.push(['push',...args]),
    writeAudit:async(...args)=>events.push(['audit',...args]),$:()=>null,
@@ -39,14 +39,15 @@ function harness(order,overrides={}){
  vm.runInContext(between('function existingOrderNumber(', 'function orderDeliveryFields('),context);
  vm.runInContext(between('function isArticleRemovedByDefect(', 'async function toggleAssemblyProgress('),context);
   // Simulate accepting a camera shot and wait for its asynchronous change handler.
+  context.isManagerRole=()=>['manager','chief_accountant','accountant'].includes(context.state.role);
   let picker;
-  context.document={createElement:()=>picker={setAttribute(){},click(){},files:[{name:'camera.jpg'}]}};
+  context.document={createElement:()=>picker={setAttribute(key,value){this[key]=value;},click(){context.lastPicker=this;},files:context.pickerFiles||[{name:'camera.jpg'}]}};
   context.uploadPhotos=async(id,entry)=>['https://photos.test/'+id+'/'+entry];
   context.assertPhotoSession=uid=>assert.equal(uid,context.signedInUser.uid);
   const toggle=context.toggleArticleCollected;
-  context.toggleArticleCollected=async index=>{
+  context.toggleArticleCollected=async (index,source)=>{
     picker=null;
-    await toggle(index);
+    await toggle(index,source);
     if(picker)await picker.onchange();
   };
 
@@ -105,6 +106,22 @@ test('checking the last position still automatically changes Created to Assemble
  const {context,data,events}=harness(base());await context.toggleArticleCollected(1);
  assert.equal(data.status,'Собран');assert.equal(data.assemblyInProgress,false);
  assert.equal(events.filter(event=>event[0]==='push').length,1);
+});
+test('camera and gallery assemble orders for warehouse and manager staff, cancellation does nothing',async()=>{
+ for(const role of ['warehouse','manager','chief_accountant','accountant']){
+  for(const source of ['camera','gallery']){
+   const {context,data}=harness(base());
+   context.state.role=role;
+   context.pickerFiles=[];
+   await context.toggleArticleCollected(1,source);
+   assert.equal(data.articles[1].collected,false);
+   assert.equal(context.lastPicker.capture,source==='camera'?'environment':undefined);
+   context.pickerFiles=[{name:'part.jpg'}];
+   await context.toggleArticleCollected(1,source);
+   assert.equal(data.status,'Собран');
+   assert.equal(data.articles[1].collected,true);
+  }
+ }
 });
 test('partial collection does not mark the order assembled',async()=>{
  const order=base();order.articles[0].collected=false;
@@ -252,7 +269,7 @@ test('quick shipment action is shown for permitted active orders but not manager
   context.state.role=role;assert.equal(context.canQuickShipOrder(order),false);
  }
  context.canManageUsers=true;assert.equal(context.canQuickShipOrder(order),true);
- for(const status of ['Отгружен кладовщиком','Клиент забрал самовывозом','Отменён','Возврат']){
+ for(const status of ['Отгружен кладовщиком','Отгружен менеджером','Клиент забрал самовывозом','Отменён','Возврат']){
   order.status=status;assert.equal(context.canQuickShipOrder(order),false);
  }
  order.status='Собран';order.entries=[{kind:'defect'}];assert.equal(context.canQuickShipOrder(order),false);

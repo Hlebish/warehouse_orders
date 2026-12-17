@@ -605,6 +605,31 @@ service cloud.firestore {
           && (request.resource.data.status == resource.data.status
             || managerOrderStatus(request.resource.data.status)))
 
+        // Сборка по позициям с фото. Автоматически меняются только Создан ↔ Собран.
+        || (isManager()
+          && !(resource.data.status in ['Отгружен кладовщиком', 'Отгружен менеджером', 'Клиент забрал самовывозом'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasAny(['articles'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'articles', 'status', 'assembledAt', 'assemblyInProgress', 'assemblyStartedAt',
+            'assemblyStartedBy', 'assemblyStartedByName', 'updatedAt', 'updatedBy', 'updatedByName'
+          ])
+          && validOrderArticles(request.resource.data.articles)
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedByName is string
+          && request.resource.data.updatedAt is string
+          && (request.resource.data.status == resource.data.status
+            || (resource.data.status == 'Создан' && request.resource.data.status == 'Собран'
+              && request.resource.data.assembledAt == request.resource.data.updatedAt
+              && request.resource.data.assemblyInProgress == false)
+            || (resource.data.status == 'Собран' && request.resource.data.status == 'Создан'
+              && request.resource.data.assembledAt == ''))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['assemblyInProgress'])
+            || request.resource.data.assemblyInProgress is bool)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['assemblyStartedAt','assemblyStartedBy','assemblyStartedByName'])
+            || (request.resource.data.assemblyStartedAt == request.resource.data.updatedAt
+              && request.resource.data.assemblyStartedBy == request.auth.uid
+              && request.resource.data.assemblyStartedByName == request.resource.data.updatedByName)))
+
         // Сборку после решения по дефекту менеджер завершает вместе с записью решения.
         || (isManager()
           && resource.data.status == 'Дефект'

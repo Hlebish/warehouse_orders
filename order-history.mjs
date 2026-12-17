@@ -44,7 +44,7 @@ function legacyDecisionName(value) {
 }
 
 const STATUS_KINDS = new Map([
-  ['Создан', 'resumed'], ['Собран', 'assembled'], ['Отгружен кладовщиком', 'shipped'],
+  ['Создан', 'resumed'], ['Собран', 'assembled'], ['Отгружен кладовщиком', 'shipped'], ['Отгружен менеджером', 'shipped'],
   ['Клиент забрал самовывозом', 'pickup'], ['Перенесен', 'transferred'], ['Перенесён', 'transferred'],
   ['Возврат', 'return'], ['Отменён', 'cancelled'], ['Отменен', 'cancelled']
 ]);
@@ -237,7 +237,7 @@ export function buildOrderHistory(order = {}, {historyLoaded = true, staffDirect
       && orderHistoryMillis(event.createdAt) === shippingTime);
     if (!concreteShipping && shippingTime) {
       const kind = order.status === 'Клиент забрал самовывозом' ? 'pickup'
-        : order.status === 'Отгружен кладовщиком' ? 'shipped' : 'shipment-recorded';
+        : ['Отгружен кладовщиком','Отгружен менеджером'].includes(order.status) ? 'shipped' : 'shipment-recorded';
       milestone('shippedAt', kind);
     }
     for (const [index, entry] of entries.entries()) {

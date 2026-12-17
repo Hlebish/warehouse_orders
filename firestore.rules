@@ -12,7 +12,7 @@ service cloud.firestore {
     function isManager() { return activeUser() && role() in ['manager', 'chief_accountant', 'accountant']; }
     function validOrderStatus(status) {
       return status in [
-        'Создан', 'Камянское', 'Собран', 'Отгружен кладовщиком', 'Под вопросом', 'Дефект',
+        'Создан', 'Камянское', 'Собран', 'Отгружен кладовщиком', 'Отгружен менеджером', 'Под вопросом', 'Дефект',
         'Ожидает оплаты', 'На согласовании', 'Одобрен на отгрузку клиенту',
         'Ожидает самовывоза', 'Клиент забрал самовывозом', 'Самовывоз', 'Перенесен', 'Отменён', 'Возврат'
       ];
@@ -510,7 +510,8 @@ service cloud.firestore {
         && validOrderDeliveryDetails(request.resource.data)
         && validOrderArticles(request.resource.data.articles)
         && request.resource.data.createdBy == request.auth.uid
-        && validOrderStatus(request.resource.data.status);
+        && validOrderStatus(request.resource.data.status)
+        && request.resource.data.status != 'Отгружен менеджером';
 
       function resolvesPendingDefect(entryId) {
         let entry = /databases/$(database)/documents/orders/$(orderId)/entries/$(entryId);
@@ -536,11 +537,26 @@ service cloud.firestore {
 
         || canManageUsers()
 
-        // Менеджерская группа: после отгрузки редактирование полностью запрещено.
+        // Отгрузка менеджером или бухгалтером не даёт права менять другие поля.
+        || (isManager()
+          && request.resource.data.status == 'Отгружен менеджером'
+          && !(resource.data.status in ['Отгружен кладовщиком', 'Отгружен менеджером', 'Клиент забрал самовывозом', 'Отменён', 'Возврат'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'shippedAt', 'assemblyInProgress', 'resumedAt', 'updatedAt', 'updatedBy', 'updatedByName'
+          ])
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedByName is string
+          && request.resource.data.updatedAt is string
+          && request.resource.data.shippedAt == request.resource.data.updatedAt
+          && request.resource.data.assemblyInProgress == false
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['resumedAt'])
+            || (resource.data.status == 'Перенесен' && request.resource.data.resumedAt == request.resource.data.updatedAt)))
+
         // Активные сотрудники могут исправить данные заказа до отгрузки.
         // Статус, состав заказа и остальные поля этой веткой менять нельзя.
         || (activeUser()
           && resource.data.status != 'Отгружен кладовщиком'
+          && resource.data.status != 'Отгружен менеджером'
           && resource.data.status != 'Клиент забрал самовывозом'
           && request.resource.data.status == resource.data.status
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -558,6 +574,7 @@ service cloud.firestore {
         // но не позволяет этой веткой менять статус, клиента или другие поля заказа.
         || (activeUser()
           && resource.data.status != 'Отгружен кладовщиком'
+          && resource.data.status != 'Отгружен менеджером'
           && resource.data.status != 'Клиент забрал самовывозом'
           && request.resource.data.status == resource.data.status
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -569,6 +586,7 @@ service cloud.firestore {
 
         || (isManager()
           && resource.data.status != 'Отгружен кладовщиком'
+          && resource.data.status != 'Отгружен менеджером'
           && resource.data.status != 'Клиент забрал самовывозом'
           && request.resource.data.status != 'Отгружен кладовщиком'
           && request.resource.data.status != 'Клиент забрал самовывозом'
@@ -606,6 +624,7 @@ service cloud.firestore {
         // Кладовщик может менять состав/статус до момента отгрузки.
         || (isWarehouse()
           && resource.data.status != 'Отгружен кладовщиком'
+          && resource.data.status != 'Отгружен менеджером'
           && resource.data.status != 'Клиент забрал самовывозом'
           && validOrderStatus(request.resource.data.status)
           && (request.resource.data.status == resource.data.status
@@ -632,6 +651,7 @@ service cloud.firestore {
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['assemblyStartedByName']) || request.resource.data.assemblyStartedByName is string))
         || (isWarehouse()
           && resource.data.status != 'Отгружен кладовщиком'
+          && resource.data.status != 'Отгружен менеджером'
           && resource.data.status != 'Клиент забрал самовывозом'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'assemblyInProgress', 'assemblyStartedAt', 'assemblyStartedBy', 'assemblyStartedByName',
@@ -696,8 +716,8 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.updatedBy == request.auth.uid
             && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.diff(
               get(/databases/$(database)/documents/orders/$(orderId)).data).affectedKeys().hasAny(['articles'])
-            && !(get(/databases/$(database)/documents/orders/$(orderId)).data.status in ['Отгружен кладовщиком', 'Клиент забрал самовывозом'])
-            && !(getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status in ['Отгружен кладовщиком', 'Клиент забрал самовывозом'])
+            && !(get(/databases/$(database)/documents/orders/$(orderId)).data.status in ['Отгружен кладовщиком', 'Отгружен менеджером', 'Клиент забрал самовывозом'])
+            && !(getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status in ['Отгружен кладовщиком', 'Отгружен менеджером', 'Клиент забрал самовывозом'])
             && (request.resource.data.articleIndex == -1
               || (request.resource.data.articleIndex < getAfter(/databases/$(database)/documents/orders/$(orderId)).data.articles.size()
                 && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.articles[request.resource.data.articleIndex].article == resource.data.article)))
@@ -753,8 +773,9 @@ service cloud.firestore {
     }
 
     match /packedItems/{itemId} {
-      allow read, delete: if isWarehouse() || canManageUsers();
-      allow create: if (isWarehouse() || canManageUsers())
+      allow read: if isWarehouse() || isManager() || canManageUsers();
+      allow delete: if isWarehouse() || canManageUsers() || (isManager() && resource.data.uid == request.auth.uid);
+      allow create: if (isWarehouse() || isManager() || canManageUsers())
         && itemId.matches('[a-f0-9-]{36}')
         && request.resource.data.keys().hasOnly(['article','photo','uid','name','createdAt'])
         && request.resource.data.uid == request.auth.uid
@@ -818,14 +839,14 @@ service cloud.firestore {
       allow read: if activeUser();
 
       // Отметки проверки отгрузки хранятся отдельно от заказов.
-      // Они не меняют статус заказа и доступны только кладовщику/администратору.
-      allow create: if (isWarehouse() || canManageUsers())
+      // Позиции сверяют склад и менеджерская группа.
+      allow create: if (isWarehouse() || isManager() || canManageUsers())
         && request.resource.data.keys().hasOnly(['date','checkedArticles','checkedOrderArticles'])
         && request.resource.data.date == dateKey
         && ((!request.resource.data.keys().hasAny(['checkedArticles'])) || request.resource.data.checkedArticles is list)
         && ((!request.resource.data.keys().hasAny(['checkedOrderArticles'])) || request.resource.data.checkedOrderArticles is list);
 
-      allow update: if (isWarehouse() || canManageUsers())
+      allow update: if (isWarehouse() || isManager() || canManageUsers())
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checkedArticles','checkedOrderArticles'])
         && request.resource.data.date == dateKey
         && ((!request.resource.data.keys().hasAny(['checkedArticles'])) || request.resource.data.checkedArticles is list)

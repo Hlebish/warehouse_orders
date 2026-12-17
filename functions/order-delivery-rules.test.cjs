@@ -17,13 +17,25 @@ test('order delivery fields respect role and status rules, including legacy orde
   try {
     await env.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
-      for (const role of ['warehouse', 'manager', 'director', 'inactive']) {
+      for (const role of ['warehouse', 'manager', 'accountant', 'chief_accountant', 'director', 'inactive']) {
         await setDoc(doc(db, 'users', role), { role, active: role !== 'inactive', admin: role === 'director' });
       }
       for (const [id, status] of [['legacy', 'Создан'], ['dispatched', 'Отгружен кладовщиком']]) {
         await setDoc(doc(db, 'orders', id), { ...legacy, status });
       }
     });
+    const shipment = {status:'Отгружен менеджером', shippedAt:now, assemblyInProgress:false};
+    for (const actor of ['manager','accountant','chief_accountant']) {
+      await assertSucceeds(setDoc(order('warehouse', actor), legacy));
+      await assertFails(updateDoc(order('warehouse', actor), patch('warehouse', shipment)));
+      await assertFails(updateDoc(order(actor, actor), patch(actor, {...shipment, client:'Other'})));
+      await assertSucceeds(updateDoc(order(actor, actor), patch(actor, shipment)));
+      for (const other of [actor,'warehouse']) await assertFails(updateDoc(order(other,actor), patch(other,details)));
+      await assertSucceeds(updateDoc(order('director',actor), patch('director',details)));
+      const day = doc(env.authenticatedContext(actor).firestore(), 'shipmentDays', actor);
+      await assertSucceeds(setDoc(day, {date:actor, checkedOrderArticles:['order|A']}));
+      await assertSucceeds(updateDoc(day, {checkedOrderArticles:[]}));
+    }
     await assertSucceeds(setDoc(order('warehouse', 'new'), { ...legacy, ...details }));
     await assertSucceeds(setDoc(order('warehouse', 'cashless'), { ...legacy, ...details, paymentType: 'cashless' }));
     await assertSucceeds(setDoc(order('warehouse', 'old-app'), legacy));

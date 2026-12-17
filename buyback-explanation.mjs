@@ -9,7 +9,7 @@ export function explainBuybackItem(item, inventory = [], order) {
   if (item.status === 'sold') {
     title = 'Продажа записана';
     detail = item.soldByOrderId ? 'Продано по заказу № ' + (orderNumber || '—') + (item.soldAt ? ' · ' + item.soldAt : '') : 'Отмечено проданным вручную' + (item.soldAt ? ' · ' + item.soldAt : '');
-  } else if ((active || item.status === 'stocked') && order && ['Отгружен кладовщиком', 'Клиент забрал самовывозом'].includes(order.status)) {
+  } else if ((active || item.status === 'stocked') && order && ['Отгружен кладовщиком','Отгружен менеджером', 'Клиент забрал самовывозом'].includes(order.status)) {
     title = 'Ожидает синхронизации продажи'; warning = true;
     detail = 'Заказ № ' + orderNumber + ' уже выдан. В этой карточке пока остаётся ' + item.quantity + ' шт. в работе.';
   } else if (item.status === 'stocked') {

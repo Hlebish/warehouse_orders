@@ -36,12 +36,12 @@ service firebase.storage {
     }
 
     match /inspectionItems/{itemId}/{userId}/{defectId}/{fileName} {
-      function inspectionWarehouse() {
+      function canInspect() {
         let profile = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
-        return activeUser() && (profile.get('admin', false) == true || profile.role in ['warehouse', 'director']);
+        return activeUser() && (profile.get('admin', false) == true || profile.role in ['warehouse', 'director', 'manager', 'accountant', 'chief_accountant']);
       }
       allow read: if activeUser();
-      allow create: if inspectionWarehouse()
+      allow create: if canInspect()
         && request.auth.uid == userId
         && fileName.matches('[0-4]\\.jpg')
         && request.resource.size <= 8 * 1024 * 1024

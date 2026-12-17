@@ -43,7 +43,7 @@ export function driverOrdersForDate(orders, dateKey, todayKey, toDateKey) {
   return orders.filter(order => {
     if (order.status === 'Отменён' || order.status === 'Отменен') return false;
     if (order.deliveryType === 'pickup' || ['Самовывоз', 'Ожидает самовывоза', 'Клиент забрал самовывозом'].includes(order.status)) return false;
-    if (order.shippedAt || order.status === 'Отгружен кладовщиком') {
+    if (order.shippedAt || ['Отгружен кладовщиком','Отгружен менеджером'].includes(order.status)) {
       return shipmentOrderDateKey(order, toDateKey) === dateKey;
     }
     const createdDay = toDateKey(order.createdAt);

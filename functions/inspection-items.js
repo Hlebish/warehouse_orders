@@ -22,7 +22,7 @@ function createInspectionHandlers({db,FieldValue,HttpsError}){
    });
   }
   if(!['check','reopen','reportDefect','decideDefect','remove'].includes(action))fail('invalid-argument','Неизвестное действие.');
-  if(['check','reopen','reportDefect'].includes(action)&&!warehouse)fail('permission-denied','Проверку и дефекты отмечает кладовщик.');
+  if(['check','reopen','reportDefect'].includes(action)&&!warehouse&&!manager)fail('permission-denied','Нет доступа к проверке деталей.');
   if(action==='decideDefect'&&!manager)fail('permission-denied','Решение по дефекту принимает менеджер или бухгалтер.');
   let defect;
   if(action==='reportDefect'){
@@ -94,7 +94,7 @@ function createInspectionHandlers({db,FieldValue,HttpsError}){
     // the parent version for resolved defects too, so a concurrent new link
     // invalidates that editor's baseline instead of retaining an obsolete index.
     const patch={updatedAt:new Date(Math.max(Date.now(),millis(order.updatedAt)+1)).toISOString(),updatedBy:'system',updatedByName:'Проверка товара'};
-    if(hasPendingDefect&&!['Отгружен кладовщиком','Клиент забрал самовывозом','Отменён','Возврат'].includes(order.status))patch.status='Дефект';
+    if(hasPendingDefect&&!['Отгружен кладовщиком','Отгружен менеджером','Клиент забрал самовывозом','Отменён','Возврат'].includes(order.status))patch.status='Дефект';
     tx.update(orderRef,patch);
    }
    tx.set(markerRef,{complete:matches.length<=20,count:count+chunk.length,consumed,processedAt:FieldValue.serverTimestamp()});

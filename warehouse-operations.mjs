@@ -7,7 +7,7 @@ export function shipmentOrderDateKey(order, toDateKey) {
 export function shipmentItemsForDate(orders, dateKey, categoryFilter, normalizeArticles, shipmentPartType, toDateKey) {
   const itemsByArticle = new Map();
   for (const order of Array.isArray(orders) ? orders : []) {
-    if (order.status !== 'Отгружен кладовщиком' || shipmentOrderDateKey(order, toDateKey) !== dateKey) continue;
+    if (!['Отгружен кладовщиком','Отгружен менеджером'].includes(order.status) || shipmentOrderDateKey(order, toDateKey) !== dateKey) continue;
 
     const removedEntries = (Array.isArray(order.entries) ? order.entries : [])
       .filter(entry => entry.kind === 'defect' && entry.decision === 'Удалена из заказа');

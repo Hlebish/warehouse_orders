@@ -1,6 +1,6 @@
 // Live working set: all non-terminal orders plus the last 30 days.
 // Historical dates exist in both ISO string and Firestore Timestamp formats.
-export const ARCHIVE_STATUSES=['Отгружен кладовщиком','Клиент забрал самовывозом','Отменён'];
+export const ARCHIVE_STATUSES=['Отгружен кладовщиком','Отгружен менеджером','Клиент забрал самовывозом','Отменён'];
 export const ACTIVE_STATUSES=['Создан','Камянское','Собран','Под вопросом','Дефект','Ожидает оплаты','На согласовании','Одобрен на отгрузку клиенту','Ожидает самовывоза','Самовывоз','Перенесен','Возврат'];
 export function watchOrderWindow({db,collection,query,where,onSnapshot},next,error,{days=30,now=Date.now()}={}){
  const ref=collection(db,'orders'),cutoff=new Date(now-days*86400000);
@@ -119,7 +119,7 @@ export function patchOrderRows(body,fragments){
 }
 
 // Filter before sorting and compute each date key only once per visible order.
-const statusPriority={'Создан':0,'Собран':1,'На согласовании':2,'Под вопросом':3,'Дефект':4,'Ожидает оплаты':5,'Одобрен на отгрузку клиенту':6,'Ожидает самовывоза':7,'Самовывоз':7,'Перенесен':8,'Отгружен кладовщиком':9,'Клиент забрал самовывозом':10,'Отменён':11};
+const statusPriority={'Создан':0,'Собран':1,'На согласовании':2,'Под вопросом':3,'Дефект':4,'Ожидает оплаты':5,'Одобрен на отгрузку клиенту':6,'Ожидает самовывоза':7,'Самовывоз':7,'Перенесен':8,'Отгружен кладовщиком':9,'Отгружен менеджером':9,'Клиент забрал самовывозом':10,'Отменён':11};
 export function sortOrderRows(orders,{activeFilter,search,includeKamyanske=false,dateFrom,dateTo,orderDisplayDate,localDateKey,orderSearchText,isDateInRange,asDate}){
  return orders.filter(o=>(includeKamyanske||activeFilter==='Камянское'||o.status!=='Камянское')&&
   (activeFilter==='all'||o.status===activeFilter)&&(!search||orderSearchText(o).includes(search))&&

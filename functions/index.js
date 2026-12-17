@@ -1319,7 +1319,7 @@ async function reverseBuybackReturn(orderId, returnId, eventId) {
 exports.syncBuybackFromOrder = onDocumentUpdated({ document: 'orders/{orderId}', retry: true }, async event => {
   const before = event.data?.before.data() || {}, after = event.data?.after.data() || {};
   const order = { id: event.params.orderId, ...after };
-  const shipped = ['Отгружен кладовщиком', 'Клиент забрал самовывозом'];
+  const shipped = ['Отгружен кладовщиком','Отгружен менеджером', 'Клиент забрал самовывозом'];
   const articlesChanged = JSON.stringify(before.articles || []) !== JSON.stringify(after.articles || []);
 
   const previousReturns = new Map((Array.isArray(before.returns) ? before.returns : []).map(item => [item?.id, item]));

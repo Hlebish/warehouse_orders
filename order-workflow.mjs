@@ -2,13 +2,14 @@
 // Firestore rules remain authoritative; this prevents invalid actions from
 // producing confusing permission errors in the interface.
 export const ORDER_STATUSES = Object.freeze([
-  'Создан', 'Камянское', 'Собран', 'Отгружен кладовщиком', 'Под вопросом', 'Дефект',
+  'Создан', 'Камянское', 'Собран', 'Отгружен кладовщиком','Отгружен менеджером', 'Под вопросом', 'Дефект',
   'Ожидает оплаты', 'На согласовании', 'Одобрен на отгрузку клиенту',
   'Ожидает самовывоза', 'Клиент забрал самовывозом', 'Самовывоз', 'Перенесен', 'Отменён', 'Возврат'
 ]);
 
-const SHIPMENT_LOCKED_STATUSES = new Set(['Отгружен кладовщиком', 'Клиент забрал самовывозом']);
+const SHIPMENT_LOCKED_STATUSES = new Set(['Отгружен кладовщиком','Отгружен менеджером', 'Клиент забрал самовывозом']);
 const MANAGER_STATUSES = new Set([
+  'Отгружен менеджером',
   'Создан', 'Под вопросом', 'Дефект', 'Ожидает оплаты', 'На согласовании',
   'Одобрен на отгрузку клиенту', 'Ожидает самовывоза', 'Перенесен', 'Отменён'
 ]);
@@ -21,6 +22,7 @@ export function canTransitionOrderStatus({ role, isAdmin = false, currentStatus,
   if (!ORDER_STATUSES.includes(nextStatus)) return false;
   if (currentStatus === nextStatus) return false;
   if (SHIPMENT_LOCKED_STATUSES.has(currentStatus) && !isAdmin) return false;
+  if (nextStatus === 'Отгружен менеджером' && ['Отменён','Возврат','Отгружен кладовщиком','Отгружен менеджером','Клиент забрал самовывозом'].includes(currentStatus)) return false;
   if (isAdmin) return true;
   if (['manager', 'chief_accountant', 'accountant'].includes(role)) return MANAGER_STATUSES.has(nextStatus);
   if (role === 'warehouse') return WAREHOUSE_STATUSES.has(nextStatus);

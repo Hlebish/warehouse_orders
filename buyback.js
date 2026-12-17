@@ -1,4 +1,4 @@
-import { explainBuybackItem } from './buyback-explanation.mjs?v=2026.11.12.08';
+import { explainBuybackItem } from './buyback-explanation.mjs?v=2026.12.17.1';
 import { localDateKey, validReceivedDate } from './buyback-dates.mjs?v=2026.11.12.05';
 import { buybackAgeDays, buybackPhase, buybackIsCritical, buybackIsTimed, buybackStockPatch } from './buyback-state.mjs?v=2026.11.12.08';
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';

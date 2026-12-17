@@ -6,12 +6,22 @@ import { searchClients, searchProducts } from '../client-directory.mjs';
 import { shipmentItemsForDate, shipmentOrderDateKey } from '../warehouse-operations.mjs';
 import { driverOrdersForDate, driverSheetHtml, isOrderPaymentType, orderPaymentLabel } from '../order-delivery.mjs';
 
-test('manager group can use manager transitions but cannot ship or edit shipped orders', () => {
+test('manager group can use manager transitions and cannot claim warehouse shipment or edit shipped orders', () => {
   const actor = { role: 'chief_accountant', currentStatus: 'Создан' };
   assert.equal(canTransitionOrderStatus({ ...actor, nextStatus: 'На согласовании' }), true);
   assert.equal(canTransitionOrderStatus({ ...actor, nextStatus: 'Отгружен кладовщиком' }), false);
   assert.equal(canTransitionOrderStatus({ ...actor, nextStatus: 'Клиент забрал самовывозом' }), false);
   assert.equal(canTransitionOrderStatus({ ...actor, currentStatus: 'Отгружен кладовщиком', nextStatus: 'Создан' }), false);
+});
+
+test('manager shipment is final for staff and included in the daily list', () => {
+  const status = 'Отгружен менеджером';
+  for (const role of ['manager','accountant','chief_accountant','warehouse']) {
+    assert.equal(canTransitionOrderStatus({ role, currentStatus: 'Собран', nextStatus: status }), role !== 'warehouse');
+    assert.equal(canTransitionOrderStatus({ role, currentStatus: status, nextStatus: 'Создан' }), false);
+  }
+  const order = { status, shippedAt: '2026-12-17', articles: [{article:'A1',quantity:2}] };
+  assert.equal(shipmentItemsForDate([order],order.shippedAt,'',x=>x,()=>'',x=>x).length,1);
 });
 
 test('warehouse can use warehouse transitions but cannot set manager-only states', () => {

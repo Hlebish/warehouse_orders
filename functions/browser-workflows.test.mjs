@@ -185,7 +185,7 @@ test('a failed history deletion preserves the entry and does not write audit suc
  assert.equal(events.some(event=>event[0]==='audit'),false);
 });
 
-test('a ready order becomes assembled after confirmation and keeps the existing removal flow',async()=>{
+test('a ready order becomes assembled after confirmation or removal of the defective position',async()=>{
  for(const decision of ['Подтверждён','Удалена из заказа']){
    const order=base();order.status='Дефект';order.entries=[{id:'defect',kind:'defect',article:'B',articleIndex:1}];
    const {context,data}=harness(order);context.state.role='manager';context.isManagerRole=()=>true;
@@ -194,14 +194,12 @@ test('a ready order becomes assembled after confirmation and keeps the existing 
    vm.runInContext(between('const defectDecisionFields=', 'function deleteOrder(){'),context);
    if(decision==='Подтверждён')await context.decideDefect('defect',decision);
    else await context.confirmDefectRemove();
-   assert.equal(data.status,decision==='Подтверждён'?'Собран':'Одобрен на отгрузку клиенту');
+   assert.equal(data.status,'Собран');
    assert.equal(data.decision,decision);
    assert.equal(context.state.orders[0].status,data.status);
-   if(decision==='Подтверждён'){
-     assert.equal(data.assembledAt,data.decidedAt);
-     assert.equal(data.assemblyInProgress,false);
-     assert.equal(data.defectResolutionEntryId,'defect');
-   }
+   assert.equal(data.assembledAt,data.decidedAt);
+   assert.equal(data.assemblyInProgress,false);
+   assert.equal(data.defectResolutionEntryId,'defect');
  }
 });
 

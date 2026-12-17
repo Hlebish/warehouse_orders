@@ -43,7 +43,5 @@ export function areOrderArticlesReady(articles, entries = []) {
 export function statusAfterDefectDecision(order) {
   const defects = (order.entries || []).filter(entry => entry.kind === 'defect');
   if (defects.some(entry => !entry.decision)) return 'Дефект';
-  if (!areOrderArticlesReady(order.articles || [], defects)) return 'Создан';
-  return defects.some(entry => entry.decision === 'Подтверждён')
-    ? 'Собран' : 'Одобрен на отгрузку клиенту';
+  return areOrderArticlesReady(order.articles || [], defects) ? 'Собран' : 'Создан';
 }

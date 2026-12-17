@@ -191,11 +191,11 @@ test('urgent requests and mentions stay separate from ordinary messages', () => 
   assert.equal(groups.find(g => g.latest.id === 'mention').section, 'attention');
 });
 
-test('confirmed defect completes assembly when other positions are collected', () => {
+test('resolving a defect completes assembly when remaining positions are collected', () => {
   const order={articles:[{article:'A',collected:true},{article:'B',collected:false}],entries:[{kind:'defect',articleIndex:1,decision:'Подтверждён'}]};
   assert.equal(statusAfterDefectDecision(order),'Собран');
   order.entries[0].decision='Удалена из заказа';
-  assert.equal(statusAfterDefectDecision(order),'Одобрен на отгрузку клиенту');
+  assert.equal(statusAfterDefectDecision(order),'Собран');
   order.articles[0].collected=false;
   assert.equal(statusAfterDefectDecision(order),'Создан');
 });

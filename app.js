@@ -3336,7 +3336,7 @@ if((o.articles||[]).length){
       ?'<span class="field-hint">Не участвует в сборке</span>'
       :(isWarehouse||isManager)&&!shipmentLocked
         ?button(collected?orderCardIcon('check')+' Собрано':'📷 Собрать','toggle-collected:'+i,'small-button '+(collected?'good':'primary-soft')).replace('<button ','<button aria-pressed="'+String(collected)+'" ')
-          +(collected?'':button('Галерея','collect-gallery:'+i,'small-button primary-soft')+button('Без фото','collect-no-photo:'+i,'small-button'))
+          +(collected?'':button('Без фото','collect-no-photo:'+i,'small-button')+button('Галерея','collect-gallery:'+i,'small-button primary-soft'))
         :'<button type="button" class="small-button role-action-locked" disabled aria-disabled="true" title="Сборка недоступна для этого заказа или вашей роли"><span class="role-action-ban" aria-hidden="true">🚫</span>'+(collected?'✓ Собрано':'☐ Собрано')+'</button>';
     const pendingItemDefect=itemDefects.some(e=>!e.decision),display=orderArticleDisplay(x.article);
     const stateText=removedByDefect?'Не отгружается':pendingItemDefect?'Ожидает решения':progress.lines[i].state==='ready'&&!collected?'Готово':'';

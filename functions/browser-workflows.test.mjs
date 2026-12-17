@@ -123,6 +123,21 @@ test('camera and gallery assemble orders for warehouse and manager staff, cancel
   }
  }
 });
+test('explicit collection without a photo never opens a picker or uploads a file',async()=>{
+ for(const role of ['warehouse','manager','chief_accountant','accountant']){
+  const {context,data}=harness(base());
+  context.state.role=role;
+  let uploads=0,serial=0;
+  context.crypto.randomUUID=()=>String(++serial);
+  context.uploadPhotos=async()=>{uploads++;return [];};
+  await context.toggleArticleCollected(1,'none');
+  assert.equal(uploads,0);assert.equal(context.lastPicker,undefined);
+  assert.equal(data.articles[1].collected,true);assert.equal(data.status,'Собран');
+  assert.ok(context.state.orders[0].entries.some(e=>e.text.includes('собран без фото')&&e.photos.length===0));
+  await context.toggleArticleCollected(1,'none');
+  assert.equal(data.articles[1].collected,true);
+ }
+});
 test('partial collection does not mark the order assembled',async()=>{
  const order=base();order.articles[0].collected=false;
  const {context,data}=harness(order);await context.toggleArticleCollected(1);assert.equal(data.status,'Создан');
@@ -261,12 +276,12 @@ test('duplicate number alert includes the number, is persistent and case-insensi
  assert.match(wire,/if\(duplicate\)\{duplicateClipboardNumber=duplicate.number;showNewOrderDuplicate\(duplicateClipboardNumber\);return false;/);
  assert.match(wire,/next.disabled=step===1\?\(!complete\(\)\|\|!!duplicate\)/);
 });
-test('quick shipment action is shown for permitted active orders but not managers, completed shipments or unresolved defects',()=>{
+test('quick shipment action is shown for warehouse and manager staff except completed shipments or unresolved defects',()=>{
  const {context}=harness({...base(),status:'Собран'});
  const order=context.state.orders[0];
  assert.equal(context.canQuickShipOrder(order),true);
  for(const role of ['manager','chief_accountant','accountant','director']){
-  context.state.role=role;assert.equal(context.canQuickShipOrder(order),false);
+  context.state.role=role;assert.equal(context.canQuickShipOrder(order),role!=='director');
  }
  context.canManageUsers=true;assert.equal(context.canQuickShipOrder(order),true);
  for(const status of ['Отгружен кладовщиком','Отгружен менеджером','Клиент забрал самовывозом','Отменён','Возврат']){
@@ -275,7 +290,8 @@ test('quick shipment action is shown for permitted active orders but not manager
  order.status='Собран';order.entries=[{kind:'defect'}];assert.equal(context.canQuickShipOrder(order),false);
  order.entries[0].decision='Подтверждён';assert.equal(context.canQuickShipOrder(order),true);
  const card=between('function openOrder(id,','function openOrderActionCategory(');
- assert.match(card,/quickShip\?\[button\(orderCardIcon\('truck'\)\+' Отгрузить','set-shipped','primary-button order-card-ship-button'\)\]/);
+ assert.match(card,/isManagerRole\(\)\?'set-manager-shipped':'set-shipped','primary-button order-card-ship-button'/);
+ assert.match(source,/act==='set-manager-shipped'\)\{setStatus\('Отгружен менеджером'/);
  assert.match(source,/act==='set-shipped'\)\{setStatus\('Отгружен кладовщиком'/);
 });
 test('the existing direct shipment action commits status and shipment date through the protected transaction',async()=>{
@@ -291,6 +307,21 @@ test('the existing direct shipment action commits status and shipment date throu
  assert.ok(events.some(event=>event[0]==='audit'));
 });
 
+test('manager shipment commits status, timestamp and audit for manager staff',async()=>{
+ for(const role of ['manager','chief_accountant','accountant']){
+  const {context,data,events}=harness({...base(),status:'Собран'});
+  context.state.role=role;
+  vm.runInContext(between('function applyCommittedOrder(', 'let modalHistoryEntry='),context);
+  vm.runInContext(between('const orderEditsInFlight=', 'function editArticles('),context);
+  vm.runInContext(between('async function setStatus(', 'function cancelOrder('),context);
+  await context.setStatus('Отгружен менеджером','Заказ отгружен менеджером.');
+  assert.equal(data.status,'Отгружен менеджером');
+  assert.equal(data.shippedAt,'2026-11-12T12:00:00Z');
+  assert.equal(data.assemblyInProgress,false);
+  assert.ok(events.some(event=>event[0]==='audit'));
+  assert.equal(context.canQuickShipOrder(context.state.orders[0]),false);
+ }
+});
 test('duplicate discovered during final save blocks the write and scrolls to the large alert',async()=>{
  const fields={orderNumber:{value:'1'},clientName:{value:'Клиент',dataset:{}},deliveryType:{value:'city'},
   wizardDuplicateWarning:{hidden:true},wizardDuplicateTitle:{textContent:''},modalBody:{scrollTop:500}};

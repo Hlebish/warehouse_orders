@@ -211,6 +211,7 @@ async function run(){
   await page.evaluate(()=>window.qa.assembled());
   assert.equal(await page.locator('#modalFoot [data-action="set-shipped"]').isVisible(),true);
   await page.evaluate(()=>window.qa.open('manager'));
+  assert.equal(await page.locator('#modalFoot [data-action="set-manager-shipped"]').isVisible(),true);
   assert.equal(await page.locator('#modalFoot [data-action="set-shipped"]').count(),0);
   await page.evaluate(()=>{window.qa.open('warehouse');window.qa.pendingDefect();});
   assert.equal(await page.locator('#modalFoot [data-action="set-shipped"]').count(),0);

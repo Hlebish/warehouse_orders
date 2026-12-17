@@ -20,11 +20,14 @@ test('order delivery fields respect role and status rules, including legacy orde
       for (const role of ['warehouse', 'manager', 'accountant', 'chief_accountant', 'director', 'inactive']) {
         await setDoc(doc(db, 'users', role), { role, active: role !== 'inactive', admin: role === 'director' });
       }
+      await setDoc(doc(db,'orders','old-delivery'),{...legacy,status:'Собран',paymentType:'legacy'});
       for (const [id, status] of [['legacy', 'Создан'], ['dispatched', 'Отгружен кладовщиком']]) {
         await setDoc(doc(db, 'orders', id), { ...legacy, status });
       }
     });
     const shipment = {status:'Отгружен менеджером', shippedAt:now, assemblyInProgress:false};
+    await assertFails(updateDoc(order('manager','old-delivery'),patch('manager',{...shipment,deliveryAddress:'X'})));
+    await assertSucceeds(updateDoc(order('manager','old-delivery'),patch('manager',shipment)));
     for (const actor of ['manager','accountant','chief_accountant']) {
       await assertSucceeds(setDoc(order('warehouse', actor), legacy));
       const assembly = {articles:[{article:'A',quantity:1,collected:true}], status:'Собран',

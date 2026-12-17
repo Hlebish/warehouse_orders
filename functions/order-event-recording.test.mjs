@@ -451,11 +451,13 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  assert.equal(modal.dataset.orderCardTab,'orderCardActions');assert.equal(body.scrollTop,250);
  context.pendingOrderEntryFocus={orderId:order.id,entryId:'entry-1'};context.openOrder(order.id);
  assert.equal(modal.dataset.orderCardTab,'orderCardHistory');assert.equal(body.scrollTop,0);
- context.pendingOrderEntryFocus=null;context.state.role='manager';order.entries=[{id:'defect',kind:'defect',articleIndex:1,article:'B',text:'Скол',createdAt:'2026-12-05T12:05:00Z'}];
+ context.pendingOrderEntryFocus=null;order.articles[0].collected=false;context.state.role='manager';order.entries=[{id:'defect',kind:'defect',articleIndex:1,article:'B',text:'Скол',createdAt:'2026-12-05T12:05:00Z'}];
  context.openOrder(order.id);
  const manager=rendered.at(-1).html;
  assert.match(manager,/data-order-open-defects/);assert.match(manager,/data-action="open-manager-actions"/);
- assert.doesNotMatch(manager,/data-action="toggle-collected:0"/);assert.doesNotMatch(manager,/data-action="delete-order"/);
+ assert.match(manager,/data-action="toggle-collected:0"/);
+ assert.match(manager,/data-action="collect-gallery:0"/);
+ assert.doesNotMatch(manager,/data-action="delete-order"/);
 });
 
 

@@ -4,3 +4,10 @@
 #photoLibrary [data-list] img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:9px}
 #photoLibrary [data-list] small{opacity:.78}
 #photoLibrary [hidden]{display:none}
+#photoLibrary .publication-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+#photoLibrary [data-missing][aria-pressed=true]{background:#126949;color:white}
+#photoLibrary .publication-card{display:flex;flex-direction:column;min-width:0;border:1px solid #8797aa55;border-radius:14px}
+#photoLibrary .publication-card button{width:100%;flex:1;border:none}
+#photoLibrary .publication-check{display:flex;align-items:center;gap:7px;min-height:44px;padding:6px 8px;font-size:13px;line-height:1.25;cursor:pointer;border-radius:10px}
+#photoLibrary .publication-check:has(:checked){background:#31987725}
+#photoLibrary .publication-check input{margin:0;padding:0;flex:0 0 19px;width:19px;height:19px;min-height:0;appearance:auto;accent-color:#15835b}

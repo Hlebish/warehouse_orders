@@ -1,4 +1,4 @@
-import {assemblyRows,mountLibrary} from './photo-library.mjs?v=2026.12.18.2';
+import {assemblyRows,mountLibrary} from './photo-library.mjs?v=2026.12.18.3';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -2655,7 +2655,7 @@ async function loadProductsCatalog(){
     }
   }catch{}
   try{
-    const snap=await getDocs(collection(db,'products'));
+    const snap=await getDocs(productRange('chunk-'));
     const chunks=snap.docs.filter(d=>d.id.startsWith('chunk-')).sort((a,b)=>a.id.localeCompare(b.id));
     productsCatalog=chunks.flatMap(d=>Array.isArray(d.data()?.items)?d.data().items:[]);
     productsLoaded=true;
@@ -3010,7 +3010,7 @@ async function importProductsExcel(file){
       for(let i=0;i<items.length;i+=1000)chunks.push(items.slice(i,i+1000));
       const stamp=isoNow();
       for(let i=0;i<chunks.length;i++)await setDoc(doc(db,'products','chunk-'+(i+1)),{items:chunks[i],count:chunks[i].length,updatedAt:stamp,updatedBy:signedInUser.uid});
-      const oldSnap=await getDocs(collection(db,'products')),keep=new Set(chunks.map((_,i)=>'chunk-'+(i+1))),cleanup=writeBatch(db);
+      const oldSnap=await getDocs(productRange('chunk-')),keep=new Set(chunks.map((_,i)=>'chunk-'+(i+1))),cleanup=writeBatch(db);
       oldSnap.docs.filter(d=>d.id.startsWith('chunk-')&&!keep.has(d.id)).forEach(d=>cleanup.delete(d.ref));
       cleanup.set(doc(db,'products','meta'),{count:items.length,updatedAt:stamp,updatedBy:signedInUser.uid});
       await cleanup.commit();
@@ -3020,11 +3020,18 @@ async function importProductsExcel(file){
   };
   reader.readAsArrayBuffer(file);
 }
+function productRange(prefix){
+ return query(collection(db,'products'),where(documentId(),'>=',prefix),where(documentId(),'<',prefix+'\uf8ff'));
+}
 async function openPhotoLibrary(){
  showModal('База фотографий',`<section id="photoLibrary">
   <div class="directory-toolbar"><label class="search-box">⌕ <input placeholder="Найти артикул" aria-label="Поиск по артикулу"></label>
   <button type="button" class="small-button" data-catalog>Каталог Excel</button></div>
-  <button type="button" class="small-button" data-back hidden>← Все артикулы</button>
+  <div class="publication-tools">
+   <button type="button" class="small-button" data-missing aria-pressed="false" disabled>Не загружены на сайт · …</button>
+   <button type="button" class="small-button" data-back hidden>← К списку</button>
+   <div data-current-mark></div>
+  </div>
   <p class="field-hint" role="status">Загружаю историю заказов…</p>
   <div data-list></div><button type="button" class="small-button" data-more hidden>Показать ещё</button>
  </section>`,[button('Закрыть','close')],'ФОТО СБОРКИ');
@@ -3036,6 +3043,13 @@ async function openPhotoLibrary(){
  if(!ready){root.querySelector('[role=status]').textContent='Нет связи с историей заказов. Откройте базу повторно.';return;}
  const library=mountLibrary({
   root,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
+  watchMarks:(next,error)=>onSnapshot(productRange('published-'),{includeMetadataChanges:true},snap=>{
+   if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+   next(new Set(snap.docs.filter(d=>d.data().count===1).map(d=>d.id.slice('published-'.length))));
+  },error),
+  saveMark:(key,checked)=>setDoc(doc(db,'products','published-'+key),{
+   items:checked?[key]:[],count:checked?1:0,updatedBy:uid,updatedAt:isoNow()
+  }),toast,
   fetchRows:async o=>{
    const entries=await getDocsFromServer(query(collection(db,'orders',o.id,'entries'),where('kind','==','system')));
    return assemblyRows(entries.docs.map(d=>d.data()),o.number);

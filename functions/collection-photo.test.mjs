@@ -246,3 +246,34 @@ test('Photo library groups historical assembly photos, excludes defects and avoi
  assert.equal(groups[0].photos[0].url,'https://storage/three');
  assert.equal(groups[0].photos[1].number,75);
 });
+
+test('Publication belongs to the article, survives additional photos and can be reversed',async()=>{
+ const {mountLibrary}=await import('../photo-library.mjs');
+ const nodes=new Map();
+ const root={querySelector(selector){
+  if(!nodes.has(selector))nodes.set(selector,{value:'',setAttribute(){}});
+  return nodes.get(selector);
+ }};
+ const marks=new Set(),filter=root.querySelector('[data-missing]'),list=root.querySelector('[data-list]');
+ let notify,revision=1;
+ const gallery=mountLibrary({root,cache:new Map(),orders:()=>[{id:'order',updatedAt:new Date(revision*1000).toISOString()}],
+  fetchRows:async()=>[{article:'AX01',url:'https://storage/'+revision},{article:'AX02',url:'https://storage/other'}],
+  watchMarks:next=>{notify=next;next(marks);return ()=>{};},
+  saveMark:async(key,checked)=>{if(checked)marks.add(key);else marks.delete(key);notify(marks);},
+  esc:x=>x,source:()=>'',mapLimited:(rows,n,fn)=>Promise.all(rows.map(fn))});
+ await gallery.sync();
+ assert.match(filter.textContent,/· 2$/);
+ const mark=checked=>root.onchange({target:{dataset:{publish:'AX01'},checked}});
+ await mark(true);
+ revision++;
+ await gallery.sync();
+ assert.match(list.innerHTML,/data-publish="AX01" checked/);
+ assert.match(filter.textContent,/· 1$/);
+ filter.onclick();
+ assert.doesNotMatch(list.innerHTML,/AX01/);
+ assert.match(list.innerHTML,/AX02/);
+ filter.onclick();
+ await mark(false);
+ assert.match(filter.textContent,/· 2$/);
+ gallery.stop();
+});

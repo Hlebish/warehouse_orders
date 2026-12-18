@@ -30,25 +30,54 @@ export function photoGroups(rows){
  return [...groups.values()].sort((a,b)=>time(b.photos[0].date)-time(a.photos[0].date));
 }
 
-export function mountLibrary({root,orders,fetchRows,cache,watchPacked,esc,source,format,mapLimited}){
+export function mountLibrary({root,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,esc,source,format,mapLimited}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
  let alive=true,busy=false,again=false,packed=[],groups=[],selected='',shown=36,warning='',progress='',timer;
+ const filter=root.querySelector('[data-missing]'),header=root.querySelector('[data-current-mark]');
+ const saving=new Set();
+ let marks=new Set(),ready=false,onlyMissing=false,markError=false;
+ function checkbox(group){
+  const checked=marks.has(group.key);
+  return `<label class="publication-check"><input type="checkbox" data-publish="${esc(group.key)}" ${checked?'checked':''} ${!ready||saving.has(group.key)?'disabled':''}>
+   <span>${saving.has(group.key)?'Сохраняю…':'Загружено на сайт'}</span></label>`;
+ }
  function render(){
+  if(!alive)return;
   const key=articleHistoryKey(input.value);
-  const matches=groups.filter(g=>g.key.includes(key));
+  const matching=groups.filter(g=>g.key.includes(key));
+  const missing=matching.filter(g=>!marks.has(g.key));
+  filter.disabled=!ready;
+  filter.textContent=(onlyMissing?'✓ ':'')+'Не загружены на сайт · '+(ready?missing.length:'…');
+  filter.setAttribute('aria-pressed',String(onlyMissing));
+  const matches=onlyMissing?missing:matching;
   const current=groups.find(g=>g.key===selected);
   const items=current?current.photos:matches;
-  status.textContent=[current?current.code+' · '+items.length+' фото':matches.length+' арт. · '+matches.reduce((n,g)=>n+g.photos.length,0)+' фото',progress,warning].filter(Boolean).join(' · ');
+  header.innerHTML=current?checkbox(current):'';
+  status.textContent=[current?current.code+' · '+items.length+' фото':matches.length+' арт. · '+matches.reduce((n,g)=>n+g.photos.length,0)+' фото',progress,warning,markError?'Не удалось получить отметки':!ready?'Загружаю отметки…':''].filter(Boolean).join(' · ');
   root.querySelector('[data-back]').hidden=!current;
   more.hidden=shown>=items.length;
   list.innerHTML=items.slice(0,shown).map(item=>{
    const p=current?item:item.photos[0];
    const title=current?(p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;
    const detail=current?[format(p.date),p.author].filter(Boolean).join(' · '):item.photos.length+' фото';
-   return `<button type="button" ${current?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="lazy" decoding="async" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b><small>${esc(detail)}</small></button>`;
-  }).join('')||(!progress?'<p>Фотографий нет</p>':'');
+   const button=`<button type="button" ${current?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="lazy" decoding="async" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b><small>${esc(detail)}</small></button>`;
+   return current?button:'<div class="publication-card">'+button+checkbox(item)+'</div>';
+  }).join('')||(!progress?'<p>'+(onlyMissing&&matching.length&&!warning?'Все позиции отмечены':'Фотографий нет')+'</p>':'');
  }
+ filter.onclick=()=>{onlyMissing=!onlyMissing;selected='';shown=36;render();};
+ root.onchange=async e=>{
+  const key=e.target.dataset.publish;
+  if(!key||!ready||saving.has(key))return;
+  const group=groups.find(g=>g.key===key);
+  if(!group)return;
+  const checked=e.target.checked;
+  saving.add(key);render();
+  try{await saveMark(key,checked);}
+  catch{toast('Не удалось сохранить отметку для '+group.code);}
+  finally{saving.delete(key);render();}
+ };
+ const stopMarks=watchMarks(value=>{ready=true;marks=value;render();},()=>{ready=false;markError=true;render();});
  function refresh(){
   clearTimeout(timer);timer=null;
   if(!alive)return;
@@ -90,5 +119,5 @@ export function mountLibrary({root,orders,fetchRows,cache,watchPacked,esc,source
   refresh();
   if(again){again=false;void sync();}
  }
- return {sync,stop(){alive=false;clearTimeout(timer);unsubscribe?.();}};
+ return {sync,stop(){alive=false;clearTimeout(timer);stopMarks();unsubscribe?.();}};
 }

@@ -1,4 +1,4 @@
-import {assemblyRows,mountLibrary} from './photo-library.mjs?v=2026.12.18.3';
+import {assemblyRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.4';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -3028,6 +3028,8 @@ async function openPhotoLibrary(){
   <div class="directory-toolbar"><label class="search-box">⌕ <input placeholder="Найти артикул" aria-label="Поиск по артикулу"></label>
   <button type="button" class="small-button" data-catalog>Каталог Excel</button></div>
   <div class="publication-tools">
+   <button type="button" class="small-button" data-prototype disabled aria-pressed="false">Фото прототипа</button>
+   <button type="button" class="small-button" data-unmatched hidden aria-pressed="false">Без артикула</button>
    <button type="button" class="small-button" data-missing aria-pressed="false" disabled>Не загружены на сайт · …</button>
    <button type="button" class="small-button" data-back hidden>← К списку</button>
    <div data-current-mark></div>
@@ -3042,7 +3044,7 @@ async function openPhotoLibrary(){
  if(!root.isConnected||modal.hidden||signedInUser?.uid!==uid)return;
  if(!ready){root.querySelector('[role=status]').textContent='Нет связи с историей заказов. Откройте базу повторно.';return;}
  const library=mountLibrary({
-  root,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
+  root,loadCatalog:loadPrototype,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
   watchMarks:(next,error)=>onSnapshot(productRange('published-'),{includeMetadataChanges:true},snap=>{
    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
    next(new Set(snap.docs.filter(d=>d.data().count===1).map(d=>d.id.slice('published-'.length))));

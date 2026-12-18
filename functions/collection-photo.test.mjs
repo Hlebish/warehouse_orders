@@ -277,3 +277,17 @@ test('Publication belongs to the article, survives additional photos and can be 
  assert.match(filter.textContent,/· 2$/);
  gallery.stop();
 });
+
+test('Prototype snapshot joins by article without false orders, false upload marks or invented codes',async()=>{
+ const {prototypeRows,photoGroups}=await import('../photo-library.mjs');
+ const index=JSON.parse(readFileSync(new URL('../prototype-photos.json',import.meta.url)));
+ const {rows,unmatched}=prototypeRows(index);
+ assert.equal(rows.length,5203);
+ assert.equal(unmatched.length,63);
+ assert.equal(photoGroups(rows).length,4522);
+ assert.ok(rows.every(p=>p.prototype&&!p.number&&p.url.endsWith('.webp?alt=media')));
+ const own={article:rows[0].article,url:'https://storage/own',date:'2026-12-18'};
+ assert.equal(photoGroups([...rows,own])[0].photos[0],own);
+ assert.equal(photoGroups([...rows,own]).length,4522);
+ assert.throws(()=>prototypeRows([index[0],index[0]]));
+});

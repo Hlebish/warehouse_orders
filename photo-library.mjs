@@ -30,12 +30,52 @@ export function photoGroups(rows){
  return [...groups.values()].sort((a,b)=>time(b.photos[0].date)-time(a.photos[0].date));
 }
 
-export function mountLibrary({root,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,esc,source,format,mapLimited}){
+const prototypeBase='https://firebasestorage.googleapis.com/v0/b/prototype-website-eee63.firebasestorage.app/o/media%2Fphotos%2F';
+export function prototypeRows(index,mirror=''){
+ const ids=new Set(),rows=[],unmatched=[];
+ for(const [article,id] of index){
+  if(!/^[0-9a-f]{24}-[12]$/.test(id)||ids.has(id)||typeof article!=='string')throw Error('Invalid photo index');
+  ids.add(id);
+  const url=mirror?mirror+id+'.webp':prototypeBase+id+'.webp?alt=media';
+  const row={article,id,url,prototype:true};
+  (article?rows:unmatched).push(row);
+ }
+ return {rows,unmatched};
+}
+let prototypeRequest;
+export function loadPrototype(){
+ if(!prototypeRequest)prototypeRequest=(async()=>{
+  const root=new URL('./assets/prototype/',import.meta.url);
+  const [index,mirror]=await Promise.all([
+   fetch(new URL('./prototype-photos.json?v=2026.12.18.4',import.meta.url)).then(r=>{if(!r.ok)throw Error('Photo index unavailable');return r.json();}),
+   fetch(new URL('snapshot.json',root),{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)
+  ]);
+  if(index.length!==5266)throw Error('Incomplete photo index');
+  return prototypeRows(index,mirror?.count===index.length&&root.protocol==='https:'?root.href:'');
+ })().catch(error=>{prototypeRequest=null;throw error;});
+ return prototypeRequest;
+}
+
+export function mountLibrary({root,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,esc,source,format,mapLimited}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
  let alive=true,busy=false,again=false,packed=[],groups=[],selected='',shown=36,warning='',progress='',timer;
  const filter=root.querySelector('[data-missing]'),header=root.querySelector('[data-current-mark]');
  const saving=new Set();
+ const catalogButton=root.querySelector('[data-prototype]'),orphans=root.querySelector('[data-unmatched]');
+ let catalog=[],unmatched=[],catalogOnly=false,orphanView=false,catalogWarning='';
+ if(loadCatalog){
+  catalogButton.onclick=()=>{catalogOnly=!catalogOnly;orphanView=false;selected='';shown=36;render();};
+  orphans.onclick=()=>{orphanView=!orphanView;selected='';shown=36;render();};
+  loadCatalog().then(data=>{
+   if(!alive)return;
+   catalog=data.rows;unmatched=data.unmatched;
+   catalogButton.disabled=false;
+   orphans.hidden=!unmatched.length;
+   orphans.textContent='Без артикула · '+unmatched.length;
+   refresh();
+  }).catch(()=>{catalogWarning='Не удалось загрузить фото прототипа';render();});
+ }
  let marks=new Set(),ready=false,onlyMissing=false,markError=false;
  function checkbox(group){
   const checked=marks.has(group.key);
@@ -45,24 +85,27 @@ export function mountLibrary({root,watchMarks,saveMark,toast,orders,fetchRows,ca
  function render(){
   if(!alive)return;
   const key=articleHistoryKey(input.value);
-  const matching=groups.filter(g=>g.key.includes(key));
+  const matching=groups.filter(g=>g.key.includes(key)&&(!catalogOnly||g.photos.some(p=>p.prototype)));
+  catalogButton?.setAttribute('aria-pressed',String(catalogOnly&&!orphanView));
+  orphans?.setAttribute('aria-pressed',String(orphanView));
   const missing=matching.filter(g=>!marks.has(g.key));
-  filter.disabled=!ready;
+  filter.disabled=!ready||orphanView;
   filter.textContent=(onlyMissing?'✓ ':'')+'Не загружены на сайт · '+(ready?missing.length:'…');
   filter.setAttribute('aria-pressed',String(onlyMissing));
   const matches=onlyMissing?missing:matching;
   const current=groups.find(g=>g.key===selected);
-  const items=current?current.photos:matches;
+  const items=orphanView?unmatched:current?current.photos:matches;
   header.innerHTML=current?checkbox(current):'';
-  status.textContent=[current?current.code+' · '+items.length+' фото':matches.length+' арт. · '+matches.reduce((n,g)=>n+g.photos.length,0)+' фото',progress,warning,markError?'Не удалось получить отметки':!ready?'Загружаю отметки…':''].filter(Boolean).join(' · ');
-  root.querySelector('[data-back]').hidden=!current;
+  status.textContent=[orphanView?'Прототип · артикул не найден':current?current.code+' · '+items.length+' фото':matches.length+' арт. · '+matches.reduce((n,g)=>n+g.photos.length,0)+' фото',progress,warning,catalogWarning,markError?'Не удалось получить отметки':!ready?'Загружаю отметки…':''].filter(Boolean).join(' · ');
+  root.querySelector('[data-back]').hidden=!current&&!orphanView;
   more.hidden=shown>=items.length;
   list.innerHTML=items.slice(0,shown).map(item=>{
-   const p=current?item:item.photos[0];
-   const title=current?(p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;
-   const detail=current?[format(p.date),p.author].filter(Boolean).join(' · '):item.photos.length+' фото';
-   const button=`<button type="button" ${current?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="lazy" decoding="async" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b><small>${esc(detail)}</small></button>`;
-   return current?button:'<div class="publication-card">'+button+checkbox(item)+'</div>';
+   const detailView=current||orphanView;
+   const p=detailView?item:catalogOnly?item.photos.find(photo=>photo.prototype):item.photos[0];
+   const title=detailView&&p.prototype?'Прототип':current?(p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;
+   const detail=detailView&&p.prototype?(orphanView?p.id:current.code):current?[format(p.date),p.author].filter(Boolean).join(' · '):item.photos.length+' фото';
+   const button=`<button type="button" ${detailView?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="lazy" decoding="async" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b><small>${esc(detail)}</small></button>`;
+   return detailView?button:'<div class="publication-card">'+button+checkbox(item)+'</div>';
   }).join('')||(!progress?'<p>'+(onlyMissing&&matching.length&&!warning?'Все позиции отмечены':'Фотографий нет')+'</p>':'');
  }
  filter.onclick=()=>{onlyMissing=!onlyMissing;selected='';shown=36;render();};
@@ -81,15 +124,15 @@ export function mountLibrary({root,watchMarks,saveMark,toast,orders,fetchRows,ca
  function refresh(){
   clearTimeout(timer);timer=null;
   if(!alive)return;
-  groups=photoGroups([...orders().flatMap(o=>cache.get(o.id)?.rows||[]),...packed]);
+  groups=photoGroups([...orders().flatMap(o=>cache.get(o.id)?.rows||[]),...packed,...catalog]);
   render();
  }
- input.oninput=()=>{selected='';shown=36;render();};
+ input.oninput=()=>{orphanView=false;selected='';shown=36;render();};
  list.onclick=e=>{
   const card=e.target.closest('[data-group]');
   if(card){selected=card.dataset.group;shown=36;render();input.scrollIntoView({block:'nearest'});}
  };
- root.querySelector('[data-back]').onclick=()=>{selected='';shown=36;render();};
+ root.querySelector('[data-back]').onclick=()=>{orphanView=false;selected='';shown=36;render();};
  more.onclick=()=>{shown+=36;render();};
  const unsubscribe=watchPacked?.(items=>{packed=items;refresh();},()=>{warning='Не удалось загрузить «Проверено»';render();});
  async function sync(){

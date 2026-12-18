@@ -1,0 +1,50 @@
+name: Copy prototype product photos
+on:
+  push:
+    branches: [main]
+    paths: [prototype-photos.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: prototype-photo-copy
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy public WebP files and verify the complete snapshot
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, json, pathlib, re, time, urllib.request
+          root = pathlib.Path("assets/prototype")
+          root.mkdir(parents=True,exist_ok=True)
+          ids = [item[1] for item in json.load(open("prototype-photos.json"))]
+          assert len(ids) == len(set(ids)) == 5266
+          def copy(key):
+              assert re.fullmatch(r'[0-9a-f]{24}-[12]',key)
+              target = root / (key+".webp")
+              url = "https://firebasestorage.googleapis.com/v0/b/prototype-website-eee63.firebasestorage.app/o/media%2Fphotos%2F"+key+".webp?alt=media"
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(url,timeout=40) as response:
+                          data = response.read(8*1024*1024+1)
+                      if not (data[:4]==b'RIFF' and data[8:12]==b'WEBP' and int.from_bytes(data[4:8],'little')+8==len(data)<=8*1024*1024):
+                          raise ValueError(key)
+                      target.write_bytes(data)
+                      return
+                  except Exception:
+                      if attempt==3: raise
+                      time.sleep(2**attempt)
+          with concurrent.futures.ThreadPoolExecutor(8) as pool:
+              for n,_ in enumerate(pool.map(copy,ids),1):
+                  if n%500==0: print(n,flush=True)
+          print("Verified",len(ids),"photos")
+          (root/"snapshot.json").write_text(json.dumps({"count":len(ids)}))
+          PY
+          git add -- assets/prototype/
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Store verified prototype catalog WebP snapshot'
+          git push origin HEAD:main

@@ -35,3 +35,4 @@
 #modalBackdrop #modalFoot #libraryBack:not([hidden]){
  background:#176747!important;color:white!important;border:1px solid #29865f!important;font-weight:750!important;
 }
+#photoLibrary .library-defect{display:inline-block;border-radius:6px;padding:4px 7px;background:#a61d2d;color:#fff;font-size:12px;font-weight:700}

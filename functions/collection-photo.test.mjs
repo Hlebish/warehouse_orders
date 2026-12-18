@@ -235,10 +235,10 @@ test('viewer shows the thumbnail while loading, shares the full URL and reuses l
  assert.deepEqual(released,['blob:camera']);
 });
 
-test('Photo library groups historical assembly photos, excludes defects and avoids packed duplicates',async()=>{
- const {assemblyRows,photoGroups}=await import('../photo-library.mjs');
+test('Photo library groups historical assembly photos, excludes comments and avoids packed duplicates',async()=>{
+ const {orderPhotoRows,photoGroups}=await import('../photo-library.mjs');
  const row={kind:'system',article:'APBM2802A Крыло',articleIndex:0,createdAt:'2026-12-01',photos:['https://storage/one#preview=12345678','https://storage/two']};
- const rows=assemblyRows([row,{...row,kind:'defect'},{...row,kind:'comment'},{...row,photos:[]},{...row,article:''}],75);
+ const rows=orderPhotoRows([row,{...row,kind:'comment'},{...row,photos:[]},{...row,article:''}],75);
  assert.equal(rows.length,2);
  const groups=photoGroups([...rows,{article:'apbm2802a',url:'https://storage/one',pending:true},{article:'APBM2802A',date:'2026-12-02',url:'https://storage/three'},{article:'APBM2802B',url:'https://storage/four'}]);
  assert.equal(groups.length,2);
@@ -340,4 +340,23 @@ test('Prototype articles default to published even with newer warehouse photos, 
  marks.set(key,true);
  marks.set(own.article,true);
  assert.equal(missing().length,0);
+});
+
+test('Defects join their article, stay behind normal photos and keep publication state',async()=>{
+ const {orderPhotoRows,inspectionPhotoRows,photoGroups,isPublished}=await import('../photo-library.mjs');
+ const defect={kind:'defect',article:'AX01',photos:['https://storage/defect'],createdAt:'2026-12-18'};
+ const order=orderPhotoRows([defect,{...defect,article:'',articleIndex:1,photos:['https://storage/other']},
+  {...defect,kind:'comment',photos:['https://storage/chat']}],23,[{article:'AX01'},{article:'AX02'}]);
+ const pending=inspectionPhotoRows([{article:'AX01',defects:[defect,{...defect,photos:['https://storage/pending']}]}]);
+ const groups=photoGroups([...order,...pending,{article:'AX01',prototype:true,url:'https://storage/normal'}]);
+ const mixed=groups.find(g=>g.key==='AX01'),only=groups.find(g=>g.key==='AX02');
+ assert.equal(groups.length,2);
+ assert.equal(mixed.photos.length,3);
+ assert.equal(mixed.photos[0].prototype,true);
+ assert.equal(mixed.photos[1].number,23);
+ assert.ok(mixed.photos.slice(1).every(p=>p.defect));
+ assert.equal(mixed.photos[2].inspection,true);
+ assert.equal(only.photos[0].defect,true);
+ assert.equal(isPublished(mixed,new Map()),true);
+ assert.equal(isPublished(only,new Map()),false);
 });

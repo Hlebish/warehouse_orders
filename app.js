@@ -1,4 +1,4 @@
-import {assemblyRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.6';
+import {orderPhotoRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.7';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -3053,9 +3053,11 @@ async function openPhotoLibrary(){
    items:checked?[key]:[],count:checked?1:0,updatedBy:uid,updatedAt:isoNow()
   }),toast,
   fetchRows:async o=>{
-   const entries=await getDocsFromServer(query(collection(db,'orders',o.id,'entries'),where('kind','==','system')));
-   return assemblyRows(entries.docs.map(d=>d.data()),o.number);
+   const entries=await getDocsFromServer(query(collection(db,'orders',o.id,'entries'),where('kind','in',['system','defect'])));
+   return orderPhotoRows(entries.docs.map(d=>d.data()),o.number,o.articles);
   },
+  watchInspections:(next,error)=>onSnapshot(query(collection(db,'inspectionItems'),where('status','in',['pending','checked'])),
+   snap=>next(snap.docs.map(d=>d.data())),error),
   watchPacked:(state.role==='warehouse'||canManageUsers||isManagerRole())?
    (next,error)=>onSnapshot(collection(db,'packedItems'),snap=>next(snap.docs.map(d=>{
     const p=d.data();return {article:p.article,url:p.photo,date:p.createdAt,author:p.name,pending:true};

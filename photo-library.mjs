@@ -1,16 +1,24 @@
 import {articleHistoryKey,mapArticleQuery} from './warehouse-map-panel.mjs?v=2026.12.05.pick-route';
 
-export function assemblyRows(entries, number){
+export function orderPhotoRows(entries,number,articles=[]){
  const rows=[];
  for(const e of entries){
-  if(e.kind!=='system'||!e.article||!Array.isArray(e.photos))continue;
-  if(!Number.isInteger(e.articleIndex)&&!/собран|проверено/iu.test(e.text||''))continue;
+  const defect=e.kind==='defect';
+  if((!defect&&e.kind!=='system')||!Array.isArray(e.photos))continue;
+  const article=e.article||(defect&&Number.isInteger(e.articleIndex)?articles[e.articleIndex]?.article:'');
+  if(!article||(!defect&&!Number.isInteger(e.articleIndex)&&!/собран|проверено/iu.test(e.text||'')))continue;
   for(const url of e.photos){
    if(typeof url==='string'&&url.startsWith('https://'))
-    rows.push({article:e.article,url,number,date:e.createdAt,author:e.authorName||e.author});
+    rows.push({article,url,number,defect,inspection:e.inspection,date:e.createdAt,author:e.authorName||e.author});
   }
  }
  return rows;
+}
+
+export function inspectionPhotoRows(items){
+ return items.flatMap(item=>orderPhotoRows((item.defects||[]).map(d=>({
+  ...d,kind:'defect',article:item.article,inspection:true
+ }))));
 }
 
 const time=value=>value?.toMillis?.()||Date.parse(value)||0;
@@ -26,7 +34,7 @@ export function photoGroups(rows){
   if(!groups.has(key))groups.set(key,{key,code:mapArticleQuery(row.article),photos:[]});
   groups.get(key).photos.push(row);
  }
- for(const group of groups.values())group.photos.sort((a,b)=>time(b.date)-time(a.date));
+ for(const group of groups.values())group.photos.sort((a,b)=>Number(!!a.defect)-Number(!!b.defect)||time(b.date)-time(a.date));
  return [...groups.values()].sort((a,b)=>time(b.photos[0].date)-time(a.photos[0].date));
 }
 
@@ -61,7 +69,7 @@ export function isPublished(group,marks){
  return marks.get(group.key)??group.photos.some(photo=>photo.prototype===true);
 }
 
-export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,esc,source,format,mapLimited}){
+export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
  const scroller=root.parentElement;
@@ -84,7 +92,7 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
   if(scroller)scroller.scrollTop=0;
   render();
  }
- let alive=true,busy=false,again=false,packed=[],groups=[],selected='',shown=pageSize,warning='',progress='',timer;
+ let alive=true,busy=false,again=false,packed=[],inspections=[],groups=[],selected='',shown=pageSize,warning='',progress='',timer;
  const filter=root.querySelector('[data-missing]'),header=root.querySelector('[data-current-mark]');
  const saving=new Set();
  const catalogButton=root.querySelector('[data-prototype]'),orphans=root.querySelector('[data-unmatched]');
@@ -127,9 +135,11 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
   const cardHtml=item=>{
    const detailView=current||orphanView;
    const p=detailView?item:catalogOnly?item.photos.find(photo=>photo.prototype):item.photos[0];
-   const title=detailView&&p.prototype?'Прототип':current?(p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;
+   const title=detailView&&p.prototype?'Прототип':current?(p.inspection?'Проверка':p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;
    const detail=detailView&&p.prototype?(orphanView?p.id:current.code):current?[format(p.date),p.author].filter(Boolean).join(' · '):item.photos.length+' фото';
-   const button=`<button type="button" ${detailView?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="lazy" decoding="async" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b><small>${esc(detail)}</small></button>`;
+   const defects=detailView?0:item.photos.filter(photo=>photo.defect).length;
+   const badge=p.defect?'Дефект':defects?'Фото дефектов · '+defects:'';
+   const button=`<button type="button" ${detailView?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="lazy" decoding="async" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b>${badge?'<span class="library-defect">'+badge+'</span>':''}<small>${esc(detail)}</small></button>`;
    return detailView?button:'<div class="publication-card">'+button+checkbox(item)+'</div>';
   };
   appendPage=start=>{
@@ -155,7 +165,7 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
  function refresh(){
   clearTimeout(timer);timer=null;
   if(!alive)return;
-  groups=photoGroups([...orders().flatMap(o=>cache.get(o.id)?.rows||[]),...packed,...catalog]);
+  groups=photoGroups([...orders().flatMap(o=>cache.get(o.id)?.rows||[]),...inspections,...packed,...catalog]);
   render();
  }
  input.oninput=()=>{orphanView=false;selected='';resetPage();};
@@ -176,6 +186,9 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
  };
  if(footerBack)footerBack.onclick=root.querySelector('[data-back]').onclick;
  more.onclick=showMore;
+ const stopInspections=watchInspections?.(items=>{inspections=inspectionPhotoRows(items);refresh();},()=>{
+  warning='Не удалось загрузить фото проверок';render();
+ });
  const unsubscribe=watchPacked?.(items=>{packed=items;refresh();},()=>{warning='Не удалось загрузить «Проверено»';render();});
  async function sync(){
   if(!alive)return;
@@ -209,5 +222,5 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
   scroller?.classList.remove('library-scroll');
   if(footerBack)footerBack.onclick=null;
   more.onclick=null;appendPage=null;
-  clearTimeout(timer);stopMarks();unsubscribe?.();}};
+  clearTimeout(timer);stopMarks();stopInspections?.();unsubscribe?.();}};
 }

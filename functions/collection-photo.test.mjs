@@ -360,3 +360,35 @@ test('Defects join their article, stay behind normal photos and keep publication
  assert.equal(isPublished(mixed,new Map()),true);
  assert.equal(isPublished(only,new Map()),false);
 });
+test('Upload queue excludes defect-only articles without hiding their evidence',async()=>{
+ const {mountLibrary}=await import('../photo-library.mjs');
+ const nodes=new Map();
+ const get=selector=>{
+  if(!nodes.has(selector))nodes.set(selector,{value:'',innerHTML:'',setAttribute(){}});
+  return nodes.get(selector);
+ };
+ const photos=[
+  ['AX01'],['AX02'],['AX02',true],['AX03',true],
+  ['AX04',false,true],['AX05',false,true],['AX06']
+ ].map(([article,defect,prototype],i)=>({article,defect,prototype,url:'https://storage/photo'+i}));
+ const gallery=mountLibrary({
+  root:{querySelector:get},orders:()=>[],cache:new Map(),
+  watchMarks:next=>{next(new Map([['AX05',false],['AX06',true]]));return ()=>{};},
+  watchPacked:next=>{next(photos);return ()=>{};},esc:String,source:()=>'',format:()=>''
+ });
+ const list=get('[data-list]'),filter=get('[data-missing]');
+ try{
+  assert.match(list.innerHTML,/data-group="AX03"/);
+  list.onclick({target:{closest:()=>({dataset:{group:'AX03'}})}});
+  assert.match(list.innerHTML,/data-photo="https:\/\/storage\/photo3"/);
+  assert.match(list.innerHTML,/class="library-defect">Дефект/);
+  filter.onclick();
+  assert.match(filter.textContent,/· 3$/);
+  for(const id of ['AX01','AX02','AX05'])assert.ok(list.innerHTML.includes('data-group="'+id+'"'));
+  for(const id of ['AX03','AX04','AX06'])assert.ok(!list.innerHTML.includes('data-group="'+id+'"'));
+  const input=get('input');
+  input.value='AX03';input.oninput();
+  assert.match(filter.textContent,/· 0$/);
+  assert.match(list.innerHTML,/Нет позиций для загрузки/);
+ }finally{gallery.stop();}
+});

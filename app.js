@@ -1,4 +1,4 @@
-import {orderPhotoRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.7';
+import {orderPhotoRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.8';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';

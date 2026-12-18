@@ -121,7 +121,7 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
   const matching=groups.filter(g=>g.key.includes(key)&&(!catalogOnly||g.photos.some(p=>p.prototype)));
   catalogButton?.setAttribute('aria-pressed',String(catalogOnly&&!orphanView));
   orphans?.setAttribute('aria-pressed',String(orphanView));
-  const missing=matching.filter(g=>!isPublished(g,marks));
+  const missing=matching.filter(g=>g.photos.some(photo=>!photo.defect)&&!isPublished(g,marks));
   filter.disabled=!ready||orphanView;
   filter.textContent=(onlyMissing?'✓ ':'')+'Не загружены на сайт · '+(ready?missing.length:'…');
   filter.setAttribute('aria-pressed',String(onlyMissing));
@@ -147,7 +147,7 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
    more.hidden=shown>=items.length;
   };
   more.hidden=shown>=items.length;
-  list.innerHTML=items.slice(0,shown).map(cardHtml).join('')||(!progress?'<p>'+(onlyMissing&&matching.length&&!warning?'Все позиции отмечены':'Фотографий нет')+'</p>':'');
+  list.innerHTML=items.slice(0,shown).map(cardHtml).join('')||(!progress?'<p>'+(onlyMissing&&!warning?'Нет позиций для загрузки':'Фотографий нет')+'</p>':'');
  }
  filter.onclick=()=>{onlyMissing=!onlyMissing;selected='';resetPage();};
  root.onchange=async e=>{

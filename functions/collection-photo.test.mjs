@@ -254,12 +254,12 @@ test('Publication belongs to the article, survives additional photos and can be 
   if(!nodes.has(selector))nodes.set(selector,{value:'',setAttribute(){}});
   return nodes.get(selector);
  }};
- const marks=new Set(),filter=root.querySelector('[data-missing]'),list=root.querySelector('[data-list]');
+ const marks=new Map(),filter=root.querySelector('[data-missing]'),list=root.querySelector('[data-list]');
  let notify,revision=1;
  const gallery=mountLibrary({root,cache:new Map(),orders:()=>[{id:'order',updatedAt:new Date(revision*1000).toISOString()}],
   fetchRows:async()=>[{article:'AX01',url:'https://storage/'+revision},{article:'AX02',url:'https://storage/other'}],
   watchMarks:next=>{notify=next;next(marks);return ()=>{};},
-  saveMark:async(key,checked)=>{if(checked)marks.add(key);else marks.delete(key);notify(marks);},
+  saveMark:async(key,checked)=>{marks.set(key,checked);notify(marks);},
   esc:x=>x,source:()=>'',mapLimited:(rows,n,fn)=>Promise.all(rows.map(fn))});
  await gallery.sync();
  assert.match(filter.textContent,/· 2$/);
@@ -278,7 +278,7 @@ test('Publication belongs to the article, survives additional photos and can be 
  gallery.stop();
 });
 
-test('Prototype snapshot joins by article without false orders, false upload marks or invented codes',async()=>{
+test('Prototype snapshot joins by article without false orders or invented codes',async()=>{
  const {prototypeRows,photoGroups}=await import('../photo-library.mjs');
  const index=JSON.parse(readFileSync(new URL('../prototype-photos.json',import.meta.url)));
  const {rows,unmatched}=prototypeRows(index);
@@ -303,7 +303,7 @@ test('Photo library appends 36 at a time and footer Back restores scroll and loa
  const list=root.querySelector('[data-list]'),footerBack={};
  const rows=Array.from({length:81},(_,i)=>({article:'SKU'+i,url:'https://test/'+i}));
  const gallery=mountLibrary({root,footerBack,cache:new Map(),orders:()=>[{id:'order'}],fetchRows:async()=>rows,
-  watchMarks:next=>{next(new Set());return ()=>{};},esc:x=>x,source:()=>'',format:()=>'',mapLimited:(a,n,f)=>Promise.all(a.map(f))});
+  watchMarks:next=>{next(new Map());return ()=>{};},esc:x=>x,source:()=>'',format:()=>'',mapLimited:(a,n,f)=>Promise.all(a.map(f))});
  await gallery.sync();
  const count=()=>list.innerHTML.match(/data-group=/g)?.length||0;
  assert.equal(count(),36);
@@ -321,4 +321,23 @@ test('Photo library appends 36 at a time and footer Back restores scroll and loa
  root.querySelector('input').oninput();
  assert.equal(count(),36);assert.equal(scroller.scrollTop,0);
  gallery.stop();assert.equal(scroller.scroll,undefined);assert.equal(footerBack.onclick,null);
+});
+
+test('Prototype articles default to published even with newer warehouse photos, explicit marks win',async()=>{
+ const {prototypeRows,photoGroups,isPublished}=await import('../photo-library.mjs');
+ const {rows}=prototypeRows(JSON.parse(readFileSync(new URL('../prototype-photos.json',import.meta.url))));
+ const mixed={article:rows[0].article,url:'https://storage/own',date:'2026-12-18'};
+ const own={article:'ONLYWAREHOUSE001',url:'https://storage/other'};
+ const groups=photoGroups([mixed,own,...rows]);
+ const marks=new Map();
+ const missing=()=>groups.filter(g=>!isPublished(g,marks));
+ assert.equal(groups.length,4523);
+ assert.deepEqual(missing().map(g=>g.code),[own.article]);
+ const key=groups[0].key;
+ marks.set(key,false);
+ assert.equal(missing().length,2);
+ assert.equal(isPublished(photoGroups([...rows,mixed])[0],new Map(marks)),false);
+ marks.set(key,true);
+ marks.set(own.article,true);
+ assert.equal(missing().length,0);
 });

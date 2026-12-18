@@ -1,4 +1,4 @@
-import {assemblyRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.5';
+import {assemblyRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.6';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -3047,7 +3047,7 @@ async function openPhotoLibrary(){
   root,footerBack:$('libraryBack'),loadCatalog:loadPrototype,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
   watchMarks:(next,error)=>onSnapshot(productRange('published-'),{includeMetadataChanges:true},snap=>{
    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
-   next(new Set(snap.docs.filter(d=>d.data().count===1).map(d=>d.id.slice('published-'.length))));
+   next(new Map(snap.docs.map(d=>[d.id.slice('published-'.length),d.data().count===1])));
   },error),
   saveMark:(key,checked)=>setDoc(doc(db,'products','published-'+key),{
    items:checked?[key]:[],count:checked?1:0,updatedBy:uid,updatedAt:isoNow()

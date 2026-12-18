@@ -56,6 +56,11 @@ export function loadPrototype(){
  return prototypeRequest;
 }
 
+// A stored false means someone deliberately cleared the prototype default.
+export function isPublished(group,marks){
+ return marks.get(group.key)??group.photos.some(photo=>photo.prototype===true);
+}
+
 export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,esc,source,format,mapLimited}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
@@ -96,9 +101,9 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
    refresh();
   }).catch(()=>{catalogWarning='Не удалось загрузить фото прототипа';render();});
  }
- let marks=new Set(),ready=false,onlyMissing=false,markError=false;
+ let marks=new Map(),ready=false,onlyMissing=false,markError=false;
  function checkbox(group){
-  const checked=marks.has(group.key);
+  const checked=isPublished(group,marks);
   return `<label class="publication-check"><input type="checkbox" data-publish="${esc(group.key)}" ${checked?'checked':''} ${!ready||saving.has(group.key)?'disabled':''}>
    <span>${saving.has(group.key)?'Сохраняю…':'Загружено на сайт'}</span></label>`;
  }
@@ -108,7 +113,7 @@ export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,to
   const matching=groups.filter(g=>g.key.includes(key)&&(!catalogOnly||g.photos.some(p=>p.prototype)));
   catalogButton?.setAttribute('aria-pressed',String(catalogOnly&&!orphanView));
   orphans?.setAttribute('aria-pressed',String(orphanView));
-  const missing=matching.filter(g=>!marks.has(g.key));
+  const missing=matching.filter(g=>!isPublished(g,marks));
   filter.disabled=!ready||orphanView;
   filter.textContent=(onlyMissing?'✓ ':'')+'Не загружены на сайт · '+(ready?missing.length:'…');
   filter.setAttribute('aria-pressed',String(onlyMissing));

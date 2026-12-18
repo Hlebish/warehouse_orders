@@ -11,3 +11,27 @@
 #photoLibrary .publication-check{display:flex;align-items:center;gap:7px;min-height:44px;padding:6px 8px;font-size:13px;line-height:1.25;cursor:pointer;border-radius:10px}
 #photoLibrary .publication-check:has(:checked){background:#31987725}
 #photoLibrary .publication-check input{margin:0;padding:0;flex:0 0 19px;width:19px;height:19px;min-height:0;appearance:auto;accent-color:#15835b}
+
+#modalBackdrop>.modal.directory-modal:has(>#modalBody.library-scroll){
+ display:flex!important;flex-direction:column!important;overflow:hidden!important;
+ max-height:94vh!important;max-height:94dvh!important;
+}
+#modalBackdrop>.modal.directory-modal:has(>#modalBody.library-scroll)>:is(.modal-head,.modal-foot){flex:none!important}
+#modalBackdrop>.modal>#modalBody.library-scroll{
+ display:block!important;flex:1 1 auto!important;min-height:0!important;
+ max-height:78vh!important;max-height:78dvh!important;overflow-y:auto!important;
+ overflow-x:hidden!important;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom;
+}
+#photoLibrary [data-list] img{display:block;height:auto;pointer-events:none}
+#photoLibrary [data-more]:not([hidden]){display:block;margin:12px auto 20px}
+#modalBackdrop #modalFoot #libraryBack[hidden]{display:none!important}
+#modalBackdrop #modalFoot:has(>#libraryBack:not([hidden])){
+ display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;
+}
+#modalBackdrop #modalFoot:has(>#libraryBack:not([hidden]))>button{
+ width:100%!important;min-width:0!important;min-height:50px!important;font-size:16px!important;
+ display:flex!important;align-items:center;justify-content:center;grid-column:auto!important;
+}
+#modalBackdrop #modalFoot #libraryBack:not([hidden]){
+ background:#176747!important;color:white!important;border:1px solid #29865f!important;font-weight:750!important;
+}

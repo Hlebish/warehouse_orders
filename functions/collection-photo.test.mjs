@@ -291,3 +291,34 @@ test('Prototype snapshot joins by article without false orders, false upload mar
  assert.equal(photoGroups([...rows,own]).length,4522);
  assert.throws(()=>prototypeRows([index[0],index[0]]));
 });
+
+test('Photo library appends 36 at a time and footer Back restores scroll and loaded cards',async()=>{
+ const {mountLibrary}=await import('../photo-library.mjs');
+ const nodes=new Map(),scroller={scrollTop:0,clientHeight:600,scrollHeight:3000,
+  classList:{add(){},remove(){}},addEventListener(name,fn){this[name]=fn;},removeEventListener(name){delete this[name];}};
+ const root={parentElement:scroller,querySelector(k){
+  if(!nodes.has(k))nodes.set(k,{value:'',setAttribute(){},insertAdjacentHTML(where,html){assert.equal(where,'beforeend');this.innerHTML+=html;}});
+  return nodes.get(k);
+ }};
+ const list=root.querySelector('[data-list]'),footerBack={};
+ const rows=Array.from({length:81},(_,i)=>({article:'SKU'+i,url:'https://test/'+i}));
+ const gallery=mountLibrary({root,footerBack,cache:new Map(),orders:()=>[{id:'order'}],fetchRows:async()=>rows,
+  watchMarks:next=>{next(new Set());return ()=>{};},esc:x=>x,source:()=>'',format:()=>'',mapLimited:(a,n,f)=>Promise.all(a.map(f))});
+ await gallery.sync();
+ const count=()=>list.innerHTML.match(/data-group=/g)?.length||0;
+ assert.equal(count(),36);
+ assert.equal(footerBack.hidden,true);
+ scroller.scroll();assert.equal(count(),36);
+ scroller.scrollTop=2200;scroller.scroll();assert.equal(count(),72);
+ list.onclick({target:{closest:()=>({dataset:{group:'SKU54'}})}});
+ assert.equal(footerBack.hidden,false);
+ assert.equal(scroller.scrollTop,0);
+ footerBack.onclick();
+ assert.equal(scroller.scrollTop,2200);assert.equal(count(),72);
+ assert.equal(footerBack.hidden,true);
+ scroller.scroll();scroller.scroll();assert.equal(count(),81);
+ assert.equal(root.querySelector('[data-more]').hidden,true);
+ root.querySelector('input').oninput();
+ assert.equal(count(),36);assert.equal(scroller.scrollTop,0);
+ gallery.stop();assert.equal(scroller.scroll,undefined);assert.equal(footerBack.onclick,null);
+});

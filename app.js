@@ -1,4 +1,4 @@
-import {assemblyRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.4';
+import {assemblyRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.5';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -3036,7 +3036,7 @@ async function openPhotoLibrary(){
   </div>
   <p class="field-hint" role="status">Загружаю историю заказов…</p>
   <div data-list></div><button type="button" class="small-button" data-more hidden>Показать ещё</button>
- </section>`,[button('Закрыть','close')],'ФОТО СБОРКИ');
+ </section>`,['<button type="button" id="libraryBack" class="primary-button" hidden>← Назад</button>',button('Закрыть','close')],'ФОТО СБОРКИ');
  modal.querySelector('.modal')?.classList.add('directory-modal');
  const root=$('photoLibrary'),uid=signedInUser?.uid;
  root.querySelector('[data-catalog]').onclick=openProductsDirectory;
@@ -3044,7 +3044,7 @@ async function openPhotoLibrary(){
  if(!root.isConnected||modal.hidden||signedInUser?.uid!==uid)return;
  if(!ready){root.querySelector('[role=status]').textContent='Нет связи с историей заказов. Откройте базу повторно.';return;}
  const library=mountLibrary({
-  root,loadCatalog:loadPrototype,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
+  root,footerBack:$('libraryBack'),loadCatalog:loadPrototype,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
   watchMarks:(next,error)=>onSnapshot(productRange('published-'),{includeMetadataChanges:true},snap=>{
    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
    next(new Set(snap.docs.filter(d=>d.data().count===1).map(d=>d.id.slice('published-'.length))));

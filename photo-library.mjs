@@ -56,17 +56,37 @@ export function loadPrototype(){
  return prototypeRequest;
 }
 
-export function mountLibrary({root,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,esc,source,format,mapLimited}){
+export function mountLibrary({root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,esc,source,format,mapLimited}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
- let alive=true,busy=false,again=false,packed=[],groups=[],selected='',shown=36,warning='',progress='',timer;
+ const scroller=root.parentElement;
+ const pageSize=36;
+ let lastList=null,appendPage=null;
+ function showMore(){
+  if(!alive||more.hidden||!appendPage)return;
+  const start=shown;
+  shown+=pageSize;
+  appendPage(start);
+ }
+ function onScroll(){
+  if(scroller.clientHeight&&scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<=500)showMore();
+ }
+ scroller?.classList.add('library-scroll');
+ scroller?.addEventListener('scroll',onScroll,{passive:true});
+ function resetPage(){
+  lastList=null;
+  shown=pageSize;
+  if(scroller)scroller.scrollTop=0;
+  render();
+ }
+ let alive=true,busy=false,again=false,packed=[],groups=[],selected='',shown=pageSize,warning='',progress='',timer;
  const filter=root.querySelector('[data-missing]'),header=root.querySelector('[data-current-mark]');
  const saving=new Set();
  const catalogButton=root.querySelector('[data-prototype]'),orphans=root.querySelector('[data-unmatched]');
  let catalog=[],unmatched=[],catalogOnly=false,orphanView=false,catalogWarning='';
  if(loadCatalog){
-  catalogButton.onclick=()=>{catalogOnly=!catalogOnly;orphanView=false;selected='';shown=36;render();};
-  orphans.onclick=()=>{orphanView=!orphanView;selected='';shown=36;render();};
+  catalogButton.onclick=()=>{catalogOnly=!catalogOnly;orphanView=false;selected='';resetPage();};
+  orphans.onclick=()=>{orphanView=!orphanView;selected='';resetPage();};
   loadCatalog().then(data=>{
    if(!alive)return;
    catalog=data.rows;unmatched=data.unmatched;
@@ -98,17 +118,23 @@ export function mountLibrary({root,loadCatalog,watchMarks,saveMark,toast,orders,
   header.innerHTML=current?checkbox(current):'';
   status.textContent=[orphanView?'Прототип · артикул не найден':current?current.code+' · '+items.length+' фото':matches.length+' арт. · '+matches.reduce((n,g)=>n+g.photos.length,0)+' фото',progress,warning,catalogWarning,markError?'Не удалось получить отметки':!ready?'Загружаю отметки…':''].filter(Boolean).join(' · ');
   root.querySelector('[data-back]').hidden=!current&&!orphanView;
-  more.hidden=shown>=items.length;
-  list.innerHTML=items.slice(0,shown).map(item=>{
+  if(footerBack)footerBack.hidden=!current&&!orphanView;
+  const cardHtml=item=>{
    const detailView=current||orphanView;
    const p=detailView?item:catalogOnly?item.photos.find(photo=>photo.prototype):item.photos[0];
    const title=detailView&&p.prototype?'Прототип':current?(p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;
    const detail=detailView&&p.prototype?(orphanView?p.id:current.code):current?[format(p.date),p.author].filter(Boolean).join(' · '):item.photos.length+' фото';
    const button=`<button type="button" ${detailView?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="lazy" decoding="async" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b><small>${esc(detail)}</small></button>`;
    return detailView?button:'<div class="publication-card">'+button+checkbox(item)+'</div>';
-  }).join('')||(!progress?'<p>'+(onlyMissing&&matching.length&&!warning?'Все позиции отмечены':'Фотографий нет')+'</p>':'');
+  };
+  appendPage=start=>{
+   list.insertAdjacentHTML('beforeend',items.slice(start,shown).map(cardHtml).join(''));
+   more.hidden=shown>=items.length;
+  };
+  more.hidden=shown>=items.length;
+  list.innerHTML=items.slice(0,shown).map(cardHtml).join('')||(!progress?'<p>'+(onlyMissing&&matching.length&&!warning?'Все позиции отмечены':'Фотографий нет')+'</p>':'');
  }
- filter.onclick=()=>{onlyMissing=!onlyMissing;selected='';shown=36;render();};
+ filter.onclick=()=>{onlyMissing=!onlyMissing;selected='';resetPage();};
  root.onchange=async e=>{
   const key=e.target.dataset.publish;
   if(!key||!ready||saving.has(key))return;
@@ -127,13 +153,24 @@ export function mountLibrary({root,loadCatalog,watchMarks,saveMark,toast,orders,
   groups=photoGroups([...orders().flatMap(o=>cache.get(o.id)?.rows||[]),...packed,...catalog]);
   render();
  }
- input.oninput=()=>{orphanView=false;selected='';shown=36;render();};
+ input.oninput=()=>{orphanView=false;selected='';resetPage();};
  list.onclick=e=>{
   const card=e.target.closest('[data-group]');
-  if(card){selected=card.dataset.group;shown=36;render();input.scrollIntoView({block:'nearest'});}
+  if(card){
+   lastList={shown,top:scroller?.scrollTop||0};
+   selected=card.dataset.group;shown=pageSize;render();
+   if(scroller)scroller.scrollTop=0;
+  }
  };
- root.querySelector('[data-back]').onclick=()=>{orphanView=false;selected='';shown=36;render();};
- more.onclick=()=>{shown+=36;render();};
+ root.querySelector('[data-back]').onclick=()=>{
+  orphanView=false;selected='';
+  shown=lastList?.shown||pageSize;
+  render();
+  if(scroller)scroller.scrollTop=lastList?.top||0;
+  lastList=null;
+ };
+ if(footerBack)footerBack.onclick=root.querySelector('[data-back]').onclick;
+ more.onclick=showMore;
  const unsubscribe=watchPacked?.(items=>{packed=items;refresh();},()=>{warning='Не удалось загрузить «Проверено»';render();});
  async function sync(){
   if(!alive)return;
@@ -162,5 +199,10 @@ export function mountLibrary({root,loadCatalog,watchMarks,saveMark,toast,orders,
   refresh();
   if(again){again=false;void sync();}
  }
- return {sync,stop(){alive=false;clearTimeout(timer);stopMarks();unsubscribe?.();}};
+ return {sync,stop(){alive=false;
+  scroller?.removeEventListener('scroll',onScroll);
+  scroller?.classList.remove('library-scroll');
+  if(footerBack)footerBack.onclick=null;
+  more.onclick=null;appendPage=null;
+  clearTimeout(timer);stopMarks();unsubscribe?.();}};
 }

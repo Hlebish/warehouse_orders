@@ -1,0 +1,30 @@
+body:has(#imageViewer:not([hidden]), .local-photo-view[open]) { overflow:hidden }
+dialog.local-photo-view[open] {
+  position:fixed; inset:0; width:100%; height:100dvh; max-width:none; max-height:none;
+  padding:0; margin:0; background:#03060b; border:0; overflow:hidden;
+}
+.photo-stage {
+  position:absolute; inset:calc(60px + env(safe-area-inset-top)) 0 calc(60px + env(safe-area-inset-bottom));
+  place-self:stretch; display:flex; align-items:center; justify-content:center; overflow:hidden;
+  touch-action:none; user-select:none; cursor:zoom-in;
+}
+#imageViewer .photo-stage img, .local-photo-view .photo-stage canvas {
+  max-width:100%!important; max-height:100%!important; width:auto!important; height:auto!important;
+  flex:none; pointer-events:none; animation:none!important; transition:none!important;
+  translate:var(--pan); scale:var(--magnification);
+}
+.photo-stage.magnified { cursor:grab }
+.photo-stage.magnified:active { cursor:grabbing }
+.photo-scale {
+  position:absolute; bottom:calc(8px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  display:flex; background:#202d39; border:1px solid #506171; border-radius:14px;
+}
+.photo-scale button {
+  color:#fff; background:transparent; border:0; padding:0; width:46px; height:44px;
+  font-size:23px; cursor:pointer; touch-action:manipulation;
+}
+.photo-scale button:nth-child(2) { width:68px; font-size:15px; font-variant-numeric:tabular-nums }
+.photo-scale button:disabled { opacity:.4; cursor:default }
+#imageViewer[data-status]::after { bottom:calc(64px + env(safe-area-inset-bottom)) }
+.shot-frame img,.attachment-selection-item img,.collage-preview-item img,#chatPhotoPreview img,
+#directChatPhotoPreview img,#photoReference,.invoice-strip img,.collection-upload img { cursor:zoom-in }

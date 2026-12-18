@@ -234,3 +234,15 @@ test('viewer shows the thumbnail while loading, shares the full URL and reuses l
  ctx.closeImageViewer(true);
  assert.deepEqual(released,['blob:camera']);
 });
+
+test('Photo library groups historical assembly photos, excludes defects and avoids packed duplicates',async()=>{
+ const {assemblyRows,photoGroups}=await import('../photo-library.mjs');
+ const row={kind:'system',article:'APBM2802A Крыло',articleIndex:0,createdAt:'2026-12-01',photos:['https://storage/one#preview=12345678','https://storage/two']};
+ const rows=assemblyRows([row,{...row,kind:'defect'},{...row,kind:'comment'},{...row,photos:[]},{...row,article:''}],75);
+ assert.equal(rows.length,2);
+ const groups=photoGroups([...rows,{article:'apbm2802a',url:'https://storage/one',pending:true},{article:'APBM2802A',date:'2026-12-02',url:'https://storage/three'},{article:'APBM2802B',url:'https://storage/four'}]);
+ assert.equal(groups.length,2);
+ assert.equal(groups[0].photos.length,3);
+ assert.equal(groups[0].photos[0].url,'https://storage/three');
+ assert.equal(groups[0].photos[1].number,75);
+});

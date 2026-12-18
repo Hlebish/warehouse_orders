@@ -1,0 +1,6 @@
+#photoLibrary [data-list]{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(135px,43%),1fr));gap:12px;margin:12px 0}
+#photoLibrary [data-list] button{display:flex;flex-direction:column;gap:5px;min-width:0;text-align:left;cursor:pointer;background:transparent;border:1px solid #8797aa55;border-radius:14px;padding:6px;color:inherit;overflow-wrap:anywhere}
+#photoLibrary [data-list] button:hover{border-color:#319877}
+#photoLibrary [data-list] img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:9px}
+#photoLibrary [data-list] small{opacity:.78}
+#photoLibrary [hidden]{display:none}

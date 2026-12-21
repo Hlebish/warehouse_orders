@@ -1727,6 +1727,12 @@ exports.setStaffTemporaryPassword = onRequest(
 const generatorHours = require('./generator-hours');
 const {createGeneratorCorrectionsHandler}=require('./generator-corrections');
 const correctGeneratorHours=createGeneratorCorrectionsHandler({db,HttpsError});
+exports.stopGeneratorsAtFive = onSchedule({
+  schedule: '0 17 * * *',
+  timeZone: 'Europe/Kyiv',
+  retryCount: 3
+}, () => generatorHours.stopDueGenerators(db, Date.now()));
+
 exports.manageGeneratorHours = onCall(async request => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Войдите в приложение.');
   const uid = request.auth.uid;
@@ -1750,7 +1756,7 @@ exports.manageGeneratorHours = onCall(async request => {
     if (!generatorHours.canOperate(actor.data())) throw new HttpsError('permission-denied', 'Недостаточно прав для учёта генератора.');
     let result;
     try {
-      result = generatorHours.transition(snapshot.data(), action, expectedRevision, Date.now(), uid);
+      result = generatorHours.liveTransition(snapshot.data(), action, expectedRevision, Date.now(), uid);
     } catch (error) {
       throw new HttpsError(error.code || 'internal', error.message);
     }

@@ -155,3 +155,39 @@ function runTests({test,assert,model,screen}){
  });
 }
 runTests({test,assert,model,screen});
+
+test('Kyiv cutoff caps manual stops and handles overnight DST changes',()=>{
+ for(const [start,end] of [
+  ['2026-12-21T06:00Z','2026-12-21T15:00Z'],
+  ['2026-06-02T05:00Z','2026-06-02T14:00Z'],
+  ['2026-03-28T15:00Z','2026-03-29T14:00Z'],
+  ['2026-10-24T14:30Z','2026-10-25T15:00Z']
+ ]){
+  const s=model.liveTransition(null,'start',0,Date.parse(start),'a').state;
+  const {state,event}=model.liveTransition(s,'stop',1,Date.parse(end)+86400000,'b');
+  assert.equal(event.stoppedAtMs,Date.parse(end));
+  assert.equal(state.totalMs,Date.parse(end)-Date.parse(start));
+  assert.equal(state.periodMs,state.totalMs);
+  assert.equal(state.startedAtMs,null);
+ }
+});
+
+test('scheduled stop is atomic per generator and safe to retry after restart',async()=>{
+ const at=Date.parse('2026-12-21T15:00Z'),states={},events={};
+ const db={collection:()=>({doc:id=>({id,collection:()=>({doc:r=>id+'/'+r})})}),
+  runTransaction:fn=>fn({get:ref=>({data:()=>states[ref.id]}),set:(ref,s)=>states[ref.id]=s,
+   create:(key,e)=>{assert.ok(!events[key]);events[key]=e;}})};
+ for(const id of model.GENERATOR_IDS)states[id]=model.liveTransition(null,'start',0,at-60000,'a').state;
+ await model.stopDueGenerators(db,at-1);
+ assert.equal(Object.keys(events).length,0);
+ await model.stopDueGenerators(db,at+5000);
+ for(const id of model.GENERATOR_IDS){
+  assert.equal(states[id].totalMs,60000);
+  assert.equal(events[id+'/2'].atMs,at);
+  assert.equal(events[id+'/2'].autoStop,true);
+ }
+ states.yellow=model.liveTransition(states.yellow,'start',2,at+6000,'a').state;
+ await model.stopDueGenerators(db,at+7000);
+ assert.equal(states.yellow.startedAtMs,at+6000);
+ assert.equal(Object.keys(events).length,4);
+});

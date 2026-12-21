@@ -1,4 +1,4 @@
-import {orderPhotoRows,mountLibrary,loadPrototype} from './photo-library.mjs?v=2026.12.18.8';
+import {orderPhotoRows,mountLibrary,loadPrototype,stockRows} from './photo-library.mjs?v=2026.12.21.1';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -3030,9 +3030,14 @@ async function openPhotoLibrary(){
   <div class="publication-tools">
    <button type="button" class="small-button" data-prototype disabled aria-pressed="false">Фото прототипа</button>
    <button type="button" class="small-button" data-unmatched hidden aria-pressed="false">Без артикула</button>
+   <button type="button" class="small-button" data-empty aria-pressed="false">Без фото · …</button>
    <button type="button" class="small-button" data-missing aria-pressed="false" disabled>Не загружены на сайт · …</button>
    <button type="button" class="small-button" data-back hidden>← К списку</button>
    <div data-current-mark></div>
+  </div>
+  <div data-stock-panel hidden>
+   <p class="field-hint" data-stock-info></p>
+   ${canManageUsers?'<button class="small-button" type="button" data-import-stock>Загрузить склад из Excel</button><input type="file" accept=".xlsx" data-stock-file hidden>':''}
   </div>
   <p class="field-hint" role="status">Загружаю историю заказов…</p>
   <div data-list></div><button type="button" class="small-button" data-more hidden>Показать ещё</button>
@@ -3043,7 +3048,29 @@ async function openPhotoLibrary(){
  const ready=await ensureFullOrderHistory();
  if(!root.isConnected||modal.hidden||signedInUser?.uid!==uid)return;
  if(!ready){root.querySelector('[role=status]').textContent='Нет связи с историей заказов. Откройте базу повторно.';return;}
+ const stockRef=doc(db,'products','photo-stock');
+ const picker=root.querySelector('[data-stock-file]'),importButton=root.querySelector('[data-import-stock]');
+ if(picker){
+  importButton.onclick=()=>picker.click();
+  picker.onchange=async()=>{
+   const file=picker.files[0];picker.value='';
+   if(!file)return;
+   importButton.disabled=true;
+   try{
+    const xlsx=await ensureXlsxLoaded();
+    const sheet=xlsx.read(await file.arrayBuffer(),{type:'array'}).Sheets['Склад'];
+    const items=sheet?stockRows(xlsx.utils.sheet_to_json(sheet,{header:1,raw:false,defval:''})):[];
+    if(!items.length){toast('Нужен лист «Склад» со столбцами «Артикул», «Описание» и «Место хранения».');return;}
+    if(!root.isConnected||signedInUser?.uid!==uid||!canManageUsers)return;
+    if(!window.confirm('Заменить список для «Без фото» у всех сотрудников? Артикулов: '+items.length+'. Фото и каталог Excel сохранятся.'))return;
+    await setDoc(stockRef,{items,count:items.length,updatedBy:uid,updatedAt:isoNow()});
+    toast('Склад обновлён. Артикулов: '+items.length);
+   }catch{toast('Не удалось импортировать склад. Проверьте файл и подключение.');}
+   finally{importButton.disabled=false;}
+  };
+ }
  const library=mountLibrary({
+  watchStock:(next,error)=>onSnapshot(stockRef,snap=>next(snap.data()),error),
   root,footerBack:$('libraryBack'),loadCatalog:loadPrototype,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
   watchMarks:(next,error)=>onSnapshot(productRange('published-'),{includeMetadataChanges:true},snap=>{
    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;

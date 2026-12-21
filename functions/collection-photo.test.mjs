@@ -392,3 +392,28 @@ test('Upload queue excludes defect-only articles without hiding their evidence',
   assert.match(list.innerHTML,/Нет позиций для загрузки/);
  }finally{gallery.stop();}
 });
+
+test('Stock without photos merges addresses and ignores defects and publication marks',async()=>{
+ const {mountLibrary,stockRows}=await import('../photo-library.mjs');
+ const items=stockRows([['Описание','Артикул','Место хранения'],['A','AX01','S1'],['A','ax01','S2'],['B','AX02','S3'],['C','AX03','S4']]);
+ assert.equal(items.length,3);
+ const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,{value:'',setAttribute(){}});return nodes.get(k);};
+ let update;
+ const gallery=mountLibrary({
+  root:{querySelector:get},orders:()=>[],cache:new Map(),esc:String,format:()=>'',source:()=>'',
+  watchStock:next=>next({items}),watchMarks:next=>{next(new Map([['AX01',true]]));return ()=>{};},
+  watchPacked:next=>{update=next;}
+ });
+ try{
+  const rows=[{article:'AX01',defect:true,url:'https://storage/d'},{article:'AX02',url:'https://storage/a'}];
+  update(rows);
+  get('[data-empty]').onclick();
+  assert.match(get('[data-empty]').textContent,/· 2$/);
+  assert.match(get('[data-list]').innerHTML,/AX01.*S1 · S2.*AX03/);
+  assert.doesNotMatch(get('[data-list]').innerHTML,/AX02|<img|data-publish/);
+  get('input').value='AX01';get('input').oninput();
+  assert.match(get('[data-empty]').textContent,/· 1$/);
+  update([...rows,{article:'AX01',url:'https://storage/b'}]);
+  assert.match(get('[data-empty]').textContent,/· 0$/);
+ }finally{gallery.stop();}
+});

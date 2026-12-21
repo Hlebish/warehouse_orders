@@ -1,4 +1,4 @@
-import {orderPhotoRows,mountLibrary,loadPrototype,stockRows} from './photo-library.mjs?v=2026.12.21.1';
+import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.21.2';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -3030,6 +3030,7 @@ async function openPhotoLibrary(){
   <div class="publication-tools">
    <button type="button" class="small-button" data-prototype disabled aria-pressed="false">Фото прототипа</button>
    <button type="button" class="small-button" data-unmatched hidden aria-pressed="false">Без артикула</button>
+   <button type="button" class="small-button" data-in-stock hidden aria-pressed="true">В наличии</button>
    <button type="button" class="small-button" data-empty aria-pressed="false">Без фото · …</button>
    <button type="button" class="small-button" data-missing aria-pressed="false" disabled>Не загружены на сайт · …</button>
    <button type="button" class="small-button" data-back hidden>← К списку</button>
@@ -3037,7 +3038,7 @@ async function openPhotoLibrary(){
   </div>
   <div data-stock-panel hidden>
    <p class="field-hint" data-stock-info></p>
-   ${canManageUsers?'<button class="small-button" type="button" data-import-stock>Загрузить склад из Excel</button><input type="file" accept=".xlsx" data-stock-file hidden>':''}
+   ${canManageUsers?'<button class="small-button" type="button" data-import-stock>Загрузить остатки или адреса из Excel</button><input type="file" accept=".xlsx" data-stock-file hidden>':''}
   </div>
   <p class="field-hint" role="status">Загружаю историю заказов…</p>
   <div data-list></div><button type="button" class="small-button" data-more hidden>Показать ещё</button>
@@ -3048,6 +3049,7 @@ async function openPhotoLibrary(){
  const ready=await ensureFullOrderHistory();
  if(!root.isConnected||modal.hidden||signedInUser?.uid!==uid)return;
  if(!ready){root.querySelector('[role=status]').textContent='Нет связи с историей заказов. Откройте базу повторно.';return;}
+ const availabilityRef=doc(db,'products','photo-availability');
  const stockRef=doc(db,'products','photo-stock');
  const picker=root.querySelector('[data-stock-file]'),importButton=root.querySelector('[data-import-stock]');
  if(picker){
@@ -3058,18 +3060,23 @@ async function openPhotoLibrary(){
    importButton.disabled=true;
    try{
     const xlsx=await ensureXlsxLoaded();
-    const sheet=xlsx.read(await file.arrayBuffer(),{type:'array'}).Sheets['Склад'];
-    const items=sheet?stockRows(xlsx.utils.sheet_to_json(sheet,{header:1,raw:false,defval:''})):[];
-    if(!items.length){toast('Нужен лист «Склад» со столбцами «Артикул», «Описание» и «Место хранения».');return;}
+    const wb=xlsx.read(await file.arrayBuffer(),{type:'array'});
+    const sheet=wb.Sheets.TDSheet||wb.Sheets['Склад']||wb.Sheets[wb.SheetNames[0]];
+    const rows=xlsx.utils.sheet_to_json(sheet,{header:1,raw:false,defval:''});
+    const balances=availabilityRows(rows);
+    const items=balances??stockRows(rows);
+    if(!balances&&!items.length){toast('Нужен файл Avtopro со столбцами «Артикул» и «Кількість» или выгрузка адресов «Склад».');return;}
     if(!root.isConnected||signedInUser?.uid!==uid||!canManageUsers)return;
-    if(!window.confirm('Заменить список для «Без фото» у всех сотрудников? Артикулов: '+items.length+'. Фото и каталог Excel сохранятся.'))return;
-    await setDoc(stockRef,{items,count:items.length,updatedBy:uid,updatedAt:isoNow()});
-    toast('Склад обновлён. Артикулов: '+items.length);
+    const message=balances?'Обновить остатки для всех сотрудников? В наличии '+items.length+' арт., '+items.reduce((n,i)=>n+i.qty,0)+' шт. Отсутствующие в файле позиции выйдут из наличия. Фото сохранятся.':'Обновить адреса для '+items.length+' арт.? Остатки не изменятся.';
+    if(!window.confirm(message))return;
+    await setDoc(balances?availabilityRef:stockRef,{items,count:items.length,updatedBy:uid,updatedAt:isoNow()});
+    toast((balances?'Остатки обновлены. Артикулов: ':'Адреса обновлены. Артикулов: ')+items.length);
    }catch{toast('Не удалось импортировать склад. Проверьте файл и подключение.');}
    finally{importButton.disabled=false;}
   };
  }
  const library=mountLibrary({
+  watchAvailability:(next,error)=>onSnapshot(availabilityRef,snap=>next(snap.data()),error),
   watchStock:(next,error)=>onSnapshot(stockRef,snap=>next(snap.data()),error),
   root,footerBack:$('libraryBack'),loadCatalog:loadPrototype,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
   watchMarks:(next,error)=>onSnapshot(productRange('published-'),{includeMetadataChanges:true},snap=>{

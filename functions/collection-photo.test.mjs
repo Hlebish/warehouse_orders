@@ -417,3 +417,32 @@ test('Stock without photos merges addresses and ignores defects and publication 
   assert.match(get('[data-empty]').textContent,/· 0$/);
  }finally{gallery.stop();}
 });
+
+test('Availability replaces the balance list independently of addresses and keeps archived photos',async()=>{
+ const {availabilityRows,mountLibrary}=await import('../photo-library.mjs');
+ const header=['Бренд','Артикул','Номенклатура','Кількість','Цена'];
+ const items=availabilityRows([header,['X','001','A',2,99],['X','001','A','3'],['Y','002','B',0],['Z','003','C',-1],['Z','004','D',1]]);
+ assert.deepEqual(items.map(x=>[x.code,x.qty]),[['001',5],['004',1]]);
+ assert.equal(availabilityRows([header,['X','001','A','?']]),null);
+ assert.deepEqual(availabilityRows([header,['X','001','A',0]]),[]);
+ const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,{value:'',setAttribute(){}});return nodes.get(k);};
+ let update;
+ const gallery=mountLibrary({
+  root:{querySelector:get},orders:()=>[],cache:new Map(),esc:String,format:()=>'',source:()=>'',
+  watchStock:next=>next({items:[{key:'001',locations:['S1']},{key:'008',locations:['S3']}]}),
+  watchAvailability:next=>{update=next;next({items});},
+  watchMarks:next=>{next(new Map());return ()=>{};},
+  watchPacked:next=>next(['001','002','004'].map(article=>({article,url:'https://storage/'+article,defect:article==='001'})))
+ });
+ try{
+  const html=()=>get('[data-list]').innerHTML;
+  assert.doesNotMatch(html(),/002/);
+  get('[data-in-stock]').onclick();
+  assert.match(html(),/002/);
+  get('[data-empty]').onclick();
+  assert.match(html(),/001.*5 шт.*S1/);
+  assert.doesNotMatch(html(),/004|008/);
+  update({items:[]});
+  assert.match(get('[data-empty]').textContent,/· 0$/);
+ }finally{gallery.stop();}
+});

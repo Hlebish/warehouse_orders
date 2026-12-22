@@ -106,12 +106,13 @@ export function withoutPhotos(stock,groups){
  return stock.filter(item=>!covered.has(item.key));
 }
 
-export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited}){
+export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
  const scroller=root.parentElement;
  const pageSize=36;
- let lastList=null,appendPage=null;
+ let lastList=null,appendPage=null,renderedCards=new Map(),renderedEmpty='';
+ let historyWarning='';
  function showMore(){
   if(!alive||more.hidden||!appendPage)return;
   const start=shown;
@@ -176,7 +177,7 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
   filter.setAttribute('aria-pressed',String(onlyMissing));
   const matches=onlyMissing?missing:matching;
   const current=groups.find(g=>g.key===selected);
-  const complete=catalogReady&&packedReady&&!progress;
+  const complete=historyReady&&catalogReady&&packedReady&&!progress;
   const absent=empty&&complete?withoutPhotos(stock,groups).filter(item=>item.key.includes(key)):[];
   if(empty){
    empty.textContent=(emptyOnly?'✓ ':'')+'Без фото · '+(complete&&(availability!==null||stock.length)?absent.length:'…');
@@ -186,11 +187,11 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
   }
   const items=emptyOnly?absent:orphanView?unmatched:current?current.photos:matches;
   header.innerHTML=current?checkbox(current):'';
-  status.textContent=[orphanView?'Прототип · артикул не найден':current?current.code+' · '+items.length+' фото':matches.length+' арт. · '+matches.reduce((n,g)=>n+g.photos.length,0)+' фото',progress,warning,catalogWarning,markError?'Не удалось получить отметки':!ready?'Загружаю отметки…':''].filter(Boolean).join(' · ');
+  status.textContent=[orphanView?'Прототип · артикул не найден':current?current.code+' · '+items.length+' фото':matches.length+' арт. · '+matches.reduce((n,g)=>n+g.photos.length,0)+' фото',!historyReady&&!historyWarning?'Загружаю историю заказов…':'',historyWarning,progress,!catalogReady&&!catalogWarning?'Загружаю каталог фото…':'',warning,catalogWarning,markError?'Не удалось получить отметки':!ready?'Загружаю отметки…':''].filter(Boolean).join(' · ');
   root.querySelector('[data-back]').hidden=!current&&!orphanView;
   if(footerBack)footerBack.hidden=!current&&!orphanView;
-  if(emptyOnly)status.textContent=[availability===null&&!stock.length?'':complete?'Без обычных фото · '+absent.length:'Сверяю фотографии…',progress,warning,catalogWarning].filter(Boolean).join(' · ');
-  const cardHtml=item=>{
+  if(emptyOnly)status.textContent=[availability===null&&!stock.length?'':complete?'Без обычных фото · '+absent.length:'Сверяю фотографии…',historyWarning,progress,warning,catalogWarning].filter(Boolean).join(' · ');
+  const cardHtml=(item,index)=>{
    if(emptyOnly)return `<article class="publication-card" style="padding:12px;overflow-wrap:anywhere"><b>${esc(item.code)}</b><div>${esc(item.name)}</div>${item.qty!=null?'<strong>'+esc([item.brand,item.qty+' шт.'].filter(Boolean).join(' · '))+'</strong><br>':''}<small>${esc(item.locations.join(' · '))}</small></article>`;
    const detailView=current||orphanView;
    const p=detailView?item:catalogOnly?item.photos.find(photo=>photo.prototype):item.photos[0];
@@ -198,15 +199,60 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
    const detail=detailView&&p.prototype?(orphanView?p.id:current.code):current?[format(p.date),p.author].filter(Boolean).join(' · '):item.photos.length+' фото'+(stockIndex.has(item.key)?' · '+stockIndex.get(item.key).qty+' шт.':'');
    const defects=detailView?0:item.photos.filter(photo=>photo.defect).length;
    const badge=p.defect?'Дефект':defects?'Фото дефектов · '+defects:'';
-   const button=`<button type="button" ${detailView?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="lazy" decoding="async" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b>${badge?'<span class="library-defect">'+badge+'</span>':''}<small>${esc(detail)}</small></button>`;
+   const button=`<button type="button" ${detailView?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="${index<6?'eager':'lazy'}" fetchpriority="${index<2?'high':'auto'}" decoding="async" data-library-original="${esc(p.url)}" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b>${badge?'<span class="library-defect">'+badge+'</span>':''}<small>${esc(detail)}</small></button>`;
    return detailView?button:'<div class="publication-card">'+button+checkbox(item)+'</div>';
   };
-  appendPage=start=>{
-   list.insertAdjacentHTML('beforeend',items.slice(start,shown).map(cardHtml).join(''));
+  const emptyHtml=emptyOnly?(stock.length&&complete?'<p>'+(key?'По запросу ничего не найдено':'У всех позиций есть обычные фото')+'</p>':''):
+   historyReady&&catalogReady&&!progress?'<p>'+(onlyMissing&&!warning?'Нет позиций для загрузки':'Фотографий нет')+'</p>':'';
+  function paintPage(){
+   const cards=items.slice(0,shown).map((item,i)=>({
+    key:emptyOnly?'stock:'+item.key:current||orphanView?'photo:'+item.url:'group:'+item.key,
+    html:cardHtml(item,i)
+   }));
+   updateCards(cards,emptyHtml);
    more.hidden=shown>=items.length;
-  };
-  more.hidden=shown>=items.length;
-  list.innerHTML=items.slice(0,shown).map(cardHtml).join('')||(emptyOnly?(stock.length&&complete?'<p>'+(key?'По запросу ничего не найдено':'У всех позиций есть обычные фото')+'</p>':''):!progress?'<p>'+(onlyMissing&&!warning?'Нет позиций для загрузки':'Фотографий нет')+'</p>':'');
+  }
+  appendPage=paintPage;
+  paintPage();
+ }
+ // Keep existing cards and decoded images while history, stock and publication
+ // data arrive. Only new or changed cards need to enter the DOM.
+ function updateCards(cards,emptyHtml){
+  if(!list.ownerDocument){
+   const html=cards.map(c=>c.html).join('')||emptyHtml;
+   if(list.innerHTML!==html)list.innerHTML=html;
+   return;
+  }
+  if(!cards.length){
+   if(renderedCards.size||renderedEmpty!==emptyHtml)list.innerHTML=emptyHtml;
+   renderedCards.clear();renderedEmpty=emptyHtml;return;
+  }
+  if(renderedEmpty){list.textContent='';renderedEmpty='';}
+  const next=new Map();
+  for(const {key,html} of cards){
+   const old=renderedCards.get(key);
+   let node=old?.node;
+   if(old?.html!==html){
+    const template=list.ownerDocument.createElement('template');
+    template.innerHTML=html;
+    const replacement=template.content.firstElementChild;
+    const oldImg=node?.querySelector('img'),newImg=replacement.querySelector('img');
+    if(oldImg&&newImg&&oldImg.dataset.libraryOriginal===newImg.dataset.libraryOriginal){
+     oldImg.loading=newImg.loading;oldImg.fetchPriority=newImg.fetchPriority;
+     newImg.replaceWith(oldImg);
+    }
+    node?.replaceWith(replacement);
+    node=replacement;
+   }
+   next.set(key,{node,html});
+  }
+  for(const [key,{node}] of renderedCards)if(!next.has(key))node.remove();
+  let cursor=list.firstElementChild;
+  for(const {node} of next.values()){
+   if(node!==cursor)list.insertBefore(node,cursor);
+   cursor=node.nextElementSibling;
+  }
+  renderedCards=next;
  }
  filter.onclick=()=>{emptyOnly=false;onlyMissing=!onlyMissing;selected='';resetPage();};
  root.onchange=async e=>{
@@ -271,6 +317,7 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
   if(!alive)return;
   if(busy){again=true;return;}
   busy=true;
+  historyReady=true;historyWarning='';
   const all=orders(),ids=new Set(all.map(o=>o.id));
   for(const id of cache.keys())if(!ids.has(id))cache.delete(id);
   const queue=all.filter(o=>!cache.has(o.id)||cache.get(o.id).revision!==time(o.updatedAt))
@@ -294,7 +341,8 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
   refresh();
   if(again){again=false;void sync();}
  }
- return {sync,stop(){alive=false;
+ refresh();
+ return {sync,historyUnavailable(){if(!alive||historyReady)return;historyWarning='История заказов недоступна. Фото прототипа остаются доступны.';render();},stop(){alive=false;
   scroller?.removeEventListener('scroll',onScroll);
   scroller?.classList.remove('library-scroll');
   if(footerBack)footerBack.onclick=null;

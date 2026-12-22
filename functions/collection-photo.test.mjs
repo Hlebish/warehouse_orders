@@ -446,3 +446,31 @@ test('Availability replaces the balance list independently of addresses and keep
   assert.match(get('[data-empty]').textContent,/· 0$/);
  }finally{gallery.stop();}
 });
+
+test('Photo library shows the catalog before the order archive and does not redraw unchanged cards',async()=>{
+ const {mountLibrary}=await import('../photo-library.mjs');
+ const nodes=new Map();let writes=0,html='',notifyMarks,resolveCatalog;
+ const list={get innerHTML(){return html},set innerHTML(v){writes++;html=v}};
+ const get=k=>{if(k==='[data-list]')return list;if(!nodes.has(k))nodes.set(k,{value:'',setAttribute(){}});return nodes.get(k)};
+ const gallery=mountLibrary({
+  root:{querySelector:get},orders:()=>[],cache:new Map(),historyReady:false,
+  loadCatalog:()=>new Promise(resolve=>{resolveCatalog=resolve}),
+  watchMarks:next=>{notifyMarks=next;next(new Map());return ()=>{};},
+  esc:String,source:url=>'src="'+url+'"',format:()=>'',mapLimited:(a,n,f)=>Promise.all(a.map(f))
+ });
+ try{
+  resolveCatalog({rows:[{article:'AX01',url:'https://storage/one',prototype:true}],unmatched:[]});
+  await Promise.resolve();
+  assert.match(html,/AX01/);
+  assert.match(html,/loading="eager"/);
+  assert.match(get('[role=status]').textContent,/Загружаю историю заказов/);
+  const before=writes;
+  notifyMarks(new Map());
+  assert.equal(writes,before,'unchanged metadata should not redraw the photo list');
+  gallery.historyUnavailable();
+  assert.match(html,/AX01/);
+  await gallery.sync();
+  assert.doesNotMatch(get('[role=status]').textContent,/История заказов недоступна/);
+  assert.match(html,/AX01/);
+ }finally{gallery.stop();}
+});

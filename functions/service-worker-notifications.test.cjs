@@ -122,3 +122,28 @@ test('replays and old scheduled chat reminders do not produce another notificati
   await sw.push({...data,eventId:'group-mention-2'});
   assert.deepEqual(shown,['group-mention-1','group-mention-2']);
 });
+
+test('Public prototype photos and the versioned index use normal HTTP caching only',async()=>{
+  const origin='https://hlebish.github.io',scope=origin+'/warehouse_orders/';
+  const listeners={},requests=[];
+  vm.runInNewContext(source,{
+    importScripts(){},firebase:{initializeApp(){},messaging:()=>({onBackgroundMessage(){}})},
+    self:{registration:{scope},addEventListener(name,fn){listeners[name]=fn}},
+    location:{origin},URL,fetch:async(request,options)=>{requests.push({request,options});return {}}
+  });
+  async function visit(url,destination){
+    let pending;
+    listeners.fetch({request:{method:'GET',url,destination},respondWith(p){pending=p;}});
+    await pending;
+  }
+  await visit(scope+'assets/prototype/0006439859a1dab261309956-1.webp','image');
+  await visit(scope+'prototype-photos.json?v=1','');
+  await visit(scope+'assets/prototype/snapshot.json','');
+  await visit(scope+'index.html','document');
+  await visit('https://firebasestorage.googleapis.com/v0/b/private/o/photo','image');
+  assert.equal(requests.length,4);
+  assert.equal(requests[0].options,undefined);
+  assert.equal(requests[1].options,undefined);
+  assert.equal(requests[2].options.cache,'no-store');
+  assert.equal(requests[3].options.cache,'no-store');
+});

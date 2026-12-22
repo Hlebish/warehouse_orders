@@ -1,4 +1,4 @@
-import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.21.2';
+import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.22.gallery-fast';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -3046,9 +3046,6 @@ async function openPhotoLibrary(){
  modal.querySelector('.modal')?.classList.add('directory-modal');
  const root=$('photoLibrary'),uid=signedInUser?.uid;
  root.querySelector('[data-catalog]').onclick=openProductsDirectory;
- const ready=await ensureFullOrderHistory();
- if(!root.isConnected||modal.hidden||signedInUser?.uid!==uid)return;
- if(!ready){root.querySelector('[role=status]').textContent='Нет связи с историей заказов. Откройте базу повторно.';return;}
  const availabilityRef=doc(db,'products','photo-availability');
  const stockRef=doc(db,'products','photo-stock');
  const picker=root.querySelector('[data-stock-file]'),importButton=root.querySelector('[data-import-stock]');
@@ -3078,7 +3075,7 @@ async function openPhotoLibrary(){
  const library=mountLibrary({
   watchAvailability:(next,error)=>onSnapshot(availabilityRef,snap=>next(snap.data()),error),
   watchStock:(next,error)=>onSnapshot(stockRef,snap=>next(snap.data()),error),
-  root,footerBack:$('libraryBack'),loadCatalog:loadPrototype,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
+  root,footerBack:$('libraryBack'),loadCatalog:loadPrototype,historyReady:fullOrderHistoryReady,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
   watchMarks:(next,error)=>onSnapshot(productRange('published-'),{includeMetadataChanges:true},snap=>{
    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
    next(new Map(snap.docs.map(d=>[d.id.slice('published-'.length),d.data().count===1])));
@@ -3097,9 +3094,15 @@ async function openPhotoLibrary(){
     const p=d.data();return {article:p.article,url:p.photo,date:p.createdAt,author:p.name,pending:true};
    })),error):null
  });
- watchOrders.refreshLibrary=library.sync;
+ // Load the public catalog and cached photos immediately. The archive is
+ // independent and joins the gallery once the server confirms full history.
+ watchOrders.refreshLibrary=()=>{if(fullOrderHistoryReady)void library.sync();};
  modal.stopLibrary=()=>{library.stop();delete watchOrders.refreshLibrary;delete modal.stopLibrary;};
- void library.sync();
+ if(fullOrderHistoryReady)void library.sync();
+ else void ensureFullOrderHistory().then(ready=>{
+  if(!root.isConnected||modal.hidden||signedInUser?.uid!==uid)return;
+  if(!ready)library.historyUnavailable();
+ });
 }
 function openProductsDirectory(){
   showModal('База артикулов','<div class="directory-toolbar products-directory-toolbar"><label class="search-box"><span>⌕</span><input id="directoryProductSearch" placeholder="Артикул, кросс-номер, марка"></label><button class="primary-button" data-action="import-products">⇧ Загрузить Excel</button></div><div class="directory-table-wrap products-directory-wrap"><table class="directory-table products-directory-table"><thead><tr><th>Артикул</th><th>Производитель</th><th>Марка</th><th>Наименование</th><th>Кросс-номера</th></tr></thead><tbody id="productsDirectoryBody"><tr><td colspan="5" class="directory-empty">Загружаю базу артикулов…</td></tr></tbody></table></div><input id="productsExcelInput" type="file" accept=".xlsx,.xls" hidden><p class="field-hint" id="productsDirectoryHint">Подготавливаем каталог…</p>',[button('Закрыть','close')],'КАТАЛОГ АРТИКУЛОВ');
@@ -4191,7 +4194,7 @@ document.addEventListener('error',event=>{
  const img=event.target;
  if(!img?.matches?.('img[data-order-preview]'))return;
  img.removeAttribute('data-order-preview');
- const original=img.closest('[data-photo]')?.dataset.photo;
+ const original=img.closest('[data-photo]')?.dataset.photo||img.dataset.libraryOriginal;
  if(original)img.src=original;
 },true);
 async function compressOrderPhoto(file){

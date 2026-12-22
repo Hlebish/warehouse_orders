@@ -3029,7 +3029,7 @@ async function openPhotoLibrary(){
   <div class="directory-toolbar"><label class="search-box">⌕ <input placeholder="Найти артикул" aria-label="Поиск по артикулу"></label>
   <button type="button" class="small-button" data-catalog>Каталог Excel</button></div>
   <div class="publication-tools">
-   ${canManageUsers?'<button type="button" class="small-button" data-import-zip>Импорт фото ZIP</button><input type="file" data-zip multiple accept=".zip" hidden><span data-zip-status aria-live="polite"></span>':''}
+   ${(canManageUsers||state.role==='warehouse')?'<button type="button" class="small-button" data-import-zip>Импорт фото ZIP</button><input type="file" data-zip multiple accept=".zip" hidden><span data-zip-status aria-live="polite"></span>':''}
    <button type="button" class="small-button" data-prototype disabled aria-pressed="false">Фото прототипа</button>
    <button type="button" class="small-button" data-unmatched hidden aria-pressed="false">Без артикула</button>
    <button type="button" class="small-button" data-in-stock hidden aria-pressed="true">В наличии</button>
@@ -3084,7 +3084,7 @@ async function openPhotoLibrary(){
     return new Blob([bytes.toUint8Array()],{type});
    },
    save:({article,id,data,type})=>runTransaction(db,async tx=>{
-    if(!canManageUsers||signedInUser?.uid!==uid)throw Error('Нет доступа');
+    if((!canManageUsers&&state.role!=='warehouse')||signedInUser?.uid!==uid)throw Error('Нет доступа');
     const index=doc(db,'products','photo-index-'+id);
     if((await tx.get(index)).exists())return false;
     const meta={count:1,updatedBy:uid,updatedAt:isoNow()};

@@ -1,4 +1,5 @@
-import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.22.gallery-fast';
+import {privatePhotos} from './private-photos.mjs';
+import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.22.private-zip';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -8,7 +9,7 @@ import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } fro
 import { createGeneratorScreen } from './generator-screen.mjs?v=2026.11.27.05';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCredential, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword, updatePassword, EmailAuthProvider, reauthenticateWithCredential, GoogleAuthProvider, signInWithPopup, linkWithCredential, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { getFirestore, disableNetwork, enableNetwork, collection, doc, documentId, onSnapshot, setDoc, deleteDoc, getDocs, getDocsFromServer, getDoc, getDocFromServer, updateDoc, writeBatch, runTransaction, serverTimestamp, query, where, orderBy, limit, startAfter, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
+import { Bytes, getFirestore, disableNetwork, enableNetwork, collection, doc, documentId, onSnapshot, setDoc, deleteDoc, getDocs, getDocsFromServer, getDoc, getDocFromServer, updateDoc, writeBatch, runTransaction, serverTimestamp, query, where, orderBy, limit, startAfter, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { getStorage, ref as storageRef, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-storage.js';
 import { getMessaging, getToken, deleteToken, onMessage } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
@@ -3028,6 +3029,7 @@ async function openPhotoLibrary(){
   <div class="directory-toolbar"><label class="search-box">⌕ <input placeholder="Найти артикул" aria-label="Поиск по артикулу"></label>
   <button type="button" class="small-button" data-catalog>Каталог Excel</button></div>
   <div class="publication-tools">
+   ${canManageUsers?'<button type="button" class="small-button" data-import-zip>Импорт фото ZIP</button><input type="file" data-zip multiple accept=".zip" hidden><span data-zip-status aria-live="polite"></span>':''}
    <button type="button" class="small-button" data-prototype disabled aria-pressed="false">Фото прототипа</button>
    <button type="button" class="small-button" data-unmatched hidden aria-pressed="false">Без артикула</button>
    <button type="button" class="small-button" data-in-stock hidden aria-pressed="true">В наличии</button>
@@ -3073,6 +3075,24 @@ async function openPhotoLibrary(){
   };
  }
  const library=mountLibrary({
+  privateCatalog:privatePhotos({
+   root,mapLimited,loadZip:ensureXlsxLoaded,
+   watch:(next,error)=>onSnapshot(productRange('photo-index-'),snap=>next(snap.docs.flatMap(d=>d.data().items)),error),
+   read:async id=>{
+    const [bytes,type]=(await getDoc(doc(db,'products','photo-bytes-'+id))).data().items;
+    if(!['image/jpeg','image/png'].includes(type))throw Error('Неизвестный формат');
+    return new Blob([bytes.toUint8Array()],{type});
+   },
+   save:({article,id,data,type})=>runTransaction(db,async tx=>{
+    if(!canManageUsers||signedInUser?.uid!==uid)throw Error('Нет доступа');
+    const index=doc(db,'products','photo-index-'+id);
+    if((await tx.get(index)).exists())return false;
+    const meta={count:1,updatedBy:uid,updatedAt:isoNow()};
+    tx.set(doc(db,'products','photo-bytes-'+id),{...meta,items:[Bytes.fromUint8Array(data),type]});
+    tx.set(index,{...meta,items:[{article,id}]});
+    return true;
+   })
+  }),
   watchAvailability:(next,error)=>onSnapshot(availabilityRef,snap=>next(snap.data()),error),
   watchStock:(next,error)=>onSnapshot(stockRef,snap=>next(snap.data()),error),
   root,footerBack:$('libraryBack'),loadCatalog:loadPrototype,historyReady:fullOrderHistoryReady,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,

@@ -27,7 +27,7 @@ export function photoGroups(rows){
  // Orders precede the pending queue during the handoff from "Проверено".
  for(const row of rows){
   const key=articleHistoryKey(row.article);
-  if(!key||typeof row.url!=='string'||!row.url.startsWith('https://'))continue;
+  if(!key||typeof row.url!=='string'||!(row.url.startsWith('https://')||row.privateId&&row.url==='private:'+row.privateId))continue;
   const id=key+'|'+row.url.split('#')[0];
   if(seen.has(id))continue;
   seen.add(id);
@@ -106,7 +106,7 @@ export function withoutPhotos(stock,groups){
  return stock.filter(item=>!covered.has(item.key));
 }
 
-export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
+export function mountLibrary({privateCatalog,watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
  const scroller=root.parentElement;
@@ -139,6 +139,7 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
  const inStock=root.querySelector('[data-in-stock]');
  let availability=null,addresses=[],stockIndex=new Map(),inStockOnly=true,availabilityDate='',addressDate='';
  if(inStock)inStock.onclick=()=>{inStockOnly=!inStockOnly;selected='';resetPage();};
+ let privateRows=[],privateReady=!privateCatalog;
  let stock=[],stockInfo='Загружаю список склада…',emptyOnly=false,catalogReady=!loadCatalog,packedReady=!watchPacked;
  if(empty)empty.onclick=()=>{emptyOnly=!emptyOnly;catalogOnly=orphanView=onlyMissing=false;selected='';resetPage();};
  if(loadCatalog){
@@ -177,7 +178,7 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
   filter.setAttribute('aria-pressed',String(onlyMissing));
   const matches=onlyMissing?missing:matching;
   const current=groups.find(g=>g.key===selected);
-  const complete=historyReady&&catalogReady&&packedReady&&!progress;
+  const complete=privateReady&&historyReady&&catalogReady&&packedReady&&!progress;
   const absent=empty&&complete?withoutPhotos(stock,groups).filter(item=>item.key.includes(key)):[];
   if(empty){
    empty.textContent=(emptyOnly?'✓ ':'')+'Без фото · '+(complete&&(availability!==null||stock.length)?absent.length:'…');
@@ -195,11 +196,11 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
    if(emptyOnly)return `<article class="publication-card" style="padding:12px;overflow-wrap:anywhere"><b>${esc(item.code)}</b><div>${esc(item.name)}</div>${item.qty!=null?'<strong>'+esc([item.brand,item.qty+' шт.'].filter(Boolean).join(' · '))+'</strong><br>':''}<small>${esc(item.locations.join(' · '))}</small></article>`;
    const detailView=current||orphanView;
    const p=detailView?item:catalogOnly?item.photos.find(photo=>photo.prototype):item.photos[0];
-   const title=detailView&&p.prototype?'Прототип':current?(p.inspection?'Проверка':p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;
-   const detail=detailView&&p.prototype?(orphanView?p.id:current.code):current?[format(p.date),p.author].filter(Boolean).join(' · '):item.photos.length+' фото'+(stockIndex.has(item.key)?' · '+stockIndex.get(item.key).qty+' шт.':'');
+   const title=detailView&&p.prototype?'Прототип':current?(p.privateId?'Фото из архива':p.inspection?'Проверка':p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;
+   const detail=detailView&&p.prototype?(orphanView?p.id:current.code):current?p.privateId?current.code:[format(p.date),p.author].filter(Boolean).join(' · '):item.photos.length+' фото'+(stockIndex.has(item.key)?' · '+stockIndex.get(item.key).qty+' шт.':'');
    const defects=detailView?0:item.photos.filter(photo=>photo.defect).length;
    const badge=p.defect?'Дефект':defects?'Фото дефектов · '+defects:'';
-   const button=`<button type="button" ${detailView?'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="${index<6?'eager':'lazy'}" fetchpriority="${index<2?'high':'auto'}" decoding="async" data-library-original="${esc(p.url)}" ${source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b>${badge?'<span class="library-defect">'+badge+'</span>':''}<small>${esc(detail)}</small></button>`;
+   const button=`<button type="button" ${detailView?p.privateId?'data-private-open':'data-photo="'+esc(p.url)+'"':'data-group="'+esc(item.key)+'"'}><img loading="${index<6?'eager':'lazy'}" fetchpriority="${index<2?'high':'auto'}" decoding="async" data-library-original="${esc(p.url)}" ${p.privateId?'data-private-id="'+esc(p.privateId)+'"':source(p.url)} alt="${esc(p.article)}"><b>${esc(title)}</b>${badge?'<span class="library-defect">'+badge+'</span>':''}<small>${esc(detail)}</small></button>`;
    return detailView?button:'<div class="publication-card">'+button+checkbox(item)+'</div>';
   };
   const emptyHtml=emptyOnly?(stock.length&&complete?'<p>'+(key?'По запросу ничего не найдено':'У всех позиций есть обычные фото')+'</p>':''):
@@ -210,6 +211,7 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
     html:cardHtml(item,i)
    }));
    updateCards(cards,emptyHtml);
+   privateCatalog?.scan(list);
    more.hidden=shown>=items.length;
   }
   appendPage=paintPage;
@@ -284,11 +286,12 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
   availabilityDate=data?format(data.updatedAt):'';
   rebuildStock();
  },()=>{warning='Не удалось загрузить остатки';render();});
+ const stopPrivate=privateCatalog?.watch(rows=>{privateReady=true;privateRows=rows;refresh();},()=>{warning='Не удалось загрузить закрытые фото';render();});
  const stopMarks=watchMarks(value=>{ready=true;marks=value;render();},()=>{ready=false;markError=true;render();});
  function refresh(){
   clearTimeout(timer);timer=null;
   if(!alive)return;
-  groups=photoGroups([...orders().flatMap(o=>cache.get(o.id)?.rows||[]),...inspections,...packed,...catalog]);
+  groups=photoGroups([...orders().flatMap(o=>cache.get(o.id)?.rows||[]),...inspections,...packed,...privateRows,...catalog]);
   render();
  }
  input.oninput=()=>{orphanView=false;selected='';resetPage();};
@@ -347,5 +350,5 @@ export function mountLibrary({watchAvailability,watchStock,root,footerBack,loadC
   scroller?.classList.remove('library-scroll');
   if(footerBack)footerBack.onclick=null;
   more.onclick=null;appendPage=null;
-  clearTimeout(timer);stopAvailability?.();stopStock?.();stopMarks();stopInspections?.();unsubscribe?.();}};
+  clearTimeout(timer);stopAvailability?.();stopStock?.();stopPrivate?.();privateCatalog?.close();stopMarks();stopInspections?.();unsubscribe?.();}};
 }

@@ -16,7 +16,20 @@
       "node_modules/**",
       "functions/**",
       "push-sender.cjs",
-      ".github/**"
+      ".github/**",
+      "assets/prototype/**",
+      "prototype-photos.json",
+      "tools/**",
+      "**/.*",
+      "**/.*/**",
+      "**/*.pem",
+      "**/*.key",
+      "**/*serviceAccount*.json",
+      "**/*firebase-adminsdk*.json",
+      "**/*.zip",
+      "**/*.xlsx",
+      "**/*.csv",
+      "**/*.log"
     ]
   },
   "functions": {

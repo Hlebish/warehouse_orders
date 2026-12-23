@@ -4,7 +4,7 @@ importScripts(
 );
 
 const SITE_URL = 'https://hlebish.github.io/warehouse_orders/';
-const CACHE = 'order-desk-static-v221-private-zip';
+const CACHE = 'order-desk-static-v222-staff';
 // Handle notification clicks before FCM hooks.
 self.addEventListener('notificationclick', event => {
   event.notification.close();
@@ -138,17 +138,11 @@ self.addEventListener('activate', event => {
 });
 
 // Only immutable, explicitly versioned same-origin scripts/styles are cached.
-// Public prototype photos and their versioned index may use the HTTP cache.
 // HTML, other unversioned files, API calls and Firestore remain network-only.
 self.addEventListener('fetch', event => {
   const request=event.request,url=new URL(request.url);
   if(request.method!=='GET'||url.origin!==location.origin)return;
   const scope=new URL(self.registration.scope);
-  const localPath=url.pathname.startsWith(scope.pathname)?url.pathname.slice(scope.pathname.length):'';
-  if((request.destination==='image'&&/^assets\/prototype\/[0-9a-f]{24}-[12]\.webp$/.test(localPath))||
-     (localPath==='prototype-photos.json'&&url.searchParams.has('v'))){
-    event.respondWith(fetch(request));return;
-  }
   const versioned=url.pathname.startsWith(scope.pathname)&&url.searchParams.has('v')&&
     ['script','style'].includes(request.destination)&&/\.(?:m?js|css)$/.test(url.pathname);
   if(!versioned){event.respondWith(fetch(request,{cache:'no-store'}));return;}

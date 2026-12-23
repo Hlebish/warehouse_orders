@@ -1,3 +1,16 @@
 
 functions/node_modules/
 *-debug.log
+
+/assets/prototype/
+/prototype-photos.json
+.env
+.env.*
+*.pem
+*.key
+*serviceAccount*.json
+*firebase-adminsdk*.json
+*.zip
+*.xlsx
+*.csv
+.firebase/

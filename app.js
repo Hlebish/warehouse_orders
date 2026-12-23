@@ -1,5 +1,5 @@
 import {privatePhotos} from './private-photos.mjs';
-import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.22.private-zip';
+import {orderPhotoRows,mountLibrary,prototypeRows,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.23.staff';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
@@ -3079,6 +3079,10 @@ async function openPhotoLibrary(){
    root,mapLimited,loadZip:ensureXlsxLoaded,
    watch:(next,error)=>onSnapshot(productRange('photo-index-'),snap=>next(snap.docs.flatMap(d=>d.data().items)),error),
    read:async id=>{
+    if(/^catalog-[a-f0-9]{24}-[12]$/.test(id)){
+     const snapshot=await getDocFromServer(doc(db,'staffCatalog',id));
+     return new Blob([snapshot.data().image.toUint8Array()],{type:'image/webp'});
+    }
     const [bytes,type]=(await getDoc(doc(db,'products','photo-bytes-'+id))).data().items;
     if(!['image/jpeg','image/png'].includes(type))throw Error('Неизвестный формат');
     return new Blob([bytes.toUint8Array()],{type});
@@ -3095,7 +3099,10 @@ async function openPhotoLibrary(){
   }),
   watchAvailability:(next,error)=>onSnapshot(availabilityRef,snap=>next(snap.data()),error),
   watchStock:(next,error)=>onSnapshot(stockRef,snap=>next(snap.data()),error),
-  root,footerBack:$('libraryBack'),loadCatalog:loadPrototype,historyReady:fullOrderHistoryReady,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
+  root,footerBack:$('libraryBack'),loadCatalog:async()=>{
+   const snapshot=await getDocFromServer(doc(db,'staffCatalog','index'));
+   return prototypeRows(JSON.parse(snapshot.data().json));
+  },historyReady:fullOrderHistoryReady,orders:()=>state.orders,cache:(modal.photoLibraryCache??=new Map()),esc,source:orderPreviewSource,format:fmtDateTime,mapLimited,
   watchMarks:(next,error)=>onSnapshot(productRange('published-'),{includeMetadataChanges:true},snap=>{
    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
    next(new Map(snap.docs.map(d=>[d.id.slice('published-'.length),d.data().count===1])));

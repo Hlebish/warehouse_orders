@@ -38,30 +38,17 @@ export function photoGroups(rows){
  return [...groups.values()].sort((a,b)=>time(b.photos[0].date)-time(a.photos[0].date));
 }
 
-const prototypeBase='https://firebasestorage.googleapis.com/v0/b/prototype-website-eee63.firebasestorage.app/o/media%2Fphotos%2F';
-export function prototypeRows(index,mirror=''){
+export function prototypeRows(index){
+ if(!Array.isArray(index)||index.length!==5266)throw Error('Incomplete photo index');
  const ids=new Set(),rows=[],unmatched=[];
  for(const [article,id] of index){
   if(!/^[0-9a-f]{24}-[12]$/.test(id)||ids.has(id)||typeof article!=='string')throw Error('Invalid photo index');
   ids.add(id);
-  const url=mirror?mirror+id+'.webp':prototypeBase+id+'.webp?alt=media';
-  const row={article,id,url,prototype:true};
+  const privateId='catalog-'+id;
+  const row={article,id,privateId,url:'private:'+privateId,prototype:true};
   (article?rows:unmatched).push(row);
  }
  return {rows,unmatched};
-}
-let prototypeRequest;
-export function loadPrototype(){
- if(!prototypeRequest)prototypeRequest=(async()=>{
-  const root=new URL('./assets/prototype/',import.meta.url);
-  const [index,mirror]=await Promise.all([
-   fetch(new URL('./prototype-photos.json?v=2026.12.18.4',import.meta.url)).then(r=>{if(!r.ok)throw Error('Photo index unavailable');return r.json();}),
-   fetch(new URL('snapshot.json',root),{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)
-  ]);
-  if(index.length!==5266)throw Error('Incomplete photo index');
-  return prototypeRows(index,mirror?.count===index.length&&root.protocol==='https:'?root.href:'');
- })().catch(error=>{prototypeRequest=null;throw error;});
- return prototypeRequest;
 }
 
 // A stored false means someone deliberately cleared the prototype default.

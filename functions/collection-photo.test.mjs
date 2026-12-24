@@ -292,6 +292,55 @@ test('Prototype snapshot joins by article without false orders or invented codes
  assert.throws(()=>prototypeRows([index[0],index[0]]));
 });
 
+test('The prototype library counts each verified shot once and keeps distinct angles',async()=>{
+ const {buildSnapshot}=await import('../.github/prototype-snapshot.mjs');
+ const {prototypeRows,photoGroups,loadPrototype}=await import('../photo-library.mjs');
+ const index=JSON.parse(readFileSync(new URL('../prototype-photos.json',import.meta.url)));
+ const snapshot=JSON.parse(readFileSync(new URL('../assets/prototype/snapshot.json',import.meta.url)));
+ assert.deepEqual(buildSnapshot(index),snapshot);
+ const originalFetch=globalThis.fetch;
+ const requests=[];
+ try{
+  globalThis.fetch=async url=>{
+   requests.push(url.pathname.split('/').pop());
+   return {ok:true,json:async()=>JSON.parse(readFileSync(url))};
+  };
+  const {rows,unmatched}=await loadPrototype();
+  assert.deepEqual(requests,['prototype-photos.json','snapshot.json']);
+  assert.equal(rows.length,4523);
+  assert.equal(unmatched.length,63);
+  const groups=photoGroups(rows);
+  assert.equal(groups.length,4522);
+  assert.deepEqual(groups.filter(g=>g.photos.length>1).map(g=>g.code),['APNS0501']);
+  assert.equal(groups.find(g=>g.code==='APNS0501').photos.length,2);
+  const mirror=prototypeRows(index,'https://example.org/prototype/',snapshot.duplicates);
+  assert.deepEqual(mirror.rows.map(p=>p.id),rows.map(p=>p.id));
+  assert.ok(mirror.rows.every(p=>p.url==='https://example.org/prototype/'+p.id+'.webp'));
+ }finally{globalThis.fetch=originalFetch;}
+});
+
+test('Prototype copies are scoped to the article and never hide an unverified replacement',async()=>{
+ const {buildSnapshot}=await import('../.github/prototype-snapshot.mjs');
+ const {prototypeRows,photoGroups,isPublished}=await import('../photo-library.mjs');
+ const [a,b,c,d]=['a','b','c','d'].map(s=>s.repeat(24)+'-1');
+ const index=[['AX-01',a],['ax01',b],['AX02',c],['',d]];
+ const {duplicates}=buildSnapshot(index,()=>Buffer.from('same bytes'));
+ assert.deepEqual(duplicates,[[a,b]]);
+ assert.deepEqual(buildSnapshot(index,id=>Buffer.from(id)).duplicates,[]);
+ const {rows,unmatched}=prototypeRows(index,'',[[b,a,c,d]]);
+ assert.deepEqual(rows.map(p=>p.id),[a,c]);
+ assert.equal(unmatched[0].id,d);
+ assert.equal(prototypeRows(index.slice(1),'',duplicates).rows[0].id,b);
+ assert.throws(()=>prototypeRows([...index,index[1]],'',duplicates),/Invalid photo index/);
+ const group=photoGroups([...rows,{article:'AX01',url:'https://storage/order'},
+  {article:'AX01',privateId:'zip',url:'private:zip'},{article:'AX01',defect:true,url:'https://storage/defect'}])
+  .find(g=>g.key==='AX01');
+ assert.equal(group.photos.length,4);
+ assert.equal(group.photos.at(-1).defect,true);
+ assert.equal(isPublished(group,new Map()),true);
+ assert.equal(isPublished(group,new Map([['AX01',false]])),false);
+});
+
 test('Photo library appends 36 at a time and footer Back restores scroll and loaded cards',async()=>{
  const {mountLibrary}=await import('../photo-library.mjs');
  const nodes=new Map(),scroller={scrollTop:0,clientHeight:600,scrollHeight:3000,

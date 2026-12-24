@@ -40,8 +40,8 @@ jobs:
               for n,_ in enumerate(pool.map(copy,ids),1):
                   if n%500==0: print(n,flush=True)
           print("Verified",len(ids),"photos")
-          (root/"snapshot.json").write_text(json.dumps({"count":len(ids)}))
           PY
+          node .github/prototype-snapshot.mjs
           git add -- assets/prototype/
           git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'

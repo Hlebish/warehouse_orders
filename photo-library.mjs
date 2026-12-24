@@ -39,11 +39,19 @@ export function photoGroups(rows){
 }
 
 const prototypeBase='https://firebasestorage.googleapis.com/v0/b/prototype-website-eee63.firebasestorage.app/o/media%2Fphotos%2F';
-export function prototypeRows(index,mirror=''){
- const ids=new Set(),rows=[],unmatched=[];
+export function prototypeRows(index,mirror='',duplicates=[]){
+ const ids=new Set(),rows=[],unmatched=[],shotById=new Map(),seen=new Set();
+ // Compare only verified copies within the same article. Keep the first
+ // available photo even if the index is reordered or a copy is missing.
+ for(const copies of duplicates)for(const id of copies)shotById.set(id,copies[0]);
  for(const [article,id] of index){
   if(!/^[0-9a-f]{24}-[12]$/.test(id)||ids.has(id)||typeof article!=='string')throw Error('Invalid photo index');
   ids.add(id);
+  if(article&&shotById.has(id)){
+   const shot=articleHistoryKey(article)+'|'+shotById.get(id);
+   if(seen.has(shot))continue;
+   seen.add(shot);
+  }
   const url=mirror?mirror+id+'.webp':prototypeBase+id+'.webp?alt=media';
   const row={article,id,url,prototype:true};
   (article?rows:unmatched).push(row);
@@ -59,7 +67,8 @@ export function loadPrototype(){
    fetch(new URL('snapshot.json',root),{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)
   ]);
   if(index.length!==5266)throw Error('Incomplete photo index');
-  return prototypeRows(index,mirror?.count===index.length&&root.protocol==='https:'?root.href:'');
+  const snapshot=mirror?.count===index.length?mirror:null;
+  return prototypeRows(index,snapshot&&root.protocol==='https:'?root.href:'',snapshot?.duplicates);
  })().catch(error=>{prototypeRequest=null;throw error;});
  return prototypeRequest;
 }

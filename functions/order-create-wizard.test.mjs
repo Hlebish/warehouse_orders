@@ -291,3 +291,11 @@ test('1C keeps parenthesized variants inside part codes',()=>{
    assert.equal(parseTrustedOrderClipboard(invoice(`| ${code} | Деталь | 1 |`)),null);
  }
 });
+
+test('desktop and Android entry page launches the same app module it preloads',()=>{
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const preload=html.match(/<link\b[^>]*rel="modulepreload"[^>]*href="(?:\.\/)?(app\.js\?v=[^"]+)"/)?.[1];
+ const entry=html.match(/<script\b[^>]*src="(?:\.\/)?(app\.js\?v=[^"]+)"/)?.[1];
+ assert.ok(entry);
+ assert.equal(entry,preload);
+});

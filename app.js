@@ -2,7 +2,7 @@ import {privatePhotos} from './private-photos.mjs';
 import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.24.prototype';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
-import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.08.2';
+import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.24.variants';
 import { createFormDraftStore, mapLimited, pushDiagnosticText } from './client-reliability.mjs?v=2026.11.27.01';
 import { createPhotoTransfer } from './photo-transfer.mjs?v=2026.11.27.01';
 import { watchOrderWindow, patchOrderRows, sortOrderRows, ARCHIVE_STATUSES } from './orders-window.mjs?v=2026.12.17.1';

@@ -281,3 +281,13 @@ test('normal delivery and payment choices do not show a warning, but final valid
  assert.match(save,/stop\('Не выбран способ доставки'/);
  assert.match(save,/issue\('Не выбран способ оплаты'/);
 });
+
+test('1C keeps parenthesized variants inside part codes',()=>{
+ for(const code of ['PART07227(K)GA','PART04383(K)BA']){
+   const row=invoice(`| ${code} | Деталь | 1 |`);
+   assert.deepEqual(parseTrustedOrderClipboard(row).articles,[{article:code+' Деталь',quantity:1}]);
+ }
+ for(const code of ['PART1()GA','PART1(KGA','PART1K)GA','PART1((K))GA','PART1( )GA']){
+   assert.equal(parseTrustedOrderClipboard(invoice(`| ${code} | Деталь | 1 |`)),null);
+ }
+});

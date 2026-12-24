@@ -37,7 +37,7 @@ function parseQuantityCell(cell) {
 const articleHeader = /^(?:артикул(?:\s+(?:товару|товара))?|код(?:\s+(?:товару|товара|запчасти|номенклатури|номенклатуры))?|article)$/i;
 const quantityHeader = /^(?:кількість|кол-?\s*во|количество|quantity|к-сть|к-ть|кіл-ть)(?:\s*[,()]?\s*(?:шт\.?|од\.?|pcs)\)?)?$/i;
 const descriptionHeader = /^(?:товар|номенклатура|наименование|назва|опис|описание|деталь|product|description)$/i;
-const validCode = code => code.length>=2&&code.length<=100&&/^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: +[A-ZА-ЯІЇЄҐ0-9._/-]+)*$/u.test(code)&&/\d/.test(code);
+const validCode = code => code.length>=2&&code.length<=100&&/^[\p{L}\p{N}](?:[\p{L}\p{N}._/-]|\([\p{L}\p{N}]+\))*(?: +[A-ZА-ЯІЇЄҐ0-9._/-]+)*$/u.test(code)&&/\d/.test(code);
 const totalLine = /^(?:Разом|Итого|Всего|Всього)(?:\s*:|\s*$|\s+(?:найменувань|наименований|по|до сплати))/iu;
 const moneyCell = /^(?:\d+|\d{1,3}(?: \d{3})+)[,.]\d{2}$/u;
 const priceHeader = /^(?:ціна|цена|сума|сумма|знижка|скидка|без знижки|без скидки)(?:\s+(?:з|с|без)\s+(?:ПДВ|НДС|знижки|скидки))?$/iu;

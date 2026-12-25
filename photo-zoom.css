@@ -28,3 +28,33 @@ dialog.local-photo-view[open] {
 #imageViewer[data-status]::after { bottom:calc(64px + env(safe-area-inset-bottom)) }
 .shot-frame img,.attachment-selection-item img,.collage-preview-item img,#chatPhotoPreview img,
 #directChatPhotoPreview img,#photoReference,.invoice-strip img,.collection-upload img { cursor:zoom-in }
+
+#collageResult:not([hidden]) {
+  display:grid; width:100%; padding:0; gap:0; margin:12px 0 0; overflow:hidden;
+  background:#10171e; color:white; border:1px solid var(--line); border-radius:12px;
+  cursor:zoom-in;
+}
+#collageResult img { display:block; width:100%; max-height:40dvh; object-fit:contain }
+#collageResult span { padding:10px; font-size:14px; font-weight:600; background:#21313e }
+#collagePreview .collage-preview-item img { object-fit:contain }
+#collagePreview .collage-preview-item button { width:32px; height:32px; font-size:21px }
+#collagePreview .collage-preview-grid { grid-template-columns:repeat(auto-fill,minmax(118px,1fr)) }
+#collageWorkspace .field-hint, #collageStatus { font-size:13px; line-height:1.4 }
+#collageInputs .upload-box { display:block; text-align:center; font-weight:600; position:relative; margin:10px 0 6px; padding:12px; font-size:15px; cursor:pointer }
+#collageInputs .upload-box:focus-within { outline:2px solid var(--blue) }
+#collageInputs #collageFiles { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+#collageInputs p { margin:0 }
+#collageResult { transition:none }
+@media (min-width:800px) {
+  #modalBackdrop .modal:has(#collagePreview .collage-preview-item:nth-child(2)) {
+    width:min(1000px,94vw); max-width:94vw;
+  }
+  #collageWorkspace:has(.collage-preview-item:nth-child(2)) {
+    display:grid; grid-template-columns:290px minmax(0,1fr); grid-template-rows:auto 1fr;
+    column-gap:20px;
+  }
+  #collagePreview { grid-column:1 }
+  #collageResult:not([hidden]) { grid-column:2; grid-row:1/3; margin:0; align-self:start }
+  #collageResult img { max-height:calc(100dvh - 330px); min-height:180px }
+  #collagePreview .collage-preview-grid { max-height: min(36dvh,340px) }
+}

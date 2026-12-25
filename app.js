@@ -1,5 +1,6 @@
 import {privatePhotos} from './private-photos.mjs';
 import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.24.prototype';
+import { planPhotoCollage } from './photo-collage.mjs?v=2026.12.25.1';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
 import { parseTrustedOrderClipboard, createOrderClipboardWatcher, readOrderClipboardWithTimeout, ORDER_CLIPBOARD_INTERVAL } from './order-create-wizard.mjs?v=2026.12.24.variants';
@@ -4899,40 +4900,59 @@ async function photoBlobAsPng(source){
   if(!png)throw new Error('Не удалось подготовить PNG для буфера обмена.');
   return png;
 }
-async function createDefectPhotoCollage(photos,context=''){
-  const label=String(context||'').trim();
-  const columns=2,outer=18,gap=12,tileWidth=900,imageHeight=630,headerHeight=label?48:0;
-  const rows=Math.ceil(photos.length/columns),tileHeight=imageHeight;
-  const canvas=document.createElement('canvas');
-  canvas.width=outer*2+columns*tileWidth+gap*(columns-1);
-  canvas.height=outer*2+headerHeight+rows*tileHeight+gap*(rows-1);
-  const ctx=canvas.getContext('2d');
-  if(!ctx)throw new Error('Не удалось подготовить изображение для буфера обмена.');
-  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-  ctx.fillStyle='#111820';ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.fillStyle='#f4f7fb';ctx.font='600 24px system-ui, sans-serif';
-  if(label)ctx.fillText(label.slice(0,100),outer,outer+30);
-  for(const [index,source] of photos.entries()){
-    const blob=typeof source==='string'?await fetchPhotoBlob(source):source;
-    const url=URL.createObjectURL(blob),image=new Image();
-    try{
-      await new Promise((resolve,reject)=>{
-        image.onload=resolve;
-        image.onerror=()=>reject(new Error(`Не удалось открыть фото ${index+1}. Выберите JPG, PNG или WebP.`));
-        image.src=url;
-      });
-      const col=index%columns,row=Math.floor(index/columns);
-      const x=outer+col*(tileWidth+gap),y=outer+headerHeight+row*(tileHeight+gap);
-      ctx.fillStyle='#05080c';ctx.fillRect(x,y,tileWidth,imageHeight);
-      const scale=Math.min((tileWidth-16)/image.naturalWidth,(imageHeight-16)/image.naturalHeight);
-      const width=image.naturalWidth*scale,height=image.naturalHeight*scale;
-      ctx.drawImage(image,x+(tileWidth-width)/2,y+(imageHeight-height)/2,width,height);
-    }finally{URL.revokeObjectURL(url);}
+async function createDefectPhotoCollage(photos,context='',isCurrent=()=>true){
+  const label=String(context||'').trim().slice(0,100);
+  const images=[],canvas=document.createElement('canvas');
+  const checkCurrent=()=>{if(!isCurrent())throw new DOMException('Сборка отменена','AbortError');};
+  try{
+    // Read dimensions before choosing rows. Use the original files, including
+    // on WebViews without createImageBitmap, and never crop to thumbnail bounds.
+    for(const [index,source] of photos.entries()){
+      checkCurrent();
+      const blob=typeof source==='string'?await fetchPhotoBlob(source):source;
+      const image=new Image(),url=URL.createObjectURL(blob);
+      try{
+        await new Promise((resolve,reject)=>{
+          image.onload=resolve;
+          image.onerror=()=>reject(new Error(`Не удалось открыть фото ${index+1}. Выберите JPG, PNG или WebP.`));
+          image.src=url;
+        });
+        if(!image.naturalWidth||!image.naturalHeight)throw new Error(`Не удалось определить размер фото ${index+1}.`);
+        images.push(image);
+      }finally{URL.revokeObjectURL(url);}
+    }
+    // Keep PNG for clipboard, downloads and both native bridges. If a dense
+    // photo exceeds the bridge limit, resize directly from the originals.
+    const maxBytes=20*1024*1024;
+    let pixels=12000000;
+    for(let attempt=0;attempt<4;attempt++){
+      checkCurrent();
+      const {width,height,header,tiles}=planPhotoCollage(images,!!label,pixels);
+      canvas.width=width;canvas.height=height;
+      const ctx=canvas.getContext('2d');
+      if(!ctx)throw new Error('Не удалось подготовить изображение. Попробуйте меньше фото.');
+      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+      ctx.fillStyle='#111820';ctx.fillRect(0,0,width,height);
+      if(label){
+        ctx.fillStyle='#f4f7fb';ctx.font='600 '+Math.max(1,Math.round(header*.55))+'px system-ui, sans-serif';
+        ctx.textBaseline='middle';
+        ctx.fillText(label,Math.round(width*.018),header/2,Math.floor(width*.964));
+      }
+      for(const [index,{x,y,w,h}] of tiles.entries()){
+        checkCurrent();
+        const image=images[index];
+        if(image.decode)await image.decode();
+        ctx.drawImage(image,x,y,w,h);
+      }
+      const result=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(result?.size&&result.size<=maxBytes)return result;
+      pixels=Math.floor(width*height*(result?.size ? .94*maxBytes/result.size : .6));
+    }
+    throw new Error('Не удалось собрать коллаж до 20 МБ. Уменьшите количество фото.');
+  }finally{
+    canvas.width=canvas.height=1;
+    for(const image of images)image.removeAttribute?.('src');
   }
-  const result=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-  if(!result)throw new Error('Не удалось собрать коллаж из фотографий.');
-  if(result.size>20*1024*1024)throw new Error('Коллаж больше 20 МБ. Скопируй фото по одному.');
-  return result;
 }
 function openPhotoCollageTool(){
   const replaceSidebar=sidebarHistoryEntry;
@@ -4941,23 +4961,34 @@ function openPhotoCollageTool(){
   const actions=android
     ? [button('Поделиться коллажем','share-photo-collage','primary-button')]
     : ['<a id="collageDownload" class="small-button collage-download" aria-disabled="true" download>Скачать коллаж</a>',button('Скопировать коллаж','copy-photo-collage','primary-button')];
-  showModal('Создать коллаж',`<p class="field-hint">Выберите несколько фотографий, проверьте порядок и соберите их в одно изображение.</p>
+  showModal('Создать коллаж',`<div id="collageWorkspace"><div id="collageInputs">
     <div class="field"><label for="collageClientName">Имя клиента (необязательно)</label><input id="collageClientName" type="text" maxlength="100" placeholder="Например, Иван Петров"></div>
-    <div class="field"><label class="upload-box" for="collageFiles">Выбрать фото<input id="collageFiles" type="file" accept="image/*" multiple></label><span class="field-hint">Поддерживаются JPG, PNG и WebP. Можно добавить до 12 фото.</span></div>
-    <div id="collagePreview" class="collage-tool-preview"><div class="field-hint">Перетащите сюда фотографии или выберите их выше.</div></div>`,[
+    <label class="upload-box" for="collageFiles">＋ Добавить фото<input id="collageFiles" type="file" accept="image/*" multiple></label>
+    <p class="field-hint">От 2 до 12 фото без обрезки · JPG, PNG, WebP</p></div>
+    <button id="collageResult" type="button" hidden disabled>
+      <img alt="Готовый коллаж"><span>Увеличить коллаж</span>
+    </button>
+    <div id="collagePreview" class="collage-tool-preview"><div class="field-hint">Перетащите сюда фотографии или выберите их выше.</div></div></div>`,[
     '<p id="collageStatus" class="field-hint collage-export-status" role="status">Выберите хотя бы две фотографии.</p>',button('Закрыть','close'),...actions
   ],'ИНСТРУМЕНТЫ ФОТО',{replaceSidebar});
 
   const picker=$('collageFiles'),name=$('collageClientName'),preview=$('collagePreview'),status=$('collageStatus'),download=$('collageDownload');
   const send=$('modalFoot').querySelector('[data-action="copy-photo-collage"],[data-action="share-photo-collage"]');
+  const result=$('collageResult'),image=result.querySelector('img');
+  result.addEventListener('click',()=>inspectPreview(image));
+  image.draggable=false;
   const photos=[];
   let prepared=null,revision=0,timer,queue=Promise.resolve();
   send.disabled=true;
 
   const clearPrepared=()=>{
     prepared=null;
-    if(download?.hasAttribute('href')){
-      URL.revokeObjectURL(download.href);
+    result.hidden=result.disabled=true;
+    if(image.hasAttribute('src')){
+      URL.revokeObjectURL(image.src);
+      image.removeAttribute('src');
+    }
+    if(download){
       download.removeAttribute('href');
       download.setAttribute('aria-disabled','true');
     }
@@ -4967,31 +4998,39 @@ function openPhotoCollageTool(){
     const current=++revision;
     clearPrepared();
     send.disabled=true;
-    if(photos.length<2){status.textContent='Выберите хотя бы две фотографии.';return;}
+    if(photos.length<2){status.textContent=photos.length?'Добавьте ещё одно фото.':'Выберите хотя бы две фотографии.';return;}
     status.textContent='Собираю коллаж…';
-    const files=photos.map(photo=>photo.file),label=name.value.trim()||'Клиент';
+    const files=photos.map(photo=>photo.file),label=name.value.trim();
     timer=setTimeout(()=>{
       queue=queue.then(async()=>{
         if(current!==revision)return;
         try{
-          const blob=await createDefectPhotoCollage(files,label);
+          const blob=await createDefectPhotoCollage(files,label,()=>current===revision);
+          if(current!==revision)return;
+          image.src=URL.createObjectURL(blob);
+          await image.decode();
           if(current!==revision)return;
           prepared=blob;
+          result.hidden=result.disabled=false;
           if(download){
-            download.href=URL.createObjectURL(blob);
+            download.href=image.src;
             download.download='collage-'+Date.now()+'.png';
             download.removeAttribute('aria-disabled');
           }
           send.disabled=false;
-          status.textContent='Коллаж готов.';
-        }catch(error){if(current===revision)status.textContent=error.message||'Не удалось собрать коллаж.';}
+          status.textContent=`PNG · ${image.naturalWidth} × ${image.naturalHeight} пикс. · ${(blob.size/1048576).toLocaleString('ru-RU',{maximumFractionDigits:1})} МБ`;
+        }catch(error){
+          if(current!==revision)return;
+          clearPrepared();
+          status.textContent=error.message||'Не удалось собрать коллаж.';
+        }
       });
     },150);
   };
   const renderPreview=()=>{
     preview.innerHTML=photos.length?'<div class="collage-preview-grid">'+photos.map(({url},index)=>
       '<div class="collage-preview-item"><img src="'+esc(url)+'" alt="Фото '+(index+1)+'"><span>'+(index+1)+'</span><button type="button" aria-label="Убрать фото" data-remove-collage-photo="'+index+'">×</button></div>'
-    ).join('')+'</div><small class="field-hint">'+photos.length+' фото · перетащите сюда файлы, чтобы добавить ещё</small>':'<div class="field-hint">Перетащите сюда фотографии или выберите их выше.</div>';
+    ).join('')+'</div><small class="field-hint">'+photos.length+' из 12 фото · нажмите на снимок, чтобы увеличить</small>':'<div class="field-hint">Перетащите сюда фотографии или выберите их выше.</div>';
     prepare();
   };
   const addPhotos=files=>{
@@ -5010,8 +5049,8 @@ function openPhotoCollageTool(){
     URL.revokeObjectURL(photo.url);
     renderPreview();
   });
-  preview.addEventListener('dragover',event=>event.preventDefault());
-  preview.addEventListener('drop',event=>{event.preventDefault();if(event.dataTransfer?.files.length)addPhotos(event.dataTransfer.files);});
+  $('collageWorkspace').addEventListener('dragover',event=>event.preventDefault());
+  $('collageWorkspace').addEventListener('drop',event=>{event.preventDefault();if(event.dataTransfer?.files.length)addPhotos(event.dataTransfer.files);});
   download?.addEventListener('click',()=>{if(prepared)status.textContent='Скачивание PNG началось.';});
   send.addEventListener('click',async()=>{
     if(!prepared)return;

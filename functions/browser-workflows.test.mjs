@@ -1,4 +1,4 @@
-import {formatDefectDescription} from '../order-history.mjs';
+import {formatDefectDescription,splitDefectDescription} from '../order-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -427,4 +427,47 @@ test('mouse and touch dismiss only the outer background, protecting all order in
  form='#entryForm';
  click(modal);
  assert.equal(closes,3);
+});
+
+test('review opens the exact defect and shows only role-appropriate actions',()=>{
+ const order=base();
+ order.entries=['one','two'].map(id=>({kind:'defect',id,article:'B',articleIndex:1,text:id,photos:['photo-a','photo-b']}));
+ const {context}=harness(order);
+ let html;
+ Object.assign(context,{splitDefectDescription,esc:value=>String(value??''),fmtDateTime:()=>'today',orderPreviewSource:()=>'',button:(_,action)=>action,
+  $:()=>({}),showModal(_title,body,buttons){html=body+buttons.join('');}});
+ vm.runInContext(between('function unresolvedOrderDefects(', 'function openStatOrders(')+between('function defectReviewContent(', 'function snapshotDefectDecision('),context);
+ context.openDefectReview('two');
+ assert.match(html,/edit-defect:two/);
+ assert.doesNotMatch(html,/defect-confirm|defect-cancel|defect-remove/);
+ assert.match(html,/data-review-id="one"/);
+ assert.match(html,/data-share-photo-group/);
+ context.state.role='manager';
+ context.openDefectReview('two');
+ assert.match(html,/defect-confirm:two/);
+ assert.match(html,/defect-remove:two/);
+ assert.doesNotMatch(html,/edit-defect:|defect-confirm:one/);
+ context.state.orders[0].status='Отгружен кладовщиком';
+ context.openDefectReview('two');
+ assert.doesNotMatch(html,/defect-confirm|defect-cancel|defect-remove/);
+});
+
+test('changed photos cannot be approved using an older review screen',async()=>{
+ const order=base();
+ order.status='Дефект';
+ const entry={id:'entry',kind:'defect',article:'B',articleIndex:1,text:'Скол',photos:['a']};
+ order.entries=[entry];
+ const {context,events}=harness(order);
+ context.state.role='manager';
+ vm.runInContext(between('const defectDecisionFields=', 'function deleteOrder(){'),context);
+ context.modal.defectReview={orderId:order.id,entryId:entry.id,content:context.defectReviewContent(entry)};
+ let writes=0;
+ context.runTransaction=async(_,callback)=>callback({
+  get:async path=>({exists:()=>true,data:()=>path.includes('/entries/')?{...entry,photos:['b']}:order}),
+  update(){writes++;}
+ });
+ await context.decideDefect('entry','Подтверждён');
+ assert.equal(writes,0);
+ assert.equal(context.state.orders[0].entries[0].decision,undefined);
+ assert.ok(events.some(([type,text])=>type==='toast'&&text.includes('Дефект изменился')));
 });

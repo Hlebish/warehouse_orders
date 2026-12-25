@@ -1,0 +1,134 @@
+/* Keep the defect controls independent of the dense order table. */
+:is(.damage-form,#damageQueue,#damageReview,.damage-alert,.damage-open) {
+  --dm-bg:#fff; --dm-panel:#f4f7f5; --dm-text:#1d322c; --dm-note:#536961;
+  --dm-border:#ccd9d3; --dm-tint:#e0f3e9; --dm-accent:#156749;
+  --dm-warning:#914a18; --dm-wash:#fff3e4;
+}
+body.dark-theme :is(.damage-form,#damageQueue,#damageReview,.damage-alert,.damage-open) {
+  --dm-bg:#191f26; --dm-panel:#222b34; --dm-text:#edf4f8; --dm-note:#afbfcc;
+  --dm-border:#3c4956; --dm-tint:#193c34; --dm-accent:#99e6c4;
+  --dm-warning:#ffca91; --dm-wash:#382e26;
+}
+#modalBody :is(.damage-form,#damageQueue,#damageReview) { min-width:0; color:var(--dm-text); font-size:14px; line-height:1.4 }
+#modalBody :is(.damage-form,#damageQueue) [hidden] { display:none!important }
+#modalBody .damage-form .field { display:grid; min-width:0; gap:6px; margin:0 }
+#modalBody .damage-form .field>label,.damage-types>span,.damage-photo-title {
+  display:grid; gap:6px; color:var(--dm-text); font-size:14px; font-weight:650; min-width:0;
+}
+#modalBody .damage-form :is(select,textarea), #damageQueue input {
+  display:block; width:100%; min-width:0; max-width:100%; min-height:44px;
+  font-size:16px; font-weight:400; line-height:1.4; padding:9px 10px; border-radius:10px;
+}
+#modalBody .damage-form textarea { min-height:78px; resize:vertical }
+#modalBody .damage-form .draft-status { margin:0 0 10px; color:var(--dm-note); font-size:12px }
+#modalBody .damage-form :is(.save-error,[data-row-error]) { color:var(--dm-warning); padding:8px; margin:0; background:var(--dm-wash); border-radius:8px }
+#defectDraftList,.damage-body,#modalBody #editDefectForm,#modalBody #inspectionDefectForm { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:14px }
+.damage-row { border:1px solid var(--dm-border); border-radius:14px; min-width:0; background:var(--dm-bg) }
+.damage-row>summary {
+  cursor:pointer; padding:12px 14px; display:grid; grid-template-columns:1fr auto; align-items:center;
+  gap:3px 10px; overflow-wrap:anywhere; color:var(--dm-text); list-style:none;
+}
+.damage-row>summary::-webkit-details-marker { display:none }
+.damage-row>summary b { font-size:17px }
+.damage-row>summary span { grid-row:2; color:var(--dm-note); font-size:13px }
+.damage-row>summary::after { content:"⌄"; font-size:21px; grid-area:1/2/3/3 }
+.damage-row[open]>summary { border-bottom:1px solid var(--dm-border); background:var(--dm-panel); border-radius:14px 14px 0 0 }
+.damage-row[open]>summary::after { transform:rotate(180deg) }
+.damage-body { padding:14px }
+.damage-choices,.damage-pickers { display:flex; gap:7px; flex-wrap:wrap; margin-top:7px }
+.damage-choices button,#modalBody .damage-form .damage-pickers label {
+  display:flex; align-items:center; justify-content:center; cursor:pointer; background:var(--dm-panel);
+  color:var(--dm-text); border:1px solid var(--dm-border); min-height:40px;
+  padding:7px 12px; font-size:14px; border-radius:10px; font-weight:600;
+}
+.damage-choices button[aria-pressed=true],#modalBody .damage-form .damage-pickers label {
+  background:var(--dm-tint)!important; color:var(--dm-accent)!important; border-color:var(--dm-accent);
+}
+.damage-photo-title { display:flex; justify-content:space-between }
+.damage-photo-title span { font-weight:500; color:var(--dm-note) }
+.damage-pickers { margin:0 }
+#modalBody .damage-form .damage-pickers label { position:relative; min-height:44px; flex:1 }
+.damage-pickers label:focus-within { outline:2px solid var(--dm-accent); outline-offset:2px }
+#modalBody .damage-pickers input { cursor:pointer; position:absolute; inset:0; width:100%; height:100%; opacity:0 }
+#modalBody .damage-strip { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(116px,100%),1fr)) }
+.damage-strip>div { position:relative; border:1px solid var(--dm-border); border-radius:10px; overflow:hidden; background:var(--dm-panel) }
+#modalBody .damage-strip button { width:100%; border:none; padding:0; border-radius:0; display:grid; place-items:center; min-height:40px; font-size:14px; color:var(--dm-text) }
+#modalBody .damage-strip img { width:100%; height:clamp(115px,20dvh,182px); object-fit:contain; border-radius:0; background:#0d1319; cursor:zoom-in }
+#modalBody .damage-strip button[data-erase-photo] { position:absolute; top:4px; right:4px; border-radius:50%; width:36px; height:36px; min-height:36px; background:#111d; color:#fff; font-size:22px }
+#modalBody [data-action="add-defect-draft"] { margin-top:12px; min-height:44px; width:100% }
+#modalBody :is(.damage-alert,#damageReview,.damage-form) .small-button, #modalBody .damage-open { min-height:42px; font-size:14px; white-space:normal }
+#modalBody .damage-alert { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px; border-radius:12px; background:var(--dm-wash); color:var(--dm-warning); font-size:15px; margin:10px 0 }
+.damage-alert small { display:block; margin-top:3px; line-height:1.4 }
+.damage-alert button { flex:none }
+#modalBody .damage-open { color:var(--dm-warning)!important; background:var(--dm-wash)!important; border:1px solid currentColor!important }
+#damageQueue { display:grid; gap:10px }
+.damage-search { display:grid; gap:6px }
+.damage-search span,#damageQueue small,#damageReview small { font-size:13px; color:var(--dm-note) }
+.damage-queue-row {
+  color:var(--dm-text); background:var(--dm-bg); border:1px solid var(--dm-border);
+  padding:12px; display:grid; gap:12px; grid-template-columns:86px minmax(0,1fr) auto; align-items:center;
+  width:100%; text-align:left; border-radius:14px; cursor:pointer;
+}
+.damage-queue-row:is(:focus-visible,:hover) { border-color:var(--dm-accent); background:var(--dm-panel) }
+.damage-queue-main { display:grid; gap:4px; font-size:14px; overflow-wrap:anywhere; min-width:0 }
+.damage-queue-main b { font-size:16px }
+.damage-queue-main :is(b,span) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.damage-thumb { display:grid; place-items:center; height:90px; background:var(--dm-panel); border-radius:10px; position:relative; font-size:12px; overflow:hidden }
+.damage-thumb img { position:absolute; width:100%; height:100%; object-fit:cover }
+#damageQueue .damage-thumb small { position:absolute; bottom:3px; background:#101719da; padding:2px 6px; border-radius:5px; color:white; font-size:12px }
+#damageReview { display:grid; grid-template-columns:minmax(0,1fr); gap:14px }
+#damageReview nav,.damage-sharing,.damage-labels { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+#damageReview nav { justify-content:space-between; grid-column:1/-1 }
+.damage-info { display:grid; gap:9px; align-content:start; overflow-wrap:anywhere; min-width:0 }
+#damageReview h3 { font-size:19px; margin:0; color:var(--dm-text); line-height:1.3 }
+.damage-labels>* { padding:5px 10px; border-radius:7px; background:var(--dm-panel); font-size:13px }
+.damage-labels b { color:var(--dm-warning); background:var(--dm-wash) }
+#damageReview p { font-size:16px; margin:0; white-space:pre-wrap; line-height:1.5 }
+.damage-gallery { display:grid; min-width:0; align-content:start; gap:9px }
+.damage-main-photo,.damage-thumbs button { border:none; background:#0b1016; padding:0; border-radius:10px; overflow:hidden; display:block }
+.damage-main-photo { cursor:zoom-in; width:100% }
+.damage-main-photo img { width:100%; height:clamp(195px,33dvh,400px); object-fit:contain; display:block }
+.damage-thumbs { display:flex; gap:6px }
+.damage-thumbs button { width:min(18%,74px); aspect-ratio:1; cursor:pointer; border:2px solid transparent }
+.damage-thumbs button[aria-pressed=true] { border-color:var(--dm-accent); box-shadow:0 0 0 1px var(--dm-accent) }
+.damage-thumbs img { width:100%; height:100%; object-fit:cover }
+.damage-sharing button { flex:1 1 115px }
+@media(min-width:850px){
+ #modalBackdrop .modal:has(#damageReview .damage-gallery) { width:min(1020px,94vw); max-width:94vw }
+ #damageReview:has(.damage-gallery) { grid-template-columns:minmax(0,1fr) minmax(0,1.6fr); gap:18px }
+ .damage-gallery { grid-column:2; grid-row:2/4 }
+ #damageReview:has(.damage-gallery) .damage-info { grid-row:2 }
+ .damage-main-photo img { height:clamp(230px,45dvh,560px) }
+}
+@media(max-width:540px){
+ .damage-body { padding:11px }
+ .damage-choices button { padding:7px 9px; flex:auto }
+ #modalBody .damage-alert { flex-wrap:wrap }
+ .damage-alert button { width:100% }
+ .damage-queue-row { grid-template-columns:68px minmax(0,1fr) 12px; gap:9px; padding:9px }
+ #modalBackdrop:has(.damage-form,#damageReview) .modal-foot>button { flex:1 1 auto; font-size:14px; min-height:44px }
+}
+.damage-options { position:relative; flex:none }
+.damage-options summary { list-style:none; display:flex; align-items:center; justify-content:center; cursor:pointer; min-height:42px; font-size:14px }
+.damage-options summary::-webkit-details-marker { display:none }
+.damage-options>div {
+  position:absolute; bottom:calc(100% + 8px); right:0; z-index:5; display:grid; gap:8px;
+  width:226px; background:#fff; border-radius:14px; padding:10px; border:1px solid var(--line);
+  box-shadow:0 6px 22px #0003;
+}
+body.dark-theme .damage-options>div { background:#222b34 }
+#modalFoot .damage-options button { min-height:46px; width:100%; font-size:14px }
+#modalFoot:has(.damage-options) { position:relative; overflow:visible; gap:8px; justify-content:space-between }
+#modalFoot:has(.damage-options)>.small-button { font-size:14px }
+#inspectionShare summary { padding:10px 0; cursor:pointer }
+#damageQueue input { border:1px solid var(--dm-border); background-color:var(--dm-bg); color:var(--dm-text) }
+#modalBody #damageReview .damage-info p { color:var(--dm-text)!important }
+@media(max-width:740px){
+ #modalBackdrop #modalFoot:has(.damage-options)>button { min-width:0; padding:8px; font-size:13px; white-space:normal; flex:1 1 auto }
+ #modalFoot .damage-options { position:static }
+ #modalFoot .damage-options summary { padding:8px; font-size:13px }
+ .damage-options>div { right:12px; left:12px; width:auto; bottom:calc(100% - 3px) }
+}
+@media (hover:hover) and (pointer:fine){
+ #modalBody .damage-form .damage-pickers label:has([capture]) { display:none }
+}

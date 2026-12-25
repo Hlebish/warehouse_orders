@@ -5,7 +5,7 @@ const key=value=>String(value||'').trim().toLocaleUpperCase('ru').replace(/\s+/g
 const addressLoading='📍 Адрес: загружается…';
 const addressUnavailable='📍 Адрес временно недоступен';
 const pendingDefects=item=>(item.defects||[]).filter(defect=>!defect.decision);
-export function createInspectionItems({watch,manage,upload,getSession,showModal,closeModal,toast,getStorageAddresses,getClients=()=>[],getProducts=()=>[],decoratePhotos=()=>{},preparePhotoPreviews}){
+export function createInspectionItems({watch,manage,upload,getSession,showModal,closeModal,toast,getStorageAddresses,getClients=()=>[],getProducts=()=>[],decoratePhotos=()=>{},wireDefectForm=()=>{},preparePhotoPreviews}){
  const $=id=>document.getElementById(id);let items=[],stop=null,userId='',loaded=false,error='',sending=false;
  const addressesByBoard=new WeakMap();
  function counters(){
@@ -144,12 +144,14 @@ export function createInspectionItems({watch,manage,upload,getSession,showModal,
  async function mutate(data,button){if(button?.disabled)return;if(button)button.disabled=true;try{await manage(data);toast('Изменения сохранены.');}catch(err){toast(err.message||'Не удалось сохранить.');}finally{if(button?.isConnected)button.disabled=false;}}
  function confirmRemove(id,defectId='',status='pending'){const item=items.find(item=>item.id===id);if(!item)return;showModal('Снять товар с проверки?',`<p>Позиция <b>${escape(item.article)}</b> исчезнет из обоих списков.</p><div class="inspection-actions"><button type="button" id="inspectionCancelRemove" class="secondary-button">Назад</button><button type="button" id="inspectionConfirmRemove" class="small-button danger">Снять с проверки</button></div>`,[],'ПОДТВЕРЖДЕНИЕ');$('inspectionCancelRemove').onclick=()=>open(status);$('inspectionConfirmRemove').onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{await manage(defectId?{action:'decideDefect',id,defectId,decision:'cancel'}:{action:'remove',id});open(status);toast('Товар снят с проверки.');}catch(err){button.disabled=false;toast(err.message||'Не удалось снять товар.');}};}
  function openDefect(id){const item=items.find(item=>item.id===id);if(!item)return;let defectId=crypto.randomUUID(),photos=null,previewVersion=0;
-  showModal('Дефект товара',`<p><b>${escape(item.article)}</b> ${escape(item.name)}</p><form id="inspectionDefectForm"><div class="field"><label for="inspectionDefectText">Описание дефекта *</label><textarea id="inspectionDefectText" required maxlength="2000" placeholder="Опишите обнаруженную проблему"></textarea></div><div class="field"><label for="inspectionDefectPhotos">Фото дефекта</label><input id="inspectionDefectPhotos" type="file" accept="image/*" multiple><span class="field-hint">До 5 фотографий. После сохранения менеджер сможет принять решение.</span><div id="inspectionDefectPreview" aria-live="polite"></div></div><div class="inspection-actions"><button type="button" id="inspectionDefectBack" class="secondary-button">Назад</button><button type="submit" class="primary-button">Сохранить дефект</button></div><p id="inspectionDefectFeedback" class="inspection-feedback" role="status"></p></form>`,[],'ОСМОТР ДЕТАЛИ');
+  showModal('Дефект товара',`<p><b>${escape(item.article)}</b> ${escape(item.name)}</p><form id="inspectionDefectForm"><div class="field"><label for="inspectionDefectText">Описание дефекта *</label><textarea id="inspectionDefectText" required maxlength="2000" placeholder="Опишите обнаруженную проблему"></textarea></div><div class="field"><input aria-label="Фото дефекта" id="inspectionDefectPhotos" type="file" accept="image/*" multiple><details id="inspectionShare" hidden><summary>Поделиться до сохранения</summary><div id="inspectionDefectPreview" aria-live="polite"></div></details></div><div class="inspection-actions"><button type="button" id="inspectionDefectBack" class="secondary-button">Назад</button><button type="submit" class="primary-button">Сохранить дефект</button></div><p id="inspectionDefectFeedback" class="inspection-feedback" role="status"></p></form>`,[],'ОСМОТР ДЕТАЛИ');
+  wireDefectForm($('inspectionDefectForm'));
   $('inspectionDefectBack').onclick=()=>open();
   $('inspectionDefectPhotos').onchange=async event=>{
    photos=null;defectId=crypto.randomUUID();
    const preview=$('inspectionDefectPreview'),files=[...event.currentTarget.files],version=++previewVersion;
    preview.replaceChildren();
+   $('inspectionShare').hidden=!files.length||!preparePhotoPreviews;
    if(!files.length||!preparePhotoPreviews)return;
    preview.textContent='Подготавливаем фото…';
    try{

@@ -417,6 +417,7 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  };
  function $(id){return {modalBody:body,modalTitle:title,orderCardManagement:management}[id]||null;}
  vm.createContext(context);vm.runInContext(between('function canQuickShipOrder(', 'function orderDeliveryFields('),context);vm.runInContext(between('function orderCardIcon(', 'function openOrderActionCategory('),context);
+ vm.runInContext(between('function unresolvedOrderDefects(', 'function statOrderMatches('),context);
  vm.runInContext(between('function collectionPhotosHtml(', 'function toggleArticleCollected('),context);
  context.openOrder(order.id);
  assert.equal(modal.dataset.orderCardTab,'orderCardActions');
@@ -454,7 +455,9 @@ test('real order-card rendering retains all actions and keeps the active tab acr
  context.pendingOrderEntryFocus=null;order.articles[0].collected=false;context.state.role='manager';order.entries=[{id:'defect',kind:'defect',articleIndex:1,article:'B',text:'Скол',createdAt:'2026-12-05T12:05:00Z'}];
  context.openOrder(order.id);
  const manager=rendered.at(-1).html;
- assert.match(manager,/data-order-open-defects/);assert.match(manager,/data-action="open-manager-actions"/);
+ assert.match(manager,/class="damage-alert"[\s\S]*?data-review-id="defect">Открыть дефекты<\/button>/);
+ assert.match(manager,/data-review-id="defect">Рассмотреть дефект<\/button>/);
+ assert.match(manager,/data-action="open-manager-actions"/);
  assert.match(manager,/data-action="toggle-collected:0"/);
  assert.match(manager,/data-action="collect-gallery:0"/);
  assert.doesNotMatch(manager,/data-action="delete-order"/);

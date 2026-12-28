@@ -116,7 +116,7 @@ export function withoutPhotos(stock,groups){
  return stock.filter(item=>!covered.has(item.key));
 }
 
-export function mountLibrary({getStorageAddresses,privateCatalog,watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
+export function mountLibrary({attachPartSearch,getStorageAddresses,privateCatalog,watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
  const showAddress=getStorageAddresses&&createStorageHint(root.querySelector('#libraryAddress'),getStorageAddresses);
@@ -152,6 +152,9 @@ export function mountLibrary({getStorageAddresses,privateCatalog,watchAvailabili
  if(inStock)inStock.onclick=()=>{inStockOnly=!inStockOnly;selected='';resetPage();};
  let privateRows=[],privateReady=!privateCatalog;
  let stock=[],stockInfo='Загружаю список склада…',emptyOnly=false,catalogReady=!loadCatalog,packedReady=!watchPacked;
+ const suggestions=attachPartSearch?.(input,root.querySelector('#libraryAddress'),{
+  extraSources:()=>[stock,addresses,groups]
+ });
  if(empty)empty.onclick=()=>{emptyOnly=!emptyOnly;catalogOnly=orphanView=onlyMissing=false;selected='';resetPage();};
  if(loadCatalog){
   catalogButton.onclick=()=>{emptyOnly=false;catalogOnly=!catalogOnly;orphanView=false;selected='';resetPage();};
@@ -284,6 +287,7 @@ export function mountLibrary({getStorageAddresses,privateCatalog,watchAvailabili
   const locations=new Map(addresses.map(i=>[i.key,i.locations]));
   stock=availability===null?(watchAvailability?[]:addresses):availability.map(i=>({...i,locations:locations.get(i.key)||[]}));
   stockIndex=new Map(stock.map(i=>[i.key,i]));
+  suggestions?.refresh();
   stockInfo=availability!==null?'В наличии · '+stock.length+' арт. · импорт '+availabilityDate+(addressDate?' · адреса от '+addressDate:''):
    watchAvailability?'Загрузите остатки Avtopro. Файл «Склад» добавляет только адреса.':'Склад · '+stock.length+' арт.';
   render();
@@ -304,6 +308,7 @@ export function mountLibrary({getStorageAddresses,privateCatalog,watchAvailabili
   clearTimeout(timer);timer=null;
   if(!alive)return;
   groups=photoGroups([...orders().flatMap(o=>cache.get(o.id)?.rows||[]),...inspections,...packed,...privateRows,...catalog]);
+  suggestions?.refresh();
   render();
  }
  input.oninput=()=>{orphanView=false;selected='';resetPage();};
@@ -358,6 +363,7 @@ export function mountLibrary({getStorageAddresses,privateCatalog,watchAvailabili
  }
  refresh();
  return {sync,historyUnavailable(){if(!alive||historyReady)return;historyWarning='История заказов недоступна. Фото прототипа остаются доступны.';render();},stop(){alive=false;
+  suggestions?.close();
   showAddress?.('');
   scroller?.removeEventListener('scroll',onScroll);
   scroller?.classList.remove('library-scroll');

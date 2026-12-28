@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {suggestParts} from '../part-suggestions.mjs';
 import assert from 'node:assert/strict';
 import { canTransitionOrderStatus, statusAfterDefectDecision } from '../order-workflow.mjs';
 import { normalizeNotificationSettings, groupNotifications } from '../notification-settings.mjs';
@@ -223,4 +224,30 @@ test('defect decisions apply to one position even if article codes repeat', () =
 
 test('hidden clients do not reappear in autocomplete', () => {
   assert.deepEqual(searchClients([{name:'АМП',hiddenFromDirectory:true},{name:'АМП Киев'}],'АМП'),[{name:'АМП Киев'}]);
+});
+
+
+test('photo suggestions search all catalog rows and return the original article for a partial or mistyped code',()=>{
+  const catalog=[...Array.from({length:520},(_,i)=>({a:'TEST-'+i})),
+    {a:'APHD43070',n:'Капот правый'},
+    {a:'AP HD-4307',n:'Капот левый',b:'Honda',m:'AMP',o:'OEM-123; 8P 444-00'}];
+  const find=value=>suggestParts([catalog],value).map(item=>item.article);
+  for(const value of ['aphd4307','  ap.hd-43 07 ','4307','hd43','АРНD4307','фзрв4307',
+    '8p44400','OEM123','honda капот лев','лев amp']){
+    assert.equal(find(value)[0],'AP HD-4307',value);
+  }
+  for(const value of ['APHD4037','APHD4308','APHD407','APHHD4307']){
+    assert.ok(find(value).includes('AP HD-4307'),value);
+  }
+  assert.equal(find('APHD43070')[0],'APHD43070');
+  assert.equal(find('TEST').length,8);
+  for(const value of ['','- .','a','unknown'])assert.deepEqual(find(value),[]);
+});
+
+test('photo suggestions combine catalog, availability and photo-only articles without duplicate formatting',()=>{
+  const sources=[[{a:'FP 12-34',n:'Бампер'}],[{code:'FP1234',name:'Бампер'},{code:'FP56',name:'Фара'}],[{code:'FP 78'}]];
+  assert.deepEqual(suggestParts(sources,'fp').map(x=>x.article),['FP56','FP 78','FP 12-34']);
+  assert.equal(suggestParts(sources,'фара')[0].article,'FP56');
+  assert.equal(suggestParts([[{article:'OK-42',name:'Крыло'}]],'кр')[0].article,'OK-42');
+  assert.equal(suggestParts([[{a:'AA-42',o:'BB42'},{a:'BB-42'}]],'bb42')[0].article,'BB-42');
 });

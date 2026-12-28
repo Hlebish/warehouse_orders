@@ -42,3 +42,22 @@
  background:#3198771c;color:#126044;font-size:16px;font-weight:700;line-height:1.45;
 }
 body.dark-theme #modalBody .storage-hint:not([hidden]){color:#a0ecc9;background:#31987730}
+
+#modalBody .part-options[hidden]{display:none!important}
+#modalBody .part-options{
+ max-height:min(220px,32dvh);overflow-y:auto;overscroll-behavior:contain;
+ margin:4px 0 8px;border:1px solid #819e925e;border-radius:12px;min-width:0;
+}
+#modalBody .part-options button{
+ display:grid;gap:3px;align-content:center;justify-content:stretch;min-height:48px;
+ padding:9px 12px;width:100%;border:0;border-radius:0;text-align:left;
+ font-size:15px;line-height:1.3;overflow-wrap:anywhere;white-space:normal;
+ color:inherit;background:transparent;cursor:pointer;
+}
+#modalBody .part-options button+button{border-top:1px solid #819e923a}
+#modalBody .part-options button:is(:hover,[aria-selected=true]){background:#31987726}
+#modalBody .part-options small{
+ font-size:13px;line-height:1.35;opacity:.85;font-weight:400;
+ display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+#modalBody .part-options:not([hidden]):not([data-exact]) + .storage-hint{display:none}

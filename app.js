@@ -1,7 +1,8 @@
 import {defectFields,defectAttachments,installDefectForm,renderDefectPhotos,defectQueueRow,wireDefectQueue} from './defect-ui.mjs?v=2026.12.25.2';
 import {privatePhotos} from './private-photos.mjs';
+import {bindPartSuggestions} from './part-suggestions.mjs?v=2026.12.28.2';
 import {createStorageHint} from './storage-hint.mjs?v=2026.12.28.1';
-import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.28.1';
+import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.28.2';
 import { planPhotoCollage } from './photo-collage.mjs?v=2026.12.25.1';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
@@ -30,7 +31,7 @@ import { bindDirectChatDraft } from './direct-chat-draft.mjs?v=2026.12.03.direct
 import { buildOrderHistory, getOrderCreator, assemblyProgress, splitDefectDescription, formatDefectDescription, formatWorkflowDuration, orderWorkflowTimes, createVisibleCommentCounts } from './order-history.mjs?v=2026.12.17.1';
 import { buildStaffConversations } from './staff-conversations.mjs?v=2026.11.16.05';
 import { createForegroundSync } from './foreground-sync.mjs?v=2026.11.18.01';
-import { createInspectionItems } from './inspection-items.mjs?v=2026.12.28.1';
+import { createInspectionItems } from './inspection-items.mjs?v=2026.12.28.2';
 import { createDirectChatReceipts, observeVisibleChatMessages } from './direct-chat-receipts.mjs?v=2026.12.03.direct-chat';
 import { createDirectChatNoticeSync } from './direct-chat-notices.mjs?v=2026.12.03.01';
 import { createPhotoSharing, decoratePhotoSharing, decorateDefectPhotoActions, deliverSharedPhoto, photoDataUrl } from './photo-sharing.mjs?v=2026.12.14.3';
@@ -158,7 +159,7 @@ const inspectionItems=createInspectionItems({
  watch:(next,error)=>onSnapshot(query(collection(db,'inspectionItems'),where('status','in',['pending','checked'])),{includeMetadataChanges:true},snapshot=>next({items:snapshot.docs.map(doc=>({id:doc.id,...doc.data()})),fromCache:snapshot.metadata.fromCache}),error),
  manage:async data=>(await httpsCallable(warehouseFunctions,'manageInspectionItem')(data)).data,
  getSession:()=>signedInUser?{uid:signedInUser.uid,role:state.role,admin:canManageUsers}:null,
- getClients:()=>clients,getProducts:()=>productsCatalog,getStorageAddresses:lookupWarehouseMapAddresses,showModal,closeModal,toast,
+ getClients:()=>clients,getProducts:()=>productsCatalog,attachPartSearch,getStorageAddresses:lookupWarehouseMapAddresses,showModal,closeModal,toast,
  decoratePhotos:root=>decorateDefectPhotoActions(root,isAndroidWarehouse()),
  preparePhotoPreviews:async files=>Promise.all((await readPhotos(files)).map(photoDataUrl)),
  wireDefectForm,upload:uploadInspectionPhotos
@@ -2720,7 +2721,11 @@ function watchClients(){
   },err=>console.warn('Не удалось загрузить клиентов',err));
 }
 
-async function loadProductsCatalog(){
+let productsLoading;
+function loadProductsCatalog(){
+  return productsLoading??=readProductsCatalog().finally(()=>{productsLoading=null;});
+}
+async function readProductsCatalog(){
   if(productsLoaded||!signedInUser)return;
   try{
     const cached=sessionStorage.getItem('warehouse_products_cache');
@@ -2736,6 +2741,21 @@ async function loadProductsCatalog(){
     productsLoaded=true;
     try{sessionStorage.setItem('warehouse_products_cache',JSON.stringify(productsCatalog));}catch{}
   }catch(err){console.warn('Не удалось загрузить базу артикулов',err);}
+}
+
+function attachPartSearch(input,anchor,{extraSources,onPick}={}){
+  const uid=signedInUser?.uid;
+  let balances=[];
+  const menu=bindPartSuggestions(input,anchor,()=>[productsCatalog,...(extraSources?extraSources():[balances])],onPick);
+  loadProductsCatalog().then(()=>{if(signedInUser?.uid===uid)menu.refresh();});
+  // The library already streams availability. Other forms also need articles
+  // that are in the warehouse but absent from the general Excel catalog.
+  if(!extraSources) getDoc(doc(db,'products','photo-availability')).then(snap=>{
+    if(!input.isConnected||signedInUser?.uid!==uid)return;
+    balances=snap.data()?.items||[];
+    menu.refresh();
+  }).catch(()=>{}); // The directory and manual entry work without stock data.
+  return menu;
 }
 
 function productSearch(text){
@@ -3100,7 +3120,7 @@ function productRange(prefix){
 }
 async function openPhotoLibrary(){
  showModal('База фотографий',`<section id="photoLibrary">
-  <div class="directory-toolbar"><label class="search-box">⌕ <input placeholder="Найти артикул" aria-label="Поиск по артикулу"></label>
+  <div class="directory-toolbar"><label class="search-box">⌕ <input placeholder="Артикул или название" aria-label="Поиск по артикулу или названию"></label>
   <button type="button" class="small-button" data-catalog>Каталог Excel</button></div>
   <div id="libraryAddress" class="storage-hint" aria-live="polite" aria-atomic="true" hidden></div>
   <div class="publication-tools">
@@ -3150,7 +3170,7 @@ async function openPhotoLibrary(){
   };
  }
  const library=mountLibrary({
-  getStorageAddresses:lookupWarehouseMapAddresses,
+  attachPartSearch,getStorageAddresses:lookupWarehouseMapAddresses,
   privateCatalog:privatePhotos({
    root,mapLimited,loadZip:ensureXlsxLoaded,
    watch:(next,error)=>onSnapshot(productRange('photo-index-'),snap=>next(snap.docs.flatMap(d=>d.data().items)),error),
@@ -7133,7 +7153,7 @@ function showPackedItems(){
  const uid=signedInUser.uid,name=profileName||'Склад';
  showModal('Проверено',`<section id="packedPanel">
   <div class="field"><label for="packedArticle">Артикул</label>
-   <input id="packedArticle" maxlength="120" placeholder="Введите артикул" autocomplete="off" autocapitalize="characters"></div>
+   <input id="packedArticle" maxlength="120" placeholder="Часть артикула или название" autocomplete="off" autocapitalize="characters"></div>
   <div id="packedAddress" class="storage-hint" aria-live="polite" aria-atomic="true" hidden></div>
   <div class="packed-actions"><button type="button" class="primary-button" id="packedCamera">📷 Сфотографировать</button>
    <button type="button" class="secondary-button" id="packedGallery">Из галереи</button></div>
@@ -7144,6 +7164,7 @@ function showPackedItems(){
  const field=$('packedArticle'),camera=$('packedCamera'),gallery=$('packedGallery');
  const list=$('packedList'),count=$('packedCount'),status=$('packedStatus');
  const showAddress=createStorageHint($('packedAddress'),lookupWarehouseMapAddresses);
+ const suggestions=attachPartSearch(field,$('packedAddress'));
  field.oninput=()=>showAddress(field.value);
  const pending=collection(db,'packedItems');
  const stop=onSnapshot(query(pending,orderBy('createdAt','desc')),snap=>{
@@ -7156,7 +7177,7 @@ function showPackedItems(){
     ${state.role==='warehouse'||canManageUsers||row.uid===uid?`<button type="button" class="small-button danger" data-unpack="${esc(item.id)}">Убрать</button>`:''}</div>`;
   }).join('')||'<p class="field-hint">Нет отложенных деталей</p>';
  },()=>{list.textContent='Не удалось загрузить список. Проверьте доступ и подключение.';});
- modal.stopPacked=()=>{showAddress('');stop();delete modal.stopPacked;};
+ modal.stopPacked=()=>{suggestions.close();showAddress('');stop();delete modal.stopPacked;};
  list.onclick=async event=>{
   const remove=event.target.closest('[data-unpack]');
   if(!remove||!confirm('Убрать эту деталь из отложенных?'))return;
@@ -7182,7 +7203,7 @@ function showPackedItems(){
      assertPhotoSession(uid);
      if(!url)throw Error('Пустое фото');
      await setDoc(doc(pending,id),{article,photo:url,uid,name,createdAt:serverTimestamp()});
-     field.value='';showAddress('');
+     field.value='';suggestions.close();showAddress('');
      status.textContent=article+' · отложено';
      if(!field.isConnected||modal.hidden)toast(status.textContent);
     }catch(error){
@@ -7195,7 +7216,7 @@ function showPackedItems(){
  }
  camera.onclick=()=>pick(true);
  gallery.onclick=()=>pick(false);
- field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();camera.click();}};
+ field.onkeydown=e=>{if(e.key==='Enter'&&!e.defaultPrevented&&!e.isComposing){e.preventDefault();camera.click();}};
 }
 $('packedButton')?.addEventListener('click',showPackedItems);
 

@@ -6,7 +6,7 @@ const key=value=>String(value||'').trim().toLocaleUpperCase('ru').replace(/\s+/g
 const addressLoading='📍 Адрес: загружается…';
 const addressUnavailable='📍 Адрес временно недоступен';
 const pendingDefects=item=>(item.defects||[]).filter(defect=>!defect.decision);
-export function createInspectionItems({watch,manage,upload,getSession,showModal,closeModal,toast,getStorageAddresses,getClients=()=>[],getProducts=()=>[],decoratePhotos=()=>{},wireDefectForm=()=>{},preparePhotoPreviews}){
+export function createInspectionItems({watch,manage,upload,getSession,showModal,closeModal,toast,getStorageAddresses,getClients=()=>[],getProducts=()=>[],attachPartSearch,decoratePhotos=()=>{},wireDefectForm=()=>{},preparePhotoPreviews}){
  const $=id=>document.getElementById(id);let items=[],stop=null,userId='',loaded=false,error='',sending=false;
  const addressesByBoard=new WeakMap();
  function counters(){
@@ -120,14 +120,23 @@ export function createInspectionItems({watch,manage,upload,getSession,showModal,
    showModal('Дефекты на проверке','<div id="inspectionBoard" data-inspection-view="defects"><p id="inspectionLoadStatus" class="field-hint" role="status" hidden></p><div id="inspectionDefectList" class="inspection-list"></div></div>',[],'ОСМОТР ДЕТАЛЕЙ');
    bindBoardActions(status);render();return;
   }
-  const clients=getClients(),products=getProducts();
-  showModal('Товар на проверку',`<div id="inspectionBoard"><div class="inspection-toolbar"><p>Осмотр деталей перед заказом. Артикул обязателен, остальные поля — по желанию.</p><button type="button" id="inspectionAdd" class="primary-button">＋ Добавить товар</button></div><details id="inspectionAddPanel" class="inspection-add-panel"><summary>Добавление товара</summary><form id="inspectionAddForm"><div class="form-grid"><div class="field"><label for="inspectionArticle">Артикул *</label><input id="inspectionArticle" required maxlength="160" list="inspectionArticles" autocomplete="off" placeholder="Например, APMA2506"><datalist id="inspectionArticles">${products.slice(0,500).map(p=>`<option value="${escape(p.article)}">${escape(p.name||'')}</option>`).join('')}</datalist><div id="inspectionAddress" class="storage-hint" aria-live="polite" aria-atomic="true" hidden></div></div><div class="field"><label for="inspectionName">Наименование</label><input id="inspectionName" maxlength="200" placeholder="Крыло, капот…"></div><div class="field"><label for="inspectionClient">Клиент</label><input id="inspectionClient" maxlength="200" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="inspectionClientSuggestions" placeholder="Необязательно"><div id="inspectionClientSuggestions" class="inspection-client-suggestions" role="listbox" aria-label="Подсказки по имени клиента" hidden></div></div></div><div class="inspection-actions"><button type="submit" class="primary-button">Добавить на проверку</button><span class="inspection-feedback" id="inspectionAddFeedback" role="status"></span></div></form></details><p id="inspectionLoadStatus" class="field-hint" role="status" hidden></p><div class="inspection-columns">${['pending','checked'].map(s=>`<section class="inspection-column" id="inspectionColumn-${s}"><h3>${s==='pending'?'На проверку':'Проверенные'} <span id="inspectionCount-${s}">0</span></h3><div id="inspectionList-${s}" class="inspection-list"></div></section>`).join('')}</div></div>`,[],'ОСМОТР ДЕТАЛЕЙ');
+  const clients=getClients();
+  showModal('Товар на проверку',`<div id="inspectionBoard"><div class="inspection-toolbar"><p>Осмотр деталей перед заказом. Артикул обязателен, остальные поля — по желанию.</p><button type="button" id="inspectionAdd" class="primary-button">＋ Добавить товар</button></div><details id="inspectionAddPanel" class="inspection-add-panel"><summary>Добавление товара</summary><form id="inspectionAddForm"><div class="form-grid"><div class="field"><label for="inspectionArticle">Артикул *</label><input id="inspectionArticle" required maxlength="160" autocomplete="off" placeholder="Часть артикула или название"><div id="inspectionAddress" class="storage-hint" aria-live="polite" aria-atomic="true" hidden></div></div><div class="field"><label for="inspectionName">Наименование</label><input id="inspectionName" maxlength="200" placeholder="Крыло, капот…"></div><div class="field"><label for="inspectionClient">Клиент</label><input id="inspectionClient" maxlength="200" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="inspectionClientSuggestions" placeholder="Необязательно"><div id="inspectionClientSuggestions" class="inspection-client-suggestions" role="listbox" aria-label="Подсказки по имени клиента" hidden></div></div></div><div class="inspection-actions"><button type="submit" class="primary-button">Добавить на проверку</button><span class="inspection-feedback" id="inspectionAddFeedback" role="status"></span></div></form></details><p id="inspectionLoadStatus" class="field-hint" role="status" hidden></p><div class="inspection-columns">${['pending','checked'].map(s=>`<section class="inspection-column" id="inspectionColumn-${s}"><h3>${s==='pending'?'На проверку':'Проверенные'} <span id="inspectionCount-${s}">0</span></h3><div id="inspectionList-${s}" class="inspection-list"></div></section>`).join('')}</div></div>`,[],'ОСМОТР ДЕТАЛЕЙ');
   let draftId=crypto.randomUUID();$('inspectionAdd').addEventListener('click',()=>{$('inspectionAddPanel').open=true;$('inspectionArticle').focus();});
   bindClientSuggestions($('inspectionClient'),$('inspectionClientSuggestions'),clients);
   const showAddress=createStorageHint($('inspectionAddress'),getStorageAddresses);
   $('inspectionArticle').addEventListener('input',event=>showAddress(event.target.value));
   $('inspectionAddForm').addEventListener('reset',()=>showAddress(''));
-  $('inspectionArticle').addEventListener('change',()=>{const product=products.find(p=>key(p.article)===key($('inspectionArticle').value));if(product&&!$('inspectionName').value)$('inspectionName').value=product.name||'';});
+  const articleInput=$('inspectionArticle'),nameInput=$('inspectionName');
+  let suggestedName='';
+  function fillName(product){
+   if(!nameInput.value||nameInput.value===suggestedName){
+    suggestedName=String(product?.n||product?.name||'').slice(0,200);
+    nameInput.value=suggestedName;
+   }
+  }
+  attachPartSearch?.(articleInput,$('inspectionAddress'),{onPick:fillName});
+  articleInput.addEventListener('change',()=>fillName(getProducts().find(p=>key(p.a||p.article)===key(articleInput.value))));
   $('inspectionAddForm').addEventListener('submit',async event=>{event.preventDefault();if(sending)return;const form=event.currentTarget;if(!form.reportValidity())return;
    const article=$('inspectionArticle').value.trim();if(!article){$('inspectionAddFeedback').textContent='Укажите артикул.';return;}
    const client=$('inspectionClient').value.trim(),person=clients.find(c=>key(c.name)===key(client)),button=form.querySelector('[type="submit"]'),feedback=$('inspectionAddFeedback');sending=true;button.disabled=true;feedback.textContent='Сохраняем…';

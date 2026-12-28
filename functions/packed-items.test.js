@@ -79,7 +79,7 @@ test('warehouse capture saves a rotated photo and article, without requiring an 
  const controls={packedAddress:{isConnected:true,closest:()=>null},packedArticle:{value:'  FP 1704 F2-P  ',isConnected:true},packedButton:{addEventListener(){}}};
  let picker,saved,opened=0,stopped=0;
  const context={
-  createStorageHint,lookupWarehouseMapAddresses:async ([article])=>new Map([[article,'📍 S2-C-4, S4-J-9']]),
+  attachPartSearch:()=>({close(){}}),createStorageHint,lookupWarehouseMapAddresses:async ([article])=>new Map([[article,'📍 S2-C-4, S4-J-9']]),
   $:id=>controls[id]??={},state:{role:'warehouse'},signedInUser:{uid:'worker'},profileName:'Склад',
   showModal:()=>opened++,button(){},modal:{hidden:false},db:{},collection:(_,name)=>name,
   onSnapshot:()=>()=>stopped++,query(){},orderBy(){},doc:(name,id)=>name+'/'+id,

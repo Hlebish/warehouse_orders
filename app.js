@@ -4934,7 +4934,7 @@ async function loadCurrentChatPeople(){
 }
 
 function startChatReply(messageId){
-  const message=chatMessages.find(m=>m.id===messageId);
+  const message=findChatMessage(messageId);
   if(!message)return;
   chatReplyTo=message;
   const preview=$('chatReplyPreview');
@@ -5091,19 +5091,28 @@ function insertChatMention(token){
 }
 async function toggleChatLike(messageId){
   if(!signedInUser||!messageId)return;
-  const message=[...chatMessages,...olderChatMessages].find(m=>m.id===messageId);
+  const message=findChatMessage(messageId),viewerId=signedInUser.uid;
   if(!message)return;
-  let added=false;
+  let added=false,updatedLikes;
   try{
     await runTransaction(db,async tx=>{
       const ref=doc(db,'chatMessages',messageId),snap=await tx.get(ref);
       if(!snap.exists())throw new Error('Сообщение уже удалено');
       const likes=Array.isArray(snap.data().likes)?snap.data().likes:[];
-      added=!likes.includes(signedInUser.uid);
-      tx.update(ref,{likes:added?arrayUnion(signedInUser.uid):arrayRemove(signedInUser.uid)});
+      added=!likes.includes(viewerId);
+      updatedLikes=added?[...likes,viewerId]:likes.filter(id=>id!==viewerId);
+      tx.update(ref,{likes:added?arrayUnion(viewerId):arrayRemove(viewerId)});
     });
-    if(added&&message.authorId&&message.authorId!==signedInUser.uid)await queuePush('Вам поставили лайк',profileName+' понравилось ваше сообщение: '+((message.text||'📷 Фото').slice(0,160)),signedInUser.uid,'','chat','likes',message.authorId);
+    if(signedInUser?.uid!==viewerId)return;
+    updateOlderChatMessage(message,{likes:updatedLikes});
+    if(added&&message.authorId&&message.authorId!==viewerId)await queuePush('Вам поставили лайк',profileName+' понравилось ваше сообщение: '+((message.text||'📷 Фото').slice(0,160)),signedInUser.uid,'','chat','likes',message.authorId);
   }catch(err){console.error('Не удалось изменить реакцию',err);toast('Не удалось сохранить реакцию. Проверьте доступ к Firestore.');}
+}
+// Paged history isn't subscribed. Reflect confirmed changes in this session only.
+function updateOlderChatMessage(message,patch){
+  if(!message||!olderChatMessages.includes(message))return;
+  Object.assign(message,patch);
+  renderChatMessages({preserveScroll:true});
 }
 async function editChatMessage(id){
   const message=findChatMessage(id);
@@ -5113,12 +5122,21 @@ async function editChatMessage(id){
   const text=next.trim();
   if(!text&&!message.photos?.length){toast('Нельзя оставить пустое сообщение без фото.');return;}
   if(text.length>1000){toast('Максимум 1000 символов.');return;}
-  try{await updateDoc(doc(db,'chatMessages',id),{text,editedAt:isoNow()});toast('Сообщение изменено.');}
+  const patch={text,editedAt:isoNow()};
+  try{await updateDoc(doc(db,'chatMessages',id),patch);updateOlderChatMessage(message,patch);toast('Сообщение изменено.');}
   catch(err){console.error('Не удалось изменить сообщение',err);toast('Не удалось изменить сообщение. Проверьте правила Firestore.');}
 }
 async function acknowledgeUrgentChatMessage(messageId){
   if(!signedInUser||!messageId)return;
-  try{await updateDoc(doc(db,'chatMessages',messageId),{urgentAckBy:arrayUnion(signedInUser.uid)});await deleteDoc(doc(db,'chatUnread',signedInUser.uid+'_'+messageId)).catch(()=>{});toast('Получение срочного обращения подтверждено.');}
+  const message=findChatMessage(messageId),viewerId=signedInUser.uid;
+  try{
+    await updateDoc(doc(db,'chatMessages',messageId),{urgentAckBy:arrayUnion(viewerId)});
+    if(signedInUser?.uid!==viewerId)return;
+    const confirmed=Array.isArray(message?.urgentAckBy)?message.urgentAckBy:[];
+    updateOlderChatMessage(message,{urgentAckBy:[...new Set([...confirmed,viewerId])]});
+    await deleteDoc(doc(db,'chatUnread',viewerId+'_'+messageId)).catch(()=>{});
+    toast('Получение срочного обращения подтверждено.');
+  }
   catch(err){console.error('Не удалось подтвердить срочное обращение',err);toast('Не удалось подтвердить получение. Проверьте соединение.');}
 }
 function findChatMessage(id){return [...chatMessages,...olderChatMessages].find(m=>m.id===id);}
@@ -5426,8 +5444,11 @@ function showChatReaders(id){
   document.addEventListener('keydown',onKey);
 }
 function normalizeChatMessageDoc(d){
-  const data=d.data()||{};
-  return {id:d.id,...data,hasPendingWrites:d.metadata?.hasPendingWrites===true,source:'chat-message',text:String(data.text??data.message??data.content??''),authorName:data.authorName??data.author??data.userName??'Сотрудник',createdAt:data.createdAt??data.timestamp??data.sentAt??data.date,photos:Array.isArray(data.photos)?data.photos:(Array.isArray(data.images)?data.images:[])};
+  const data=d.data()||{},hasPendingWrites=d.metadata?.hasPendingWrites===true;
+  // Receipts, edits and likes also set hasPendingWrites. Only a newly
+  // created message has an unresolved server timestamp on createdAt.
+  const estimated=hasPendingWrites&&data.createdAt==null?d.data({serverTimestamps:'estimate'})?.createdAt:null;
+  return {id:d.id,...data,hasPendingWrites,sending:estimated!=null,source:'chat-message',text:String(data.text??data.message??data.content??''),authorName:data.authorName??data.author??data.userName??'Сотрудник',createdAt:data.createdAt??estimated??data.timestamp??data.sentAt??data.date,photos:Array.isArray(data.photos)?data.photos:(Array.isArray(data.images)?data.images:[])};
 }
 async function loadOlderChatMessages(){
   if(loadingOlderChatMessages||!hasOlderChatMessages||!$('chatMessages'))return;
@@ -5437,6 +5458,7 @@ async function loadOlderChatMessages(){
     if(chatOldestCursor){
       const olderQuery=query(collection(db,'chatMessages'),where('createdAt','>=',new Date(0)),where('createdAt','<=',new Date('9999-12-31T23:59:59.999Z')),orderBy('createdAt','desc'),startAfter(chatOldestCursor),limit(50));
       const snap=await getDocs(olderQuery);
+      if($('chatMessages')!==box)return;
       if(!snap.empty){
         chatPendingScrollRestore={top:box.scrollTop,height:box.scrollHeight};
         const known=new Set([...chatMessages,...olderChatMessages].map(m=>m.id));
@@ -5455,6 +5477,7 @@ async function loadOlderChatMessages(){
       chatLegacyHistoryLoading=true;
       const legacyQuery=query(collection(db,'chatMessages'),orderBy(documentId()),...(chatLegacyHistoryCursor?[startAfter(chatLegacyHistoryCursor)]:[]),limit(50));
       const legacySnap=await getDocs(legacyQuery);
+      if($('chatMessages')!==box)return;
       const known=new Set([...chatMessages,...olderChatMessages].map(m=>m.id));
       const legacy=legacySnap.docs.filter(d=>{
         const canonical=d.data()?.createdAt;
@@ -5469,7 +5492,7 @@ async function loadOlderChatMessages(){
       renderChatMessages();
     }
   }catch(err){console.error('Не удалось загрузить старые сообщения чата',err);toast('Не удалось загрузить старые сообщения. Проверьте соединение.');}
-  finally{chatLegacyHistoryLoading=false;loadingOlderChatMessages=false;}
+  finally{if($('chatMessages')===box){chatLegacyHistoryLoading=false;loadingOlderChatMessages=false;}}
 }
 // Register chat-menu dismissal handlers once, not once for every rendered message.
 document.addEventListener('click',event=>{
@@ -5486,6 +5509,7 @@ function renderChatMessages(options={}){
   if(!box)return;
   const wasAtBottom=typeof options.wasAtBottom==='boolean'?options.wasAtBottom:box.scrollHeight-box.clientHeight-box.scrollTop<80;
   const previousScrollTop=Number.isFinite(options.oldTop)?options.oldTop:box.scrollTop;
+  const menuId=box.querySelector?.('.chat-message-menu[open]')?.closest('[data-group-message-id]')?.dataset.groupMessageId;
   const queryText=chatFilterText.toLocaleLowerCase('ru');
   const activeChatFilter=$('chatFilter')?.value||chatFilterMode||'all';
   const orderCommentMessages=(activeChatFilter==='all'||activeChatFilter==='orders'?state.orders:[]).flatMap(o=>(o.entries||[]).filter(e=>e.kind==='comment'&&String(e.text||'').trim()).map(e=>({id:'order-comment-'+o.id+'-'+e.id,source:'order-comment',orderId:o.id,orderNumber:o.number,client:o.client||'',authorName:e.author||'Сотрудник',text:e.text||'',createdAt:e.createdAt||o.createdAt,photos:Array.isArray(e.photos)?e.photos:[]}))).sort((x,y)=>{const time=v=>v?.toMillis?v.toMillis():new Date(v||0).getTime();return time(y.createdAt)-time(x.createdAt)}).slice(0,30);
@@ -5525,13 +5549,18 @@ function renderChatMessages(options={}){
 
       const roleMeta=({admin:{label:'Администратор',icon:'⚙',tone:'admin'},administrator:{label:'Администратор',icon:'⚙',tone:'admin'},warehouse:{label:'Кладовщик',icon:'▦',tone:'warehouse'},manager:{label:'Менеджер',icon:'↗',tone:'manager'},chief_accountant:{label:'Главный бухгалтер',icon:'₴',tone:'chief-accountant'},accountant:{label:'Бухгалтер',icon:'▤',tone:'accountant'},director:{label:'Директор',icon:'♛',tone:'director'}})[m.authorRole]||{label:'Сотрудник',icon:'•',tone:'unknown'};
       const roleBadge='<span class="chat-role-badge chat-role-'+roleMeta.tone+'" title="'+esc(roleMeta.label)+'"><span aria-hidden="true">'+roleMeta.icon+'</span>'+esc(roleMeta.label)+'</span>';
-      return chatDayDivider+'<article class="chat-message chat-author-role-'+roleMeta.tone+' '+(mine?'mine':'')+'" data-group-message-id="'+esc(m.id)+'"><div class="chat-bubble-head"><div class="chat-bubble-author"><b>'+esc(chatDisplayName(m.authorName))+'</b><span class="chat-bubble-role">'+esc(roleMeta.label)+'</span></div><time title="'+esc(fmtDateTime(m.createdAt))+'">'+esc(chatTime(m.createdAt))+'</time></div>'+replyHtml+'<div class="chat-message-text">'+renderChatText(m.text)+'</div>'+(m.editedAt?'<small class="chat-edited-label">изменено</small>':'')+photoHtml+(m.isUrgent?'<div class="chat-urgent-banner">🚨 СРОЧНОЕ ОБРАЩЕНИЕ</div>':'')+(m.hasPendingWrites?'<div class="chat-message-actions"><small class="chat-edited-label" role="status">Отправляется…</small></div>':'<div class="chat-message-actions">'+likeHtml+menuHtml+receipt+urgentAckButton+'</div>')+'</article>';
+      return chatDayDivider+'<article class="chat-message chat-author-role-'+roleMeta.tone+' '+(mine?'mine':'')+'" data-group-message-id="'+esc(m.id)+'"><div class="chat-bubble-head"><div class="chat-bubble-author"><b>'+esc(chatDisplayName(m.authorName))+'</b><span class="chat-bubble-role">'+esc(roleMeta.label)+'</span></div><time title="'+esc(fmtDateTime(m.createdAt))+'">'+esc(chatTime(m.createdAt))+'</time></div>'+replyHtml+'<div class="chat-message-text">'+renderChatText(m.text)+'</div>'+(m.editedAt?'<small class="chat-edited-label">изменено</small>':'')+photoHtml+(m.isUrgent?'<div class="chat-urgent-banner">🚨 СРОЧНОЕ ОБРАЩЕНИЕ</div>':'')+(mine&&m.sending?'<div class="chat-message-actions"><small class="chat-edited-label" role="status">Отправляется…</small></div>':'<div class="chat-message-actions">'+likeHtml+menuHtml+receipt+urgentAckButton+'</div>')+'</article>';
     }).join('');
+    if(menuId){
+      const card=[...box.querySelectorAll('[data-group-message-id]')].find(node=>node.dataset.groupMessageId===menuId);
+      const menu=card?.querySelector('.chat-message-menu');
+      if(menu)menu.open=true;
+    }
     decoratePhotoSharing(box);
     if(chatPendingScrollRestore){box.scrollTop=chatPendingScrollRestore.top+(box.scrollHeight-chatPendingScrollRestore.height);chatPendingScrollRestore=null;}
     else if(options.preserveScroll){
       if(options.scrollToNew){box.scrollTop=box.scrollHeight;requestAnimationFrame(()=>{box.scrollTop=box.scrollHeight;});}
-      else box.scrollTop=previousScrollTop+(box.scrollHeight-(Number(options.oldHeight)||box.scrollHeight));
+      else box.scrollTop=wasAtBottom?box.scrollHeight:previousScrollTop;
     }else if(wasAtBottom){
       const scrollChatToBottom=()=>{box.scrollTop=box.scrollHeight;};
       scrollChatToBottom();
@@ -6022,18 +6051,44 @@ function openChat(sourceMessageId=''){
   window.addEventListener('online',retryMentions);
   window.addEventListener('warehouse-app-resumed',retryMentions);
   document.addEventListener('visibilitychange',retryMentions);
-  const unsubscribeMessages=onSnapshot(recentChatQuery,snap=>{
+  let receivedSnapshot=false;
+  const unsubscribeMessages=onSnapshot(recentChatQuery,{includeMetadataChanges:true},snap=>{
+    if($('chatMessages')!==groupBox||signedInUser?.uid!==viewerId)return;
+    // A write acknowledgement often only changes metadata. Keep the existing
+    // cards (including open menus) and refresh the visibility observer's data.
+    if(receivedSnapshot&&!snap.docChanges().length){
+      const live=new Map(chatMessages.map(m=>[m.id,m]));
+      for(const d of snap.docs){
+        const message=live.get(d.id);
+        if(message)message.hasPendingWrites=d.metadata.hasPendingWrites;
+      }
+      mentionVisibility.refresh();
+      return;
+    }
+    receivedSnapshot=true;
     const next=snap.docs.map(normalizeChatMessageDoc).filter(m=>String(m.text||'').trim()||m.photos.length).sort((x,y)=>{const date=v=>{if(v?.toMillis)return v.toMillis();if(v instanceof Date)return v.getTime();if(typeof v==='number')return v;const parsed=Date.parse(v||'');return Number.isFinite(parsed)?parsed:0;};return date(x.createdAt)-date(y.createdAt)||String(x.id).localeCompare(String(y.id));});
     const box=$('chatMessages');
-    const oldTop=box?.scrollTop||0, oldHeight=box?.scrollHeight||0;
+    const oldTop=box?.scrollTop||0;
     const wasAtBottom=!!box&&(box.scrollHeight-box.clientHeight-box.scrollTop<80);
     const previousIds=new Set([...chatMessages,...olderChatMessages].map(m=>m.id));
     const hasNewIncoming=next.some(m=>!previousIds.has(m.id)&&m.authorId!==signedInUser?.uid);
-    for(const m of next)pendingGroupMessages.delete(m.id);
-    chatMessages=[...next,...pendingGroupMessages.values()];
+    const nextIds=new Set(next.map(m=>m.id));
+    for(const m of next)if(!m.sending)pendingGroupMessages.delete(m.id);
+    // Keep messages that roll out of the 50-row subscription, and prefer
+    // live data when a previously paged or linked message enters it.
+    olderChatMessages=olderChatMessages.filter(m=>!nextIds.has(m.id));
+    if(snap.docs.length===50){
+      const cutoff=next[0]?.createdAt;
+      const millis=t=>t?.toMillis?.()??new Date(t).getTime();
+      for(const m of chatMessages){
+        if(!nextIds.has(m.id)&&!pendingGroupMessages.has(m.id)&&!m.sending&&millis(m.createdAt)<=millis(cutoff))
+          olderChatMessages.push(m);
+      }
+    }
+    chatMessages=[...next,...[...pendingGroupMessages.values()].filter(m=>!nextIds.has(m.id))];
     if(!chatOldestCursor&&snap.docs.length===50)chatOldestCursor=snap.docs.at(-1);
     hasOlderChatMessages=snap.docs.length===50||!chatLegacyHistoryLoaded;
-    renderChatMessages({preserveScroll:true,oldTop,oldHeight,wasAtBottom,scrollToNew:hasNewIncoming&&wasAtBottom});
+    renderChatMessages({preserveScroll:true,oldTop,wasAtBottom,scrollToNew:hasNewIncoming&&wasAtBottom});
     markChatMessagesRead(chatMessages);
     if(sourceToFocus){
       const id=sourceToFocus;sourceToFocus='';
@@ -6054,7 +6109,7 @@ function openChat(sourceMessageId=''){
     }
     // If fewer than 50 canonical messages exist, load legacy history immediately
     // so an otherwise non-scrollable empty/short chat still shows its old messages.
-    if(snap.docs.length<50&&!chatLegacyHistoryLoaded)requestAnimationFrame(()=>loadOlderChatMessages());
+    if(snap.docs.length<50&&!chatLegacyHistoryLoaded)requestAnimationFrame(()=>{if($('chatMessages')===groupBox)loadOlderChatMessages();});
   },err=>{
     console.error('Не удалось загрузить общий чат',err);
     const box=$('chatMessages');
@@ -6149,7 +6204,7 @@ function openChat(sourceMessageId=''){
         ...(!isUrgent&&replyTarget?{replyToId:replyTarget.id,replyToAuthorId:replyTarget.authorId,replyToAuthorName:replyTarget.authorName||'Сотрудник',replyToText:(replyTarget.text||'📷 Фото').slice(0,300)}:{})
       };
       if(groupIsCurrent()&&!chatMessages.some(item=>item.id===messageId)){
-        const pending={...message,id:messageId,createdAt:new Date(),source:'chat-message',hasPendingWrites:true};
+        const pending={...message,id:messageId,createdAt:new Date(),source:'chat-message',hasPendingWrites:true,sending:true};
         pendingGroupMessages.set(messageId,pending);chatMessages.push(pending);
         renderChatMessages({preserveScroll:true,scrollToNew:true});
       }
@@ -6158,7 +6213,13 @@ function openChat(sourceMessageId=''){
       // The server sends both broadcast and addressed notifications independently.
       if(!groupIsCurrent())return;
       const pending=pendingGroupMessages.get(messageId);
-      if(pending){pending.hasPendingWrites=false;renderChatMessages({preserveScroll:true,scrollToNew:true});}
+      if(pending){
+        pending.hasPendingWrites=false;
+        pending.sending=false;
+        const displayed=chatMessages.find(m=>m.id===messageId);
+        if(displayed)displayed.sending=false;
+        renderChatMessages({preserveScroll:true});
+      }
       const urgentToggle=$('chatUrgent');if(urgentToggle)urgentToggle.checked=false;
       chatComposer.clear();chatComposer.setStatus('Сообщение отправлено.');
       cancelChatReply();

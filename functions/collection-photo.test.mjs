@@ -557,3 +557,63 @@ test('Photo search shows exact addresses independently of photos, discarding lat
   assert.deepEqual(calls,['AX01','AX02','ERR']);
  }finally{gallery.stop();}
 });
+
+test('four units accept four gallery images together and retain them on later additions',async()=>{
+ const {ctx,order,inputs,writes}=setup();
+ order.articles[0].quantity=4;
+ ctx.uploadPhotos=async(id,entry,files)=>files.map(f=>'https://photo/'+f.name);
+ ctx.toggleArticleCollected(0,'gallery');
+ assert.equal(inputs[0].multiple,true);
+ inputs[0].files=['one','two','three','four'].map(name=>({name}));
+ await inputs[0].onchange();
+ assert.equal(order.status,'Собран');
+ assert.equal(writes.filter(w=>w.e.articleIndex===0).length,1);
+ const urls=()=>Array.from(ctx.collectionPhotoUrls(order,order.articles[0],0));
+ assert.deepEqual(urls(),inputs[0].files.map(f=>'https://photo/'+f.name));
+ const snapshot=ctx.normalizeArticles(order.articles);
+ await ctx.saveCollection('a',0,snapshot,'worker','Склад',[{file:{name:'extra'},turns:0}],{append:true});
+ assert.equal(order.status,'Собран');
+ assert.equal(order.articles[0].collected,true);
+ assert.equal(urls().length,5);
+ assert.equal(writes.filter(w=>w.e.text.startsWith('Заказ собран')).length,1);
+ assert.equal(buildOrderHistory(order).filter(event=>event.entry?.photos?.length).length,2);
+});
+test('collection batches respect five photos per entry and a failed group never marks the line',async()=>{
+ const {ctx,order,writes}=setup();
+ order.articles[0].quantity=7;
+ const shots=Array.from({length:7},(_,i)=>({file:{i},turns:i%4}));
+ const snapshot=ctx.normalizeArticles(order.articles);
+ const ids=[];
+ let fail=true;
+ ctx.uploadPhotos=async(id,entry,files,{turns})=>{
+  assert.ok(files.length<=5);
+  assert.deepEqual(Array.from(turns),files.map(f=>f.i%4));
+  if(fail&&files[0].i===5)throw Error('offline');
+  return files.map(f=>'https://photo/'+f.i);
+ };
+ const save=()=>ctx.saveCollection('a',0,snapshot,'worker','Склад',shots,{ids});
+ await save();
+ assert.equal(writes.length,0);
+ assert.equal(order.articles[0].collected,false);
+ const previous=ids.slice();
+ fail=false;
+ await save();
+ assert.deepEqual(ids,previous);
+ assert.deepEqual(writes.filter(w=>w.e.articleIndex===0).map(w=>w.e.photos.length),[5,2]);
+ assert.equal(order.status,'Собран');
+ assert.equal(ctx.collectionPhotoUrls(order,order.articles[0],0).length,7);
+});
+test('a quantity change or an incomplete upload prevents batch confirmation',async()=>{
+ const {ctx,order,writes,inputs}=setup();
+ order.articles[0].quantity=4;
+ ctx.toggleArticleCollected(0,'gallery');
+ inputs[0].files=[{},{},{},{}];
+ await inputs[0].onchange();
+ assert.equal(writes.length,0);
+ ctx.toggleArticleCollected(0,'gallery');
+ inputs[1].files=inputs[0].files;
+ ctx.uploadPhotos=async()=>{order.articles[0].quantity=2;return ['a','b','c','d'];};
+ await inputs[1].onchange();
+ assert.equal(writes.length,0);
+ assert.equal(order.articles[0].collected,false);
+});

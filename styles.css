@@ -9506,3 +9506,20 @@ body.dark-theme .order-create-access-error{background:#35191e;color:#fecaca;bord
   }
   .orders-panel #ordersBody .order-payment-cell::before { content:"Оплата · "; }
 }
+
+/* Review several shots of one order line before changing its status. */
+.collection-batch [hidden]{display:none!important}
+.collection-batch{overflow:auto;overscroll-behavior:contain}
+.collection-batch strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.collection-batch p,.collection-batch small{display:block;margin:6px 0 0;color:#c4dafb;font-size:14px;line-height:1.35}
+.collection-batch small:empty{display:none}
+.collection-batch .shot-frame{height:clamp(100px,100dvh - 390px,52dvh);text-align:center}
+.collection-batch .shot-frame img{cursor:zoom-in}
+.collection-batch .shot-strip{gap:6px;overflow-x:auto;padding:2px;overscroll-behavior:contain}
+.collection-batch .shot-strip button{flex:0 0 56px;height:56px;padding:2px;overflow:hidden}
+.collection-batch .shot-strip button[aria-pressed=true]{background:#154081;border:2px solid #83b8ff}
+.collection-batch .shot-strip img{display:block;width:100%;height:100%;object-fit:cover;border-radius:6px}
+.collection-batch button{font-size:14px;min-width:0;padding:4px}
+.collection-batch .shot-edit button:last-child{color:#ffa8a8}
+.collection-batch>div:last-child button:last-child{flex:1.65}
+.collection-count{display:block;margin-top:6px}

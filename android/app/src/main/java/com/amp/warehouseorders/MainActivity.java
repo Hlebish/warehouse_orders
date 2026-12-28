@@ -256,6 +256,9 @@ public class MainActivity extends AppCompatActivity {
                             && view.getUrl() != null && view.getUrl().startsWith(SITE_URL)
                             && java.util.Arrays.asList(fileChooserParams.getAcceptTypes()).contains("image/*");
                     Intent chooserIntent = camera ? collectionCameraIntent() : fileChooserParams.createIntent();
+                    if (!camera && fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        chooserIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
                     startActivityForResult(chooserIntent, FILE_CHOOSER_REQUEST);
                     return true;
                 } catch (Exception error) {
@@ -1188,18 +1191,15 @@ public class MainActivity extends AppCompatActivity {
                     captureFile = null;
                 } else if (resultCode == RESULT_OK && data != null) {
                     results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
-                    // Some Android photo-picker providers return the selected URI only
-                    // through Intent data/ClipData; preserve it if parseResult is empty.
-                    if (results == null || results.length == 0) {
-                        ClipData clipData = data.getClipData();
-                        if (clipData != null && clipData.getItemCount() > 0) {
-                            results = new Uri[clipData.getItemCount()];
-                            for (int i = 0; i < clipData.getItemCount(); i++) {
-                                results[i] = clipData.getItemAt(i).getUri();
-                            }
-                        } else if (data.getData() != null) {
-                            results = new Uri[]{data.getData()};
+                    // Some pickers return just the first URI in data and the full list in ClipData.
+                    ClipData clipData = data.getClipData();
+                    if (clipData != null && clipData.getItemCount() > (results == null ? 0 : results.length)) {
+                        results = new Uri[clipData.getItemCount()];
+                        for (int i = 0; i < clipData.getItemCount(); i++) {
+                            results[i] = clipData.getItemAt(i).getUri();
                         }
+                    } else if ((results == null || results.length == 0) && data.getData() != null) {
+                        results = new Uri[]{data.getData()};
                     }
                 }
                 filePathCallback.onReceiveValue(results);

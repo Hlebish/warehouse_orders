@@ -1,6 +1,7 @@
 import {defectFields,defectAttachments,installDefectForm,renderDefectPhotos,defectQueueRow,wireDefectQueue} from './defect-ui.mjs?v=2026.12.25.2';
 import {privatePhotos} from './private-photos.mjs';
-import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.24.prototype';
+import {createStorageHint} from './storage-hint.mjs?v=2026.12.28.1';
+import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.28.1';
 import { planPhotoCollage } from './photo-collage.mjs?v=2026.12.25.1';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
@@ -29,7 +30,7 @@ import { bindDirectChatDraft } from './direct-chat-draft.mjs?v=2026.12.03.direct
 import { buildOrderHistory, getOrderCreator, assemblyProgress, splitDefectDescription, formatDefectDescription, formatWorkflowDuration, orderWorkflowTimes, createVisibleCommentCounts } from './order-history.mjs?v=2026.12.17.1';
 import { buildStaffConversations } from './staff-conversations.mjs?v=2026.11.16.05';
 import { createForegroundSync } from './foreground-sync.mjs?v=2026.11.18.01';
-import { createInspectionItems } from './inspection-items.mjs?v=2026.12.25.2';
+import { createInspectionItems } from './inspection-items.mjs?v=2026.12.28.1';
 import { createDirectChatReceipts, observeVisibleChatMessages } from './direct-chat-receipts.mjs?v=2026.12.03.direct-chat';
 import { createDirectChatNoticeSync } from './direct-chat-notices.mjs?v=2026.12.03.01';
 import { createPhotoSharing, decoratePhotoSharing, decorateDefectPhotoActions, deliverSharedPhoto, photoDataUrl } from './photo-sharing.mjs?v=2026.12.14.3';
@@ -3101,6 +3102,7 @@ async function openPhotoLibrary(){
  showModal('База фотографий',`<section id="photoLibrary">
   <div class="directory-toolbar"><label class="search-box">⌕ <input placeholder="Найти артикул" aria-label="Поиск по артикулу"></label>
   <button type="button" class="small-button" data-catalog>Каталог Excel</button></div>
+  <div id="libraryAddress" class="storage-hint" aria-live="polite" aria-atomic="true" hidden></div>
   <div class="publication-tools">
    ${(canManageUsers||state.role==='warehouse')?'<button type="button" class="small-button" data-import-zip>Импорт фото ZIP</button><input type="file" data-zip multiple accept=".zip" hidden><span data-zip-status aria-live="polite"></span>':''}
    <button type="button" class="small-button" data-prototype disabled aria-pressed="false">Фото прототипа</button>
@@ -3148,6 +3150,7 @@ async function openPhotoLibrary(){
   };
  }
  const library=mountLibrary({
+  getStorageAddresses:lookupWarehouseMapAddresses,
   privateCatalog:privatePhotos({
    root,mapLimited,loadZip:ensureXlsxLoaded,
    watch:(next,error)=>onSnapshot(productRange('photo-index-'),snap=>next(snap.docs.flatMap(d=>d.data().items)),error),
@@ -7131,6 +7134,7 @@ function showPackedItems(){
  showModal('Проверено',`<section id="packedPanel">
   <div class="field"><label for="packedArticle">Артикул</label>
    <input id="packedArticle" maxlength="120" placeholder="Введите артикул" autocomplete="off" autocapitalize="characters"></div>
+  <div id="packedAddress" class="storage-hint" aria-live="polite" aria-atomic="true" hidden></div>
   <div class="packed-actions"><button type="button" class="primary-button" id="packedCamera">📷 Сфотографировать</button>
    <button type="button" class="secondary-button" id="packedGallery">Из галереи</button></div>
   <p class="field-hint">Одно фото — одна упакованная деталь. После сохранения она ждёт нового заказа с этим артикулом.</p>
@@ -7139,6 +7143,8 @@ function showPackedItems(){
  </section>`,[button('Закрыть','close')],'СКЛАД');
  const field=$('packedArticle'),camera=$('packedCamera'),gallery=$('packedGallery');
  const list=$('packedList'),count=$('packedCount'),status=$('packedStatus');
+ const showAddress=createStorageHint($('packedAddress'),lookupWarehouseMapAddresses);
+ field.oninput=()=>showAddress(field.value);
  const pending=collection(db,'packedItems');
  const stop=onSnapshot(query(pending,orderBy('createdAt','desc')),snap=>{
   count.textContent='· '+snap.size;
@@ -7150,7 +7156,7 @@ function showPackedItems(){
     ${state.role==='warehouse'||canManageUsers||row.uid===uid?`<button type="button" class="small-button danger" data-unpack="${esc(item.id)}">Убрать</button>`:''}</div>`;
   }).join('')||'<p class="field-hint">Нет отложенных деталей</p>';
  },()=>{list.textContent='Не удалось загрузить список. Проверьте доступ и подключение.';});
- modal.stopPacked=()=>{stop();delete modal.stopPacked;};
+ modal.stopPacked=()=>{showAddress('');stop();delete modal.stopPacked;};
  list.onclick=async event=>{
   const remove=event.target.closest('[data-unpack]');
   if(!remove||!confirm('Убрать эту деталь из отложенных?'))return;
@@ -7176,7 +7182,7 @@ function showPackedItems(){
      assertPhotoSession(uid);
      if(!url)throw Error('Пустое фото');
      await setDoc(doc(pending,id),{article,photo:url,uid,name,createdAt:serverTimestamp()});
-     field.value='';
+     field.value='';showAddress('');
      status.textContent=article+' · отложено';
      if(!field.isConnected||modal.hidden)toast(status.textContent);
     }catch(error){

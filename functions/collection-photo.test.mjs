@@ -523,3 +523,37 @@ test('Photo library shows the catalog before the order archive and does not redr
   assert.match(html,/AX01/);
  }finally{gallery.stop();}
 });
+
+test('Photo search shows exact addresses independently of photos, discarding late replies',async t=>{
+ const {mountLibrary}=await import('../photo-library.mjs');
+ t.mock.timers.enable({apis:['setTimeout']});
+ const nodes=new Map(),get=k=>{
+  if(!nodes.has(k))nodes.set(k,{value:'',isConnected:true,closest:()=>null,setAttribute(){}});
+  return nodes.get(k);
+ };
+ const input=get('input'),hint=get('#libraryAddress'),calls=[];
+ let finishFirst;
+ const gallery=mountLibrary({
+  root:{querySelector:get},orders:()=>[],cache:new Map(),historyReady:false,
+  watchMarks:next=>{next(new Map());return ()=>{};},
+  getStorageAddresses:([article])=>{
+   calls.push(article);
+   if(article==='AX01')return new Promise(resolve=>{finishFirst=()=>resolve(new Map([[article,'📍 S1-A-1']]));});
+   if(article==='ERR')throw Error('Offline');
+   return new Map([[article,'📍 S3-B-2, S4-K-9']]);
+  }
+ });
+ const type=code=>{input.value=code;input.oninput();};
+ const settle=async()=>{t.mock.timers.tick(350);await Promise.resolve();};
+ try{
+  type('AX');type(' AX01 ');await settle();
+  type('AX02');await settle();
+  finishFirst();await Promise.resolve();
+  assert.equal(hint.textContent,'📍 S3-B-2, S4-K-9');
+  type('ERR');assert.doesNotMatch(hint.textContent,/S3/);await settle();
+  assert.match(hint.textContent,/временно недоступен/);
+  type('AX03');type('');await settle();
+  assert.equal(hint.hidden,true);
+  assert.deepEqual(calls,['AX01','AX02','ERR']);
+ }finally{gallery.stop();}
+});

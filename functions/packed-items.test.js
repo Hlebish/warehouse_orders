@@ -75,9 +75,11 @@ test('partial order stays open, defects and closed orders do not consume stock',
 
 test('warehouse capture saves a rotated photo and article, without requiring an order',async()=>{
  const source=require('node:fs').readFileSync('../app.js','utf8');
- const controls={packedArticle:{value:'  FP 1704 F2-P  ',isConnected:true},packedButton:{addEventListener(){}}};
+ const {createStorageHint}=await import('../storage-hint.mjs');
+ const controls={packedAddress:{isConnected:true,closest:()=>null},packedArticle:{value:'  FP 1704 F2-P  ',isConnected:true},packedButton:{addEventListener(){}}};
  let picker,saved,opened=0,stopped=0;
  const context={
+  createStorageHint,lookupWarehouseMapAddresses:async ([article])=>new Map([[article,'📍 S2-C-4, S4-J-9']]),
   $:id=>controls[id]??={},state:{role:'warehouse'},signedInUser:{uid:'worker'},profileName:'Склад',
   showModal:()=>opened++,button(){},modal:{hidden:false},db:{},collection:(_,name)=>name,
   onSnapshot:()=>()=>stopped++,query(){},orderBy(){},doc:(name,id)=>name+'/'+id,
@@ -93,10 +95,14 @@ test('warehouse capture saves a rotated photo and article, without requiring an 
  require('node:vm').runInNewContext(source.slice(source.indexOf('function showPackedItems()'),source.indexOf('// A click covers both mouse')),context);
  context.showPackedItems();
  assert.equal(opened,1);
+ controls.packedArticle.oninput();
+ await new Promise(resolve=>setTimeout(resolve,350));
+ assert.equal(controls.packedAddress.textContent,'📍 S2-C-4, S4-J-9');
  controls.packedCamera.onclick();
  assert.equal(picker.capture,'environment');
  picker.files=['file'];picker.onchange();await picker.result;
  assert.deepEqual(saved,{path:'packedItems/abc',article:'FP 1704 F2-P',name:'Склад',uid:'worker',photo:'https://photo/abc',createdAt:123});
  assert.equal(controls.packedArticle.value,'');
+ assert.equal(controls.packedAddress.hidden,true);
  context.modal.stopPacked();assert.equal(stopped,1);
 });

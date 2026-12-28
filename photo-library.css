@@ -36,3 +36,9 @@
  background:#176747!important;color:white!important;border:1px solid #29865f!important;font-weight:750!important;
 }
 #photoLibrary .library-defect{display:inline-block;border-radius:6px;padding:4px 7px;background:#a61d2d;color:#fff;font-size:12px;font-weight:700}
+
+#modalBody .storage-hint:not([hidden]){
+ margin:8px 0 12px;padding:10px 12px;border-radius:10px;overflow-wrap:anywhere;
+ background:#3198771c;color:#126044;font-size:16px;font-weight:700;line-height:1.45;
+}
+body.dark-theme #modalBody .storage-hint:not([hidden]){color:#a0ecc9;background:#31987730}

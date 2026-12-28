@@ -1,3 +1,4 @@
+import {createStorageHint} from './storage-hint.mjs?v=2026.12.28.1';
 import {articleHistoryKey,mapArticleQuery} from './warehouse-map-panel.mjs?v=2026.12.05.pick-route';
 
 export function orderPhotoRows(entries,number,articles=[]){
@@ -115,9 +116,10 @@ export function withoutPhotos(stock,groups){
  return stock.filter(item=>!covered.has(item.key));
 }
 
-export function mountLibrary({privateCatalog,watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
+export function mountLibrary({getStorageAddresses,privateCatalog,watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
+ const showAddress=getStorageAddresses&&createStorageHint(root.querySelector('#libraryAddress'),getStorageAddresses);
  const scroller=root.parentElement;
  const pageSize=36;
  let lastList=null,appendPage=null,renderedCards=new Map(),renderedEmpty='';
@@ -187,6 +189,7 @@ export function mountLibrary({privateCatalog,watchAvailability,watchStock,root,f
   filter.setAttribute('aria-pressed',String(onlyMissing));
   const matches=onlyMissing?missing:matching;
   const current=groups.find(g=>g.key===selected);
+  showAddress?.(orphanView?'':current?.code||input.value);
   const complete=privateReady&&historyReady&&catalogReady&&packedReady&&!progress;
   const absent=empty&&complete?withoutPhotos(stock,groups).filter(item=>item.key.includes(key)):[];
   if(empty){
@@ -355,6 +358,7 @@ export function mountLibrary({privateCatalog,watchAvailability,watchStock,root,f
  }
  refresh();
  return {sync,historyUnavailable(){if(!alive||historyReady)return;historyWarning='История заказов недоступна. Фото прототипа остаются доступны.';render();},stop(){alive=false;
+  showAddress?.('');
   scroller?.removeEventListener('scroll',onScroll);
   scroller?.classList.remove('library-scroll');
   if(footerBack)footerBack.onclick=null;

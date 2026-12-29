@@ -79,12 +79,13 @@ test('warehouse capture saves a rotated photo and article, without requiring an 
  const controls={packedAddress:{isConnected:true,closest:()=>null},packedArticle:{value:'  FP 1704 F2-P  ',isConnected:true},packedButton:{addEventListener(){}}};
  let picker,saved,opened=0,stopped=0;
  const context={
+  ...await import('../packed-photos.mjs'),
   attachPartSearch:()=>({close(){}}),createStorageHint,lookupWarehouseMapAddresses:async ([article])=>new Map([[article,'📍 S2-C-4, S4-J-9']]),
   $:id=>controls[id]??={},state:{role:'warehouse'},signedInUser:{uid:'worker'},profileName:'Склад',
   showModal:()=>opened++,button(){},modal:{hidden:false},db:{},collection:(_,name)=>name,
   onSnapshot:()=>()=>stopped++,query(){},orderBy(){},doc:(name,id)=>name+'/'+id,
   document:{createElement:()=>picker={setAttribute(k,v){this[k]=v},click(){}}},
-  reviewCollectionPhoto:(photo,article,save)=>{picker.result=save(photo,1)},
+  reviewCollectionBatch:(files,item,count,save)=>{picker.result=save(files.map(file=>({file,turns:1})))},
   uploadPhotos:async (order,id,photos,options)=>{
    assert.equal(order,'packed');assert.equal(id,'abc');assert.equal(options.turns,1);
    assert.deepEqual([...photos],['file']);return ['https://photo/abc'];
@@ -92,7 +93,8 @@ test('warehouse capture saves a rotated photo and article, without requiring an 
   assertPhotoSession(){},crypto:{randomUUID:()=> 'abc'},serverTimestamp:()=>123,
   setDoc:async (path,data)=>{saved={path,...data}}
  };
- require('node:vm').runInNewContext(source.slice(source.indexOf('function showPackedItems()'),source.indexOf('// A click covers both mouse')),context);
+ const pick=source.slice(source.indexOf('function pickCollectionFiles('),source.indexOf('function reviewCollectionBatch('));
+ require('node:vm').runInNewContext(pick+source.slice(source.indexOf('function showPackedItems()'),source.indexOf('// A click covers both mouse')),context);
  context.showPackedItems();
  assert.equal(opened,1);
  controls.packedArticle.oninput();
@@ -105,4 +107,46 @@ test('warehouse capture saves a rotated photo and article, without requiring an 
  assert.equal(controls.packedArticle.value,'');
  assert.equal(controls.packedAddress.hidden,true);
  context.modal.stopPacked();assert.equal(stopped,1);
+});
+
+const {randomUUID}=require('node:crypto');
+const photosFor=(id,count)=>Array.from({length:count},(_,i)=>
+ 'https://firebasestorage.googleapis.com/v0/b/sklad-18f38.firebasestorage.app/o/orders%2Fpacked%2F'+id+
+ '%2Fphoto-'+(i+1)+'-'+randomUUID()+'.jpg?alt=media&token='+randomUUID()+(i%2?'':'#preview='+randomUUID()));
+
+test('multiple views stay with one unit in the queue, photo library and linked order',async()=>{
+ const {packedPhotoLink,packedPhotos,packedPhotoRows}=await import('../packed-photos.mjs');
+ const {orderPhotoRows,photoGroups}=await import('../photo-library.mjs');
+ const id=randomUUID(),urls=photosFor(id,5),item={...unit('A1',id),photo:packedPhotoLink(urls)};
+ assert.ok(item.photo.length<2048);
+ assert.equal(item.photo.split('#')[0],urls[0].split('#')[0]);
+ assert.deepEqual(packedPhotos(item.photo),urls);
+ assert.deepEqual(packedPhotoRows(item).map(row=>row.url),urls);
+ assert.equal(planPacked({articles:[line('A1',2)]},[item]).matches.length,0);
+ const f=fixture([line('A1')],[item]);
+ await f.run();
+ assert.deepEqual(f.removed,[id]);
+ const key='packed_'+id,raw=f.written.get('entries/'+key);
+ const source=require('node:fs').readFileSync('../app.js','utf8');
+ const context={packedPhotos};
+ require('node:vm').runInNewContext(source.slice(source.indexOf('function entryFromCloud('),source.indexOf('function orderToCloud(')),context);
+ const entry=context.entryFromCloud(key,raw);
+ assert.deepEqual(entry.photos,urls);
+ const rows=orderPhotoRows([entry],111);
+ assert.deepEqual(rows.map(row=>row.url),urls);
+ assert.equal(photoGroups([...rows,...packedPhotoRows(item)])[0].photos.length,5);
+ assert.deepEqual(context.entryFromCloud('other',{photos:['old']}).photos,['old']);
+});
+
+test('legacy images remain unchanged and only valid siblings of this unit can join it',async()=>{
+ const {packedPhotoLink,packedPhotos}=await import('../packed-photos.mjs');
+ const urls=photosFor(randomUUID(),6);
+ assert.equal(packedPhotoLink([urls[0]]),urls[0]);
+ assert.deepEqual(packedPhotos(urls[0]),[urls[0]]);
+ assert.deepEqual(packedPhotos(urls[0]+'&views=https://other.example/photo'),[urls[0]]);
+ assert.throws(()=>packedPhotoLink([urls[0],photosFor(randomUUID(),2)[1]]));
+ assert.throws(()=>packedPhotoLink([urls[0],urls[2]]));
+ assert.throws(()=>packedPhotoLink(urls));
+ const pair=[urls[0].split('#')[0],urls[1]];
+ assert.deepEqual(packedPhotos(packedPhotoLink(pair)),pair);
 });

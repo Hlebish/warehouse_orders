@@ -1,3 +1,4 @@
+import {PACKED_PHOTO_LIMIT,packedPhotoLink,packedPhotos,packedPhotoRows} from './packed-photos.mjs?v=2026.12.29.3';
 import {defectFields,defectAttachments,installDefectForm,renderDefectPhotos,defectQueueRow,wireDefectQueue} from './defect-ui.mjs?v=2026.12.25.2';
 import {privatePhotos} from './private-photos.mjs';
 import {bindPartSuggestions} from './part-suggestions.mjs?v=2026.12.28.2';
@@ -650,7 +651,7 @@ function entryToCloud(e){
     if(e[k]!==undefined)out[k]=e[k];
   }
   return out;
-}function entryFromCloud(id,d){return{id,kind:d.kind,article:d.article||'',text:d.text||'',authorId:d.authorId,author:d.authorName||'Сотрудник',createdAt:d.createdAt,photos:d.photos||[],important:d.important===true,...Object.fromEntries(['decision','decisionText','decidedBy','decidedByName','decidedAt','articleIndex','replyToEntryId','replyToAuthorId','replyToAuthorName','replyToText','mentionUserIds'].filter(k=>d[k]!==undefined).map(k=>[k,d[k]]))}}
+}function entryFromCloud(id,d){return{id,kind:d.kind,article:d.article||'',text:d.text||'',authorId:d.authorId,author:d.authorName||'Сотрудник',createdAt:d.createdAt,photos:id?.startsWith('packed_')&&d.photos?.length===1?packedPhotos(d.photos[0]):d.photos||[],important:d.important===true,...Object.fromEntries(['decision','decisionText','decidedBy','decidedByName','decidedAt','articleIndex','replyToEntryId','replyToAuthorId','replyToAuthorName','replyToText','mentionUserIds'].filter(k=>d[k]!==undefined).map(k=>[k,d[k]]))}}
 function orderToCloud(o,isNew=false){return{number:o.number,client:o.client||'',...(o.clientId?{clientId:String(o.clientId)}:{}),deliveryType:['city','pickup','post','kamyanske'].includes(o.deliveryType)?o.deliveryType:'city',...(isNew?storedOrderDeliveryDetails(o):{}),status:o.status,...(o.returnCancelled===true?{returnCancelled:true}:{}),articles:Array.isArray(o.articles)?o.articles.map(x=>({article:String(x.article||'').trim(),quantity:Math.max(1,Number(x.quantity)||1),collected:x.collected===true,shipmentChecked:x.shipmentChecked===true})).filter(x=>x.article):[],createdAt:o.createdAt,createdBy:o.createdBy||auth.currentUser.uid,createdByName:o.author||profileName,updatedAt:o.updatedAt||o.createdAt,...(!isNew&&o.updatedBy?{updatedBy:o.updatedBy,updatedByName:o.updatedByName}:{}),...(o.transferredAt?{transferredAt:o.transferredAt}:{}),...(o.resumedAt?{resumedAt:o.resumedAt}:{}),...(o.assembledAt?{assembledAt:o.assembledAt}:{}),...(o.shippedAt?{shippedAt:o.shippedAt}:{}),...(typeof o.assemblyInProgress==='boolean'?{assemblyInProgress:o.assemblyInProgress}:{}),...(o.assemblyStartedAt?{assemblyStartedAt:o.assemblyStartedAt}:{}),...(o.assemblyStartedBy?{assemblyStartedBy:o.assemblyStartedBy}:{}),...(o.assemblyStartedByName?{assemblyStartedByName:o.assemblyStartedByName}:{}),...(Array.isArray(o.returns)?{returns:o.returns}:{} )}}
 function equal(a,b){return JSON.stringify(a)===JSON.stringify(b)}
 async function writeAudit(action,details='',orderId='',meta={}){
@@ -3216,14 +3217,12 @@ async function openPhotoLibrary(){
   }),toast,
   fetchRows:async o=>{
    const entries=await getDocsFromServer(query(collection(db,'orders',o.id,'entries'),where('kind','in',['system','defect'])));
-   return orderPhotoRows(entries.docs.map(d=>d.data()),o.number,o.articles);
+   return orderPhotoRows(entries.docs.map(d=>entryFromCloud(d.id,d.data())),o.number,o.articles);
   },
   watchInspections:(next,error)=>onSnapshot(query(collection(db,'inspectionItems'),where('status','in',['pending','checked'])),
    snap=>next(snap.docs.map(d=>d.data())),error),
   watchPacked:(state.role==='warehouse'||canManageUsers||isManagerRole())?
-   (next,error)=>onSnapshot(collection(db,'packedItems'),snap=>next(snap.docs.map(d=>{
-    const p=d.data();return {article:p.article,url:p.photo,date:p.createdAt,author:p.name,pending:true};
-   })),error):null
+   (next,error)=>onSnapshot(collection(db,'packedItems'),snap=>next(snap.docs.flatMap(d=>packedPhotoRows(d.data()))),error):null
  });
  // Load the public catalog and cached photos immediately. The archive is
  // independent and joins the gallery once the server confirms full history.
@@ -3776,8 +3775,10 @@ function pickCollectionFiles(camera,accept){
  picker.click();
 }
 
-function reviewCollectionBatch(files,item,savedCount,save){
+function reviewCollectionBatch(files,item,savedCount,save,{limit=Infinity}={}){
  const dialog=document.createElement('dialog');
+ const limited=Number.isFinite(limit);
+ if(files.length>limit)return toast('Выберите до '+limit+' фото одной детали.');
  if(typeof dialog.showModal!=='function')return files.length?save(files.map(file=>({file,turns:0}))):toast('Обновите браузер для добавления фото.');
  dialog.className='collection-review collection-batch';
  dialog.setAttribute('aria-label','Фото позиции');
@@ -3796,7 +3797,8 @@ function reviewCollectionBatch(files,item,savedCount,save){
  get('strong').textContent=item.article;
  function render(){
   const shot=shots[active],count=shots.length;
-  get('p').textContent='Фото '+(savedCount+count)+' / '+(item.quantity||1)+' шт.'+(savedCount?' · Уже сохранено '+savedCount:'');
+  camera.disabled=gallery.disabled=count>=limit;
+  get('p').textContent=limited?'Одна деталь · фото '+count+' из '+limit:'Фото '+(savedCount+count)+' / '+(item.quantity||1)+' шт.'+(savedCount?' · Уже сохранено '+savedCount:'');
   get('span').hidden=!!shot;
   image.hidden=!shot;
   if(shot){
@@ -3817,6 +3819,10 @@ function reviewCollectionBatch(files,item,savedCount,save){
  }
  function add(list){
   if(!dialog.open||busy)return;
+  if(shots.length+list.length>limit){
+   status.textContent='Можно добавить ещё '+(limit-shots.length)+' фото. Предыдущие снимки остались в подборке.';
+   return;
+  }
   active=shots.length;
   for(const file of list){
    const button=document.createElement('button'),thumb=document.createElement('img');
@@ -3865,12 +3871,15 @@ function reviewCollectionBatch(files,item,savedCount,save){
   dialog.querySelectorAll('button').forEach(b=>b.disabled=true);
   shots.forEach(shot=>shot.attempted=true);
   status.textContent='Подготовка фото…';
-  const ok=await save(shots,text=>status.textContent=text);
+  let ok=false,failure='';
+  try{ok=await save(shots,text=>status.textContent=text);}
+  catch(error){failure=error.message;}
   if(ok){dialog.close();return;}
   busy=false;
   dialog.removeAttribute('aria-busy');
   dialog.querySelectorAll('button').forEach(b=>b.disabled=false);
-  status.textContent='Фото не сохранены. Проверьте заказ и подключение, затем повторите.';
+  render();
+  status.textContent=failure||'Фото не сохранены. Проверьте подключение и повторите.';
  };
  document.body.append(dialog);
  dialog.showModal();
@@ -7382,7 +7391,7 @@ function showPackedItems(){
   <div id="packedAddress" class="storage-hint" aria-live="polite" aria-atomic="true" hidden></div>
   <div class="packed-actions"><button type="button" class="primary-button" id="packedCamera">📷 Сфотографировать</button>
    <button type="button" class="secondary-button" id="packedGallery">Из галереи</button></div>
-  <p class="field-hint">Одно фото — одна упакованная деталь. После сохранения она ждёт нового заказа с этим артикулом.</p>
+  <p class="field-hint">Сделайте до ${PACKED_PHOTO_LIMIT} фото одной детали или выберите их из галереи. Все снимки попадут в заказ вместе.</p>
   <p role="status" id="packedStatus"></p>
   <h3>Отложено <span id="packedCount"></span></h3><div id="packedList">Загружаю…</div>
  </section>`,[button('Закрыть','close')],'СКЛАД');
@@ -7395,9 +7404,9 @@ function showPackedItems(){
  const stop=onSnapshot(query(pending,orderBy('createdAt','desc')),snap=>{
   count.textContent='· '+snap.size;
   list.innerHTML=snap.docs.map(item=>{
-   const row=item.data();
+   const row=item.data(),photos=packedPhotos(row.photo);
    return `<div class="packed-row">
-    <button type="button" data-photo="${esc(row.photo)}"><img ${orderPreviewSource(row.photo)} loading="lazy" alt="Фото ${esc(row.article)}"></button>
+    <div class="packed-photos">${photos.map((url,i)=>`<button type="button" data-photo="${esc(url)}"><img ${orderPreviewSource(url)} loading="lazy" decoding="async" alt="Фото ${esc(row.article)}, ${i+1} из ${photos.length}"></button>`).join('')}</div>
     <div><b>${esc(row.article)}</b><small>${esc(row.name)} · ${row.createdAt?esc(fmtDateTime(row.createdAt)):'Сохраняю…'}</small></div>
     ${state.role==='warehouse'||canManageUsers||row.uid===uid?`<button type="button" class="small-button danger" data-unpack="${esc(item.id)}">Убрать</button>`:''}</div>`;
   }).join('')||'<p class="field-hint">Нет отложенных деталей</p>';
@@ -7412,32 +7421,34 @@ function showPackedItems(){
  function pick(capture){
   const article=field.value.trim();
   if(!article){status.textContent='Сначала укажи артикул.';field.focus();return;}
-  const input=document.createElement('input');
-  input.type='file';input.accept='image/*';
-  if(capture)input.setAttribute('capture','environment');
-  input.onchange=()=>{
-   const file=input.files?.[0];
-   if(!file||!field.isConnected||modal.hidden)return;
-   reviewCollectionPhoto(file,article,async(photo,turns=0)=>{
+  pickCollectionFiles(capture,files=>{
+   if(!field.isConnected||modal.hidden||signedInUser?.uid!==uid)return;
+   const id=crypto.randomUUID();
+   return reviewCollectionBatch(files,{article},0,async(shots,feedback)=>{
     camera.disabled=gallery.disabled=field.disabled=true;
-    status.textContent='Подготовка фото…';
     try{
      assertPhotoSession(uid);
-     const id=crypto.randomUUID();
-     const [url]=await uploadPhotos('packed',id,[photo],{turns,onPreview:()=>{},onProgress:p=>{status.textContent=photoProgressText(p);}});
+     const turns=shots.length===1?shots[0].turns:shots.map(shot=>shot.turns);
+     const urls=await uploadPhotos('packed',id,shots.map(shot=>shot.file),{
+      turns,onPreview:()=>{},onProgress:p=>feedback?.(photoProgressText(p))
+     });
      assertPhotoSession(uid);
-     if(!url)throw Error('Пустое фото');
-     await setDoc(doc(pending,id),{article,photo:url,uid,name,createdAt:serverTimestamp()});
+     if(urls.length!==shots.length||urls.some(url=>!url))throw Error('Не все фотографии загружены.');
+     const photo=packedPhotoLink(urls);
+     feedback?.('Сохраняю деталь…');
+     await setDoc(doc(pending,id),{article,photo,uid,name,createdAt:serverTimestamp()});
      field.value='';suggestions.close();showAddress('');
-     status.textContent=article+' · отложено';
+     status.textContent=article+' · отложено · фото: '+urls.length;
      if(!field.isConnected||modal.hidden)toast(status.textContent);
+     return true;
     }catch(error){
      status.textContent='Не удалось отложить '+article+'. '+(error.message||'Попробуй ещё раз.');
      if(!field.isConnected||modal.hidden)toast(status.textContent);
+     if(feedback)throw new Error(status.textContent);
+     return false;
     }finally{camera.disabled=gallery.disabled=field.disabled=false;}
-   });
-  };
-  input.click();
+   },{limit:PACKED_PHOTO_LIMIT});
+  });
  }
  camera.onclick=()=>pick(true);
  gallery.onclick=()=>pick(false);

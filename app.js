@@ -282,7 +282,7 @@ const savedTheme=localStorage.getItem('ampTheme')||'dark';
 function applyTheme(theme){
   const next=theme==='dark'?'dark':'light';
   document.body.classList.toggle('dark-theme',next==='dark');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',next==='dark'?'#0b1016':'#e4ebe7');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',next==='dark'?'#0b1016':'#e4edf3');
   localStorage.setItem('ampTheme',next);
   return next;
 }
@@ -1625,7 +1625,7 @@ window.handleNativeGoogleSignInError=message=>{$('authError').textContent=messag
 $('googleLoginButton').addEventListener('click',async()=>{ $('authError').textContent='';try{if(window.AndroidWarehouse&&typeof window.AndroidWarehouse.startGoogleSignIn==='function'){window.AndroidWarehouse.startGoogleSignIn();return}if(/WarehouseOrdersAndroid/i.test(navigator.userAgent)){throw new Error('native-google-bridge-unavailable')}await signInWithPopup(auth,new GoogleAuthProvider())}catch(err){console.error(err);$('authError').textContent=err.message==='native-google-bridge-unavailable'?'Не удалось связаться с Android-входом. Полностью закройте приложение и откройте снова.':'Не удалось войти через Google: '+(err.code||err.message||'ошибка')}});
 function initials(name){return String(name).split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()}
 function notify(){paintNotices()}
-function statusClass(s){return({'Камянское':'status-neutral','Собран':'status-assembled','Отгружен кладовщиком':'status-shipped','Отгружен менеджером':'status-shipped','Ожидает оплаты':'status-payment','Под вопросом':'status-question','Дефект':'status-defect','На согласовании':'status-approval','Одобрен на отгрузку клиенту':'status-ready','Ожидает самовывоза':'status-pickup-waiting','Клиент забрал самовывозом':'status-pickup-done','Самовывоз':'status-pickup-waiting','Перенесен':'status-transferred','Отменён':'status-cancel'})[s]||'status-neutral'}
+function statusClass(s){return({'Создан':'status-neutral status-created','Камянское':'status-neutral','Собран':'status-assembled','Отгружен кладовщиком':'status-shipped','Отгружен менеджером':'status-shipped','Ожидает оплаты':'status-payment','Под вопросом':'status-question','Дефект':'status-defect','На согласовании':'status-approval','Одобрен на отгрузку клиенту':'status-ready','Ожидает самовывоза':'status-pickup-waiting','Клиент забрал самовывозом':'status-pickup-done','Самовывоз':'status-pickup-waiting','Перенесен':'status-transferred','Отменён':'status-cancel'})[s]||'status-neutral'}
 function statusPill(s){return `<span class="status-pill ${statusClass(s)}">${esc(s)}</span>`}
 function assemblyIndicator(o){if(o?.assemblyInProgress!==true)return '';const startedBy=String(o.assemblyStartedByName||'Кладовщик');const startedAt=o.assemblyStartedAt?fmtDateTime(o.assemblyStartedAt):'';return `<span class="assembly-indicator" title="Сборку начал: ${esc(startedBy)}${startedAt?' · '+esc(startedAt):''}"><span class="assembly-light"></span><span>Идёт сборка</span></span>`}
 function entriesCount(o){return(o.entries||[]).length}

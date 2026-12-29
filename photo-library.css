@@ -61,3 +61,11 @@ body.dark-theme #modalBody .storage-hint:not([hidden]){color:#a0ecc9;background:
  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
 #modalBody .part-options:not([hidden]):not([data-exact]) + .storage-hint{display:none}
+
+body:not(.dark-theme) #photoLibrary [data-list] button,
+body:not(.dark-theme) #modalBody .part-options button{background:var(--surface);border-color:var(--line)}
+body:not(.dark-theme) #modalBody .part-options{border-color:var(--control-line)}
+body:not(.dark-theme) #modalBody .part-options small{opacity:1;color:var(--muted)}
+body:not(.dark-theme) #photoLibrary .publication-check:has(:checked),
+body:not(.dark-theme) #modalBody .storage-hint:not([hidden]),
+body:not(.dark-theme) #modalBody .part-options button:is(:hover,[aria-selected=true]){background:var(--accent-soft);color:#004c3e}

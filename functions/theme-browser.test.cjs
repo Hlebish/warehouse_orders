@@ -7,7 +7,8 @@ const index=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/<scrip
 const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
 const orderWindowModule=fs.readFileSync(path.join(root,'orders-window.mjs'),'utf8').replace(/^export /gm,'');
 const orderSearchModule=fs.readFileSync(path.join(root,'order-search.mjs'),'utf8').replace(/^export /gm,'');
-const renderOrders=app.slice(app.indexOf('function renderOrdersUI('),app.indexOf('\nfunction render(){'));
+const statusMarkup=app.split('\n').filter(line=>/^function (statusClass|statusPill|assemblyIndicator)\(/.test(line)).join('\n');
+const renderOrders=app.slice(app.indexOf('const orderRowCache='),app.indexOf('\nfunction render(){'));
 const hasPendingDefect=app.match(/^const hasPendingDefect=.*$/m)[0];
 const statOrderMatches=app.slice(app.indexOf('function statOrderMatches('),app.indexOf('function openStatOrders('));
 const buyback=fs.readFileSync(path.join(root,'buyback.js'),'utf8');
@@ -166,21 +167,45 @@ async function run(){
     const signedInUser=null,fullOrderHistoryRequested=true,fullOrderHistoryReady=true;
     const fullOrderHistoryWaiters=new Set(),archiveLookupRows=[],archiveLookupPending=false;
     const clearArchiveLookup=()=>{},scheduleArchiveSearch=()=>{},archiveLookupStatus='';
-    const orderDisplayDate=o=>o.createdAt,localDateKey=()=>'',orderSearchText=()=>'',isDateInRange=()=>true,asDate=value=>new Date(value);
+    const orderDisplayDate=o=>o.createdAt,localDateKey=()=>'',prepareOrderSearch=()=>()=>true,asDate=value=>new Date(value);
     ${orderWindowModule}
     ${orderSearchModule}
     ${hasPendingDefect}
     ${statOrderMatches}
+    ${statusMarkup}
     ${renderOrders}
-    const esc=String,fmtDate=String,fmtDateTime=String,statusPill=String,assemblyIndicator=()=>'',orderCommentCounts={sync(){},count(order){return (order.entries||[]).filter(entry=>entry.kind==='comment').length;}};
+    const visibleCommentOrders=new Map(),orderPaymentLabel=()=> 'На рахунок';
+    const esc=String,fmtDate=String,fmtDateTime=String,orderCommentCounts={sync(){},count(order){return (order.entries||[]).filter(entry=>entry.kind==='comment').length;}};
     window.setStatusOrders=(statuses,filter='all',page=1)=>{
      activeFilter=filter;
      currentOrdersPage=page;
-     state.orders=statuses.map((status,id)=>({id:String(id),status,createdAt:'2026-12-02'}));
+     state.orders=statuses.map((status,id)=>({id:String(id),number:3500+id,client:'Автосервис',status,createdAt:'2026-12-02'}));
      renderOrdersUI();
     };
     window.setOrderDefects=(entries,status='Камянское')=>{state.orders=[{id:'1',status,entries}];renderOrdersUI();};
    })();`});
+  // Use the production eight-cell rows to catch pale pills and off-screen actions.
+  await page.evaluate(()=>{
+   document.body.classList.remove('dark-theme');
+   window.setStatusOrders(['Создан','Собран','Дефект','Ожидает самовывоза','Отгружен кладовщиком','Ожидает оплаты','На согласовании','Одобрен на отгрузку клиенту','Перенесен','Отменён']);
+  });
+  const surfaces='.sidebar,.nav-item,.topbar,.topbar button,.stats-grid .stat-card,.stat-icon,.panel-heading,.search-box,#filterButton,#newOrderButton,.orders-panel th,#ordersBody td,#ordersBody .status-pill';
+  for(const width of [1600,1181,800,390,320]){
+   await page.setViewportSize({width,height:1000});
+   await page.evaluate(async()=>{await Promise.allSettled(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished));});
+   const transparent=await page.locator(surfaces).evaluateAll(nodes=>nodes.filter(n=>n.getClientRects().length &&
+    (getComputedStyle(n).opacity!=='1'||getComputedStyle(n).backgroundColor.startsWith('rgba'))).map(n=>n.id||n.className));
+   assert.deepEqual(transparent,[],'light surfaces have opaque fills');
+   assert.deepEqual(await readable('.nav-item,.orders-panel th,.order-number,.client-name,.client-sub,.date-separator span,.status-pill,.delivery-type-pill,.order-payment-cell,.time-cell,.entry-count,'+dashboardText),[],'light order contrast');
+   assert.ok(await page.locator('.table-wrap').first().evaluate(n=>n.scrollWidth<=n.clientWidth+1),'all order cells fit at '+width);
+   const colors=await page.evaluate(()=>{
+    const fill=selector=>getComputedStyle(document.querySelector(selector)).backgroundColor;
+    return ['created','assembled','pickup'].map(key=>[fill('.stats-grid .stat-'+key),fill('#ordersBody .status-'+(key==='pickup'?'pickup-waiting':key))]);
+   });
+   assert.equal(new Set(colors.map(([tile])=>tile)).size,3);
+   for(const [tile,pill] of colors)assert.equal(tile,pill,'dashboard and rows use the same status colour');
+  }
+  await page.evaluate(()=>document.body.classList.add('dark-theme'));
   for(const width of [320,1440]){
    await page.setViewportSize({width,height:1000});
    for(const status of secondaryStatuses){
@@ -252,8 +277,8 @@ async function run(){
    assert.equal(await page.locator('#statOrderDefects').textContent(),'1','multiple pending defects count as one order');
    assert.equal(await page.locator('#statOrderDefects').getAttribute('data-active'),'');
    const activeStyle=await readDefectStyle();
-   assert.equal(activeStyle.border,dark?'rgb(201, 83, 96)':'rgb(183, 72, 84)');
-   assert.equal(activeStyle.background,dark?'rgb(58, 35, 40)':'rgb(249, 230, 232)');
+   assert.equal(activeStyle.border,dark?'rgb(201, 83, 96)':'rgb(150, 23, 44)');
+   assert.equal(activeStyle.background,dark?'rgb(58, 35, 40)':'rgb(186, 36, 59)');
    assert.notEqual(activeStyle.shadow,inactiveStyle.shadow);
    assert.deepEqual(await readable('.stat-order-defects :is(.stat-label,strong,small)'),[],'active defect card text contrast');
    await page.evaluate(()=>window.setOrderDefects([{kind:'defect',decision:'Подтверждён'}]));

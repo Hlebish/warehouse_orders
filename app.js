@@ -2,7 +2,7 @@ import {defectFields,defectAttachments,installDefectForm,renderDefectPhotos,defe
 import {privatePhotos} from './private-photos.mjs';
 import {bindPartSuggestions} from './part-suggestions.mjs?v=2026.12.28.2';
 import {createStorageHint} from './storage-hint.mjs?v=2026.12.28.1';
-import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.28.2';
+import {orderPhotoRows,mountLibrary,loadPrototype,stockRows,availabilityRows} from './photo-library.mjs?v=2026.12.29.2';
 import { planPhotoCollage } from './photo-collage.mjs?v=2026.12.25.1';
 import { installPhotoZoom, inspectPreview } from './photo-zoom.mjs?v=2026.12.18.1';
 import { buildArticleMovement, movementMatches, movementCategory } from './article-movement.mjs?v=2026.12.09.1';
@@ -3120,25 +3120,40 @@ function productRange(prefix){
 }
 async function openPhotoLibrary(){
  showModal('База фотографий',`<section id="photoLibrary">
-  <div class="directory-toolbar"><label class="search-box">⌕ <input placeholder="Артикул или название" aria-label="Поиск по артикулу или названию"></label>
-  <button type="button" class="small-button" data-catalog>Каталог Excel</button></div>
+  <div class="library-toolbar">
+   <label class="library-search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
+    <input type="search" autocomplete="off" placeholder="Артикул или название" aria-label="Поиск по артикулу или названию">
+   </label>
+   <button type="button" class="library-action" data-catalog>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 10v10"/></svg>
+    Каталог Excel
+   </button>
+   ${(canManageUsers||state.role==='warehouse')?`<button type="button" class="library-action" data-import-zip>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+    Импорт фото ZIP
+   </button><input type="file" data-zip multiple accept=".zip" hidden>`:''}
+  </div>
   <div id="libraryAddress" class="storage-hint" aria-live="polite" aria-atomic="true" hidden></div>
-  <div class="publication-tools">
-   ${(canManageUsers||state.role==='warehouse')?'<button type="button" class="small-button" data-import-zip>Импорт фото ZIP</button><input type="file" data-zip multiple accept=".zip" hidden><span data-zip-status aria-live="polite"></span>':''}
-   <button type="button" class="small-button" data-prototype disabled aria-pressed="false">Фото прототипа</button>
-   <button type="button" class="small-button" data-unmatched hidden aria-pressed="false">Без артикула</button>
-   <button type="button" class="small-button" data-in-stock hidden aria-pressed="true">В наличии</button>
-   <button type="button" class="small-button" data-empty aria-pressed="false">Без фото · …</button>
-   <button type="button" class="small-button" data-missing aria-pressed="false" disabled>Не загружены на сайт · …</button>
-   <button type="button" class="small-button" data-back hidden>← К списку</button>
+  <div data-zip-status aria-live="polite"></div>
+  <div class="publication-tools" role="group" aria-label="Фильтры фотографий">
+   <button type="button" class="library-action" data-all-photos aria-pressed="false">Все фото</button>
+   <button type="button" class="library-action" data-in-stock hidden aria-pressed="true">В наличии <span data-count>…</span></button>
+   <button type="button" class="library-action" data-empty aria-pressed="false">Без фото <span data-count>…</span></button>
+   <button type="button" class="library-action" data-missing aria-pressed="false" disabled>Не загружены на сайт <span data-count>…</span></button>
+   <button type="button" class="library-action" data-prototype disabled aria-pressed="false">Фото прототипа</button>
+   <button type="button" class="library-action" data-unmatched hidden aria-pressed="false">Без артикула <span data-count>…</span></button>
+  </div>
+  <div class="library-detail-actions">
+   <button type="button" class="library-action" data-back hidden>← К списку</button>
    <div data-current-mark></div>
   </div>
   <div data-stock-panel hidden>
    <p class="field-hint" data-stock-info></p>
-   ${canManageUsers?'<button class="small-button" type="button" data-import-stock>Загрузить остатки или адреса из Excel</button><input type="file" accept=".xlsx" data-stock-file hidden>':''}
+   ${canManageUsers?'<button class="library-action" type="button" data-import-stock>Загрузить остатки или адреса из Excel</button><input type="file" accept=".xlsx" data-stock-file hidden>':''}
   </div>
   <p class="field-hint" role="status">Загружаю историю заказов…</p>
-  <div data-list></div><button type="button" class="small-button" data-more hidden>Показать ещё</button>
+  <div data-list></div><button type="button" class="library-action" data-more hidden>Показать ещё</button>
  </section>`,['<button type="button" id="libraryBack" class="primary-button" hidden>← Назад</button>',button('Закрыть','close')],'ФОТО СБОРКИ');
  modal.querySelector('.modal')?.classList.add('directory-modal');
  const root=$('photoLibrary'),uid=signedInUser?.uid;

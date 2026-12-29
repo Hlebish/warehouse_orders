@@ -9665,3 +9665,181 @@ body.dark-theme .order-create-access-error{background:#35191e;color:#fecaca;bord
 .collection-batch .shot-edit button:last-child{color:#ffa8a8}
 .collection-batch>div:last-child button:last-child{flex:1.65}
 .collection-count{display:block;margin-top:6px}
+
+/* Light workspace dialogs. Give older screens the same surface roles as Orders. */
+html body:not(.dark-theme) #modalBackdrop{
+ --card:var(--surface);--surface-2:var(--surface-soft);
+ --wo-surface:var(--surface);--wo-raised:var(--surface-soft);--wo-field:var(--surface);
+ --wo-text:var(--text);--wo-muted:var(--muted);--wo-line:var(--line);--wo-accent:var(--accent);
+}
+html body:not(.dark-theme) #modalBackdrop>.modal:is(.directory-modal,.modal)>.modal-head{
+ background:#d7ebe9!important;border-bottom:1px solid #96bfb9!important;
+}
+html body:not(.dark-theme) #modalBackdrop .modal-head .eyebrow{color:#005646!important;opacity:1}
+html body:not(.dark-theme) #modalBackdrop .modal-head .close-button,
+html body:not(.dark-theme) .buyback-window .buyback-head button{
+ background:#fff!important;color:var(--navy)!important;border:1px solid var(--control-line)!important;
+ min-width:36px;min-height:36px;
+}
+html body:not(.dark-theme) #modalBackdrop .modal .modal-foot{
+ background:var(--surface-soft)!important;border-color:var(--line)!important;gap:8px;
+}
+html body:not(.dark-theme) #modalBackdrop #modalFoot :is(.small-button,.secondary-button,.primary-button),
+html body:not(.dark-theme) #modalBackdrop #modalBody :is(.small-button,.primary-button,.secondary-button):not(.order-article-controls *){
+ --btn-bg:#daeaf4;--btn-fg:var(--navy);--btn-line:#86a3b6;
+ background:var(--btn-bg)!important;border:1px solid var(--btn-line)!important;color:var(--btn-fg)!important;
+ border-radius:9px;font-weight:650;box-shadow:none!important;
+}
+html body:not(.dark-theme) #modalBackdrop :is(#modalBody,#modalFoot) :is(.small-button,.primary-button,.secondary-button).primary-soft{
+ --btn-bg:var(--accent-soft);--btn-fg:#004737;--btn-line:#59a893;
+}
+html body:not(.dark-theme) #modalBackdrop :is(#modalBody,#modalFoot) :is(.small-button,.primary-button,.secondary-button):is(.primary-button,.good){
+ --btn-bg:var(--green);--btn-fg:#fff;--btn-line:#006345;
+}
+html body:not(.dark-theme) #modalBackdrop :is(#modalBody,#modalFoot) :is(.small-button,.primary-button,.secondary-button).danger{
+ --btn-bg:#ffdadf;--btn-fg:#95102d;--btn-line:#dc7483;
+}
+html body:not(.dark-theme) #modalBackdrop :is(#modalBody,#modalFoot) :is(.small-button,.primary-button,.secondary-button):is(:disabled,[aria-disabled=true]){
+ --btn-bg:#dfe8ee;--btn-fg:#4a6070;--btn-line:#9badb8;opacity:1!important;cursor:not-allowed;
+}
+html body:not(.dark-theme) #modalBackdrop #modalFoot :is(.small-button,.secondary-button,.primary-button){
+ min-height:40px;min-width:0;white-space:normal;line-height:1.25;padding:9px 13px;font-size:13px;
+}
+html body:not(.dark-theme) :is(#modalBackdrop,.buyback-window) :is(button,a,summary):focus-visible{
+ outline:3px solid var(--blue);outline-offset:2px;
+}
+html body:not(.dark-theme) #modalBackdrop :is(#modalBody,#modalFoot) :is(.primary-button,.secondary-button,.small-button):not(:disabled,[aria-disabled=true]):hover{box-shadow:inset 0 0 0 2px currentColor!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody :is(.field-hint,.stat-modal-hint,.movement-hint,.directory-help,.history-entry .timeline-top,.returns-meta,.notification-summary,.admin-test-copy>span,#auditCount){
+ color:var(--muted)!important;opacity:1;font-size:13px;line-height:1.45;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody :is(.directory-toolbar,.history-controls,.returns-filters,.notification-toolbar,.movement-filters,.shipment-day-picker){
+ background:var(--surface-soft)!important;border:1px solid var(--line)!important;padding:10px;border-radius:12px;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody .search-box{
+ color:var(--navy)!important;background:#fff!important;border:1px solid var(--control-line)!important;min-width:0;min-height:41px;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody .search-box input{
+ min-width:0;background:#fff!important;color:var(--text)!important;border:0!important;font-size:14px;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody .search-box:focus-within{outline:2px solid var(--blue)!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody :is(.field,.history-controls,.notification-toolbar,.shipment-search-wrap) :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea){
+ min-width:0;max-width:100%;color:var(--text)!important;background:#fff!important;border-color:var(--control-line)!important;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody .directory-table :is(thead,th){
+ background:var(--navy)!important;color:#fff!important;border-color:var(--navy)!important;text-shadow:none!important;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody .directory-table tbody tr{
+ --directory-row:#fff;background:var(--directory-row)!important;border-color:var(--line)!important;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody .directory-table tbody tr:nth-child(even){--directory-row:#e9f3f9}
+html body:not(.dark-theme) #modalBackdrop #modalBody .directory-table tbody tr:is(:hover,:focus-within){--directory-row:#c8efe4}
+html body:not(.dark-theme) #modalBackdrop #modalBody .directory-table td{
+ background:var(--directory-row)!important;color:var(--text)!important;border-color:#bfd1da!important;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody .directory-table td b{color:#084f93!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody :is(.movement-event,.history-entry,.returns-row,.admin-test-card,.analytics-panel,.shipment-order-card,.notification-entry,.profile-setting,.inspection-item){
+ background:#fff!important;color:var(--text)!important;border-color:var(--line)!important;box-shadow:none;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody :is(.movement-event,.returns-row,.history-entry,.admin-test-card,.inspection-item){border-left:4px solid var(--accent)!important}
+html body:not(.dark-theme) #modalBody :is(.movement-article-scope,.timeline-type,.shipment-order-count,.inspection-column h3>span){
+ background:var(--accent-soft)!important;color:#004735!important;border-color:#76b7a6!important;
+}
+html body:not(.dark-theme) #modalBody :is(.movement-order,.returns-product,.admin-tests-intro,.analytics-highlight,.timeline-reply-reference,.profile-setting,.notification-setting){
+ background:#dcebf5!important;color:var(--navy)!important;border-color:#9db9ca!important;
+}
+html body:not(.dark-theme) #modalBody :is(.returns-product,.returns-reason,.returns-order-sub,.admin-test-result,.movement-summary span,.analytics-highlight span){font-size:12px;line-height:1.4}
+html body:not(.dark-theme) #modalBody :is(.returns-list-head,.returns-client-primary,.analytics-panel h3,.history-entry .timeline-top b,.timeline-article,.timeline-text,.notification-entry b,.admin-test-copy b,.shipment-client-name){color:var(--text)!important}
+html body:not(.dark-theme) #modalBody :is(.returns-stat,.analytics-kpi,.movement-summary>div){
+ --metric:var(--blue);background:var(--metric)!important;border-color:var(--metric)!important;color:#fff!important;min-width:0;
+}
+html body:not(.dark-theme) #modalBody :is(.returns-stat,.analytics-kpi,.movement-summary>div):nth-child(2){--metric:var(--violet)}
+html body:not(.dark-theme) #modalBody :is(.returns-stat,.analytics-kpi,.movement-summary>div):nth-child(3){--metric:var(--green)}
+html body:not(.dark-theme) #modalBody :is(.analytics-kpi,.movement-summary>div):nth-child(4){--metric:#0a657e}
+html body:not(.dark-theme) #modalBody .analytics-kpi:nth-child(5){--metric:#98420a}
+html body:not(.dark-theme) #modalBody :is(.returns-stat,.analytics-kpi,.movement-summary>div) :is(span,b,small,strong){
+ color:#fff!important;opacity:1;overflow-wrap:anywhere;
+}
+html body:not(.dark-theme) #modalBody :is(.analytics-kpi,.returns-stat)>span{font-size:12px;font-weight:650}
+html body:not(.dark-theme) #modalBody .analytics-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+html body:not(.dark-theme) #modalBody .analytics-panel .status-pill{white-space:normal;line-height:1.3}
+html body:not(.dark-theme) #modalBody .analytics-highlight b{color:#074e8a}
+html body:not(.dark-theme) #modalBody .analytics-highlight span{color:#26455b}
+html body:not(.dark-theme) #modalBody .analytics-panel .analytics-highlight:nth-of-type(2){background:#ffdee1!important}
+html body:not(.dark-theme) #modalBody :is(.analytics-highlight:nth-of-type(2) b,.admin-test-result[data-state=error]){color:#9a1731}
+html body:not(.dark-theme) #modalBody .admin-test-result[data-state=success]{color:#00674c}
+html body:not(.dark-theme) #modalBody .admin-test-result[data-state=pending]{color:#904008}
+html body:not(.dark-theme) #modalBody .history-controls{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+html body:not(.dark-theme) #modalBody .history-controls :is(select,input){width:100%;min-height:40px}
+html body:not(.dark-theme) #modalBody :is(.shipment-day-nav,.shipment-order-card .shipment-order-header){
+ background:#c4e9e0!important;color:#004c42!important;border-color:#73ada5!important;
+}
+html body:not(.dark-theme) #modalBody :is(.shipment-order-articles,.manifest-row,.shipment-day-current,.shipment-search-wrap){
+ background:var(--surface)!important;color:var(--text)!important;border-color:var(--line)!important;
+}
+html body:not(.dark-theme) #modalBody :is(.manifest-row small,.shipment-search-wrap label,.shipment-day-current label,.shipment-unchecked-filter,.shipment-check-progress span){color:var(--muted)!important}
+html body:not(.dark-theme) #modalBody .shipment-check-progress{background:#d5e8fb!important;border-color:#8db7d1!important}
+html body:not(.dark-theme) #modalBody .shipment-check-progress progress{accent-color:var(--green)}
+html body:not(.dark-theme) #modalBody #collageWorkspace .upload-box{
+ background:var(--accent)!important;color:#fff!important;border:1px solid var(--accent)!important;
+ min-height:48px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;cursor:pointer;
+}
+html body:not(.dark-theme) #modalBody #collagePreview{background:var(--surface-soft)!important;border:2px dashed #7d9db0;border-radius:10px;padding:16px}
+html body:not(.dark-theme) #modalBody #packedPanel .packed-row{background:var(--surface-soft);border-color:var(--line)}
+html body:not(.dark-theme) #modalBody #packedPanel .packed-actions button{min-height:44px}
+html body:not(.dark-theme) #modalBody :is(.notification-setting,.profile-setting):has(input:checked){background:var(--accent-soft)!important;border-color:#6bb299!important}
+html body:not(.dark-theme) .buyback-window .buyback-summary .buyback-chip[data-status]{background:#dbeaf4!important;color:var(--navy)!important;border-color:#89aabc!important;filter:none!important}
+html body:not(.dark-theme) .buyback-window .buyback-summary .buyback-chip[data-status]:is(.active,[aria-pressed=true]){background:var(--accent)!important;color:#fff!important;border-color:var(--accent-hover)!important}
+html body:not(.dark-theme) #buybackSummary .buyback-chip{background:#c2e9de!important;color:#004338!important;border-color:#78b6a4!important}
+html body:not(.dark-theme) .buyback-window .buyback-supplier-items .buyback-card{background:#dcf4ea!important;border-left-color:var(--green)!important}
+html body:not(.dark-theme) .buyback-window .buyback-supplier-items .buyback-card.warn{background:#ffebba!important;border-left-color:#cd720d!important}
+html body:not(.dark-theme) .buyback-window .buyback-supplier-items .buyback-card:is(.critical,.expired){background:#ffd7dd!important;border-left-color:var(--red)!important}
+html body:not(.dark-theme) .buyback-window .buyback-actions button:not(.danger,.buyback-action-red){background:#fff!important;color:var(--accent)!important;border-color:#70ad9e!important}
+html body:not(.dark-theme) #modalBackdrop .modal-head #modalTitle{color:var(--navy)!important;opacity:1}
+html body:not(.dark-theme) #modalBackdrop .modal-head .close-button{border-radius:9px}
+html body:not(.dark-theme) #modalBackdrop #modalBody :is(input,textarea)::placeholder{color:#4a6377!important;opacity:1!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody .directory-table td::before{color:#375667!important;opacity:1!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody .directory-help{background:#e0eef6!important;border-color:var(--line)!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody :is(.returns-row-actions,.manifest-row,.history-load-more-wrap,.shipment-day-quick,.directory-table,.movement-event,.returns-filters) .small-button,
+html body:not(.dark-theme) #modalBackdrop #modalBody .shipment-driver-print{
+ min-height:38px!important;font-size:13px!important;line-height:1.22;white-space:normal;
+}
+html body:not(.dark-theme) #modalBackdrop #modalBody .manifest-row small{font-size:12px!important;opacity:1}
+html body:not(.dark-theme) #modalBackdrop #modalBody .shipment-order-header>div>span{font-size:12px;color:#234c54!important;opacity:1}
+html body:not(.dark-theme) #modalBackdrop #modalBody .shipment-order-complete .shipment-order-header{background:#b0edca!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody .shipment-order-pending .shipment-order-header{background:#d9eaf9!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody .history-load-more-wrap{display:flex;flex-wrap:wrap;gap:8px}
+html body:not(.dark-theme) #modalBackdrop #modalBody .history-controls .search-box{width:100%!important;max-width:none!important;grid-column:1/-1!important}
+html body:not(.dark-theme) #modalBackdrop #modalBody .history-controls :is(select,input){font-size:13px!important}
+html body:not(.dark-theme) #modalBackdrop .modal:has(.analytics-grid){width:min(880px,100%)!important}
+html body:not(.dark-theme) #modalBody .analytics-kpi small{font-size:11px}
+html body:not(.dark-theme) .buyback-window .buyback-manual-add>summary,
+html body:not(.dark-theme) .buyback-window .buyback-manual-add>summary span{
+ background:var(--accent)!important;color:#fff!important;border-color:#88cfba!important;opacity:1!important;
+}
+html body:not(.dark-theme) .buyback-window .buyback-empty{
+ background:var(--surface-soft)!important;color:var(--muted)!important;border:1px dashed var(--control-line)!important;
+}
+html body:not(.dark-theme) .buyback-window .buyback-summary .buyback-chip[data-status]::before{background:currentColor!important;opacity:1}
+html body:not(.dark-theme) .buyback-window .buyback-summary .buyback-chip[data-status]:hover{box-shadow:inset 0 0 0 2px currentColor!important}
+html body:not(.dark-theme) #buybackSummary .buyback-chip[data-buyback-stat=approaching]{background:#ffebba!important;border-color:#bc8218!important}
+html body:not(.dark-theme) #buybackSummary .buyback-chip[data-buyback-stat=critical]{background:#ffcdd7!important;border-color:#ce6172!important}
+html body:not(.dark-theme) #buybackSummary .buyback-chip[data-buyback-stat=expired]{background:#d9e2ed!important;border-color:#839aad!important}
+html body:not(.dark-theme) #buybackSummary .buyback-chip :is(.buyback-stat-label,.buyback-stat-icon,b){background:inherit!important;color:var(--navy)!important}
+html body:not(.dark-theme) .buyback-window .buyback-actions button{font-size:12px!important;min-height:38px!important;filter:none!important}
+html body:not(.dark-theme) .buyback-window .buyback-actions button.buyback-action-red{background:#fff0f2!important;color:#90162c!important;border-color:#cd697d!important}
+html body:not(.dark-theme) .buyback-window .buyback-article>span{color:var(--navy)!important}
+@media(max-width:760px){
+ html body:not(.dark-theme) #modalBody .analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ html body:not(.dark-theme) #modalBody .analytics-kpi:last-child{grid-column:1/-1}
+ html body:not(.dark-theme) #modalBackdrop #modalBody :is(.history-load-more-wrap,.returns-row-actions) .small-button{flex:1 1 120px;min-height:42px!important;font-size:12px!important}
+ html body:not(.dark-theme) #modalBackdrop #modalBody .manifest-row .small-button{min-height:40px!important;padding:6px 10px!important}
+ html body:not(.dark-theme) #modalBody .history-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+ html body:not(.dark-theme) #modalBody .returns-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ html body:not(.dark-theme) #modalBody .returns-filters .returns-search{grid-column:1/-1}
+ html body:not(.dark-theme) #modalBody .returns-filters .small-button{grid-column:1/-1;min-height:40px}
+ html body:not(.dark-theme) #modalBackdrop #modalBody :is(.directory-toolbar,.history-controls,.returns-filters,.notification-toolbar){padding:8px}
+ html body:not(.dark-theme) #modalBody .returns-filters .search-box{width:100%;padding-inline:5px;gap:3px}
+ html body:not(.dark-theme) #modalBackdrop #modalBody .returns-filters .search-box input[type=date]{font-size:12px;width:100%}
+ html body:not(.dark-theme) #modalBody .admin-test-card{flex-wrap:wrap;gap:10px}
+ html body:not(.dark-theme) #modalBody .admin-test-card .small-button{min-height:42px;flex:1 1 auto}
+}

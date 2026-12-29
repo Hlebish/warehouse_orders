@@ -247,11 +247,21 @@ test('Photo library groups historical assembly photos, excludes comments and avo
  assert.equal(groups[0].photos[1].number,75);
 });
 
+// Filter labels stay in the template. Only their count badge changes.
+function libraryControl(){
+ const count={textContent:''};
+ return {
+  value:'',innerHTML:'',
+  querySelector(selector){return selector==='[data-count]'?count:null;},
+  setAttribute(name,value){this[name]=value;}
+ };
+}
+
 test('Publication belongs to the article, survives additional photos and can be reversed',async()=>{
  const {mountLibrary}=await import('../photo-library.mjs');
  const nodes=new Map();
  const root={querySelector(selector){
-  if(!nodes.has(selector))nodes.set(selector,{value:'',setAttribute(){}});
+  if(!nodes.has(selector))nodes.set(selector,libraryControl());
   return nodes.get(selector);
  }};
  const marks=new Map(),filter=root.querySelector('[data-missing]'),list=root.querySelector('[data-list]');
@@ -262,19 +272,19 @@ test('Publication belongs to the article, survives additional photos and can be 
   saveMark:async(key,checked)=>{marks.set(key,checked);notify(marks);},
   esc:x=>x,source:()=>'',mapLimited:(rows,n,fn)=>Promise.all(rows.map(fn))});
  await gallery.sync();
- assert.match(filter.textContent,/· 2$/);
+ assert.equal(filter.querySelector('[data-count]').textContent,'2');
  const mark=checked=>root.onchange({target:{dataset:{publish:'AX01'},checked}});
  await mark(true);
  revision++;
  await gallery.sync();
  assert.match(list.innerHTML,/data-publish="AX01" checked/);
- assert.match(filter.textContent,/· 1$/);
+ assert.equal(filter.querySelector('[data-count]').textContent,'1');
  filter.onclick();
  assert.doesNotMatch(list.innerHTML,/AX01/);
  assert.match(list.innerHTML,/AX02/);
  filter.onclick();
  await mark(false);
- assert.match(filter.textContent,/· 2$/);
+ assert.equal(filter.querySelector('[data-count]').textContent,'2');
  gallery.stop();
 });
 
@@ -362,7 +372,9 @@ test('Photo library appends 36 at a time and footer Back restores scroll and loa
  list.onclick({target:{closest:()=>({dataset:{group:'SKU54'}})}});
  assert.equal(footerBack.hidden,false);
  assert.equal(scroller.scrollTop,0);
+ assert.equal(root.querySelector('.publication-tools').hidden,true);
  footerBack.onclick();
+ assert.equal(root.querySelector('.publication-tools').hidden,false);
  assert.equal(scroller.scrollTop,2200);assert.equal(count(),72);
  assert.equal(footerBack.hidden,true);
  scroller.scroll();scroller.scroll();assert.equal(count(),81);
@@ -413,7 +425,7 @@ test('Upload queue excludes defect-only articles without hiding their evidence',
  const {mountLibrary}=await import('../photo-library.mjs');
  const nodes=new Map();
  const get=selector=>{
-  if(!nodes.has(selector))nodes.set(selector,{value:'',innerHTML:'',setAttribute(){}});
+  if(!nodes.has(selector))nodes.set(selector,libraryControl());
   return nodes.get(selector);
  };
  const photos=[
@@ -432,12 +444,12 @@ test('Upload queue excludes defect-only articles without hiding their evidence',
   assert.match(list.innerHTML,/data-photo="https:\/\/storage\/photo3"/);
   assert.match(list.innerHTML,/class="library-defect">Дефект/);
   filter.onclick();
-  assert.match(filter.textContent,/· 3$/);
+  assert.equal(filter.querySelector('[data-count]').textContent,'3');
   for(const id of ['AX01','AX02','AX05'])assert.ok(list.innerHTML.includes('data-group="'+id+'"'));
   for(const id of ['AX03','AX04','AX06'])assert.ok(!list.innerHTML.includes('data-group="'+id+'"'));
   const input=get('input');
   input.value='AX03';input.oninput();
-  assert.match(filter.textContent,/· 0$/);
+  assert.equal(filter.querySelector('[data-count]').textContent,'0');
   assert.match(list.innerHTML,/Нет позиций для загрузки/);
  }finally{gallery.stop();}
 });
@@ -446,7 +458,7 @@ test('Stock without photos merges addresses and ignores defects and publication 
  const {mountLibrary,stockRows}=await import('../photo-library.mjs');
  const items=stockRows([['Описание','Артикул','Место хранения'],['A','AX01','S1'],['A','ax01','S2'],['B','AX02','S3'],['C','AX03','S4']]);
  assert.equal(items.length,3);
- const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,{value:'',setAttribute(){}});return nodes.get(k);};
+ const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,libraryControl());return nodes.get(k);};
  let update;
  const gallery=mountLibrary({
   root:{querySelector:get},orders:()=>[],cache:new Map(),esc:String,format:()=>'',source:()=>'',
@@ -457,13 +469,13 @@ test('Stock without photos merges addresses and ignores defects and publication 
   const rows=[{article:'AX01',defect:true,url:'https://storage/d'},{article:'AX02',url:'https://storage/a'}];
   update(rows);
   get('[data-empty]').onclick();
-  assert.match(get('[data-empty]').textContent,/· 2$/);
+  assert.equal(get('[data-empty]').querySelector('[data-count]').textContent,'2');
   assert.match(get('[data-list]').innerHTML,/AX01.*S1 · S2.*AX03/);
   assert.doesNotMatch(get('[data-list]').innerHTML,/AX02|<img|data-publish/);
   get('input').value='AX01';get('input').oninput();
-  assert.match(get('[data-empty]').textContent,/· 1$/);
+  assert.equal(get('[data-empty]').querySelector('[data-count]').textContent,'1');
   update([...rows,{article:'AX01',url:'https://storage/b'}]);
-  assert.match(get('[data-empty]').textContent,/· 0$/);
+  assert.equal(get('[data-empty]').querySelector('[data-count]').textContent,'0');
  }finally{gallery.stop();}
 });
 
@@ -474,7 +486,7 @@ test('Availability replaces the balance list independently of addresses and keep
  assert.deepEqual(items.map(x=>[x.code,x.qty]),[['001',5],['004',1]]);
  assert.equal(availabilityRows([header,['X','001','A','?']]),null);
  assert.deepEqual(availabilityRows([header,['X','001','A',0]]),[]);
- const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,{value:'',setAttribute(){}});return nodes.get(k);};
+ const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,libraryControl());return nodes.get(k);};
  let update;
  const gallery=mountLibrary({
   root:{querySelector:get},orders:()=>[],cache:new Map(),esc:String,format:()=>'',source:()=>'',
@@ -486,13 +498,31 @@ test('Availability replaces the balance list independently of addresses and keep
  try{
   const html=()=>get('[data-list]').innerHTML;
   assert.doesNotMatch(html(),/002/);
-  get('[data-in-stock]').onclick();
+  const all=get('[data-all-photos]'),inStock=get('[data-in-stock]');
+  assert.equal(inStock['aria-pressed'],'true');
+  assert.equal(inStock.querySelector('[data-count]').textContent,'2');
+  assert.equal(all['aria-pressed'],'false');
+  inStock.onclick();
   assert.match(html(),/002/);
+  assert.equal(all['aria-pressed'],'true');
+  inStock.onclick();
+  get('[data-missing]').onclick();
+  assert.equal(get('[data-missing]')['aria-pressed'],'true');
+  get('input').value='002';
+  get('input').oninput();
+  all.onclick();
+  assert.equal(get('input').value,'002');
+  assert.equal(inStock['aria-pressed'],'false');
+  assert.equal(get('[data-missing]')['aria-pressed'],'false');
+  assert.match(html(),/002/);
+  assert.doesNotMatch(html(),/004/);
+  get('input').value='';
+  get('input').oninput();
   get('[data-empty]').onclick();
   assert.match(html(),/001.*5 шт.*S1/);
   assert.doesNotMatch(html(),/004|008/);
   update({items:[]});
-  assert.match(get('[data-empty]').textContent,/· 0$/);
+  assert.equal(get('[data-empty]').querySelector('[data-count]').textContent,'0');
  }finally{gallery.stop();}
 });
 
@@ -500,7 +530,7 @@ test('Photo library shows the catalog before the order archive and does not redr
  const {mountLibrary}=await import('../photo-library.mjs');
  const nodes=new Map();let writes=0,html='',notifyMarks,resolveCatalog;
  const list={get innerHTML(){return html},set innerHTML(v){writes++;html=v}};
- const get=k=>{if(k==='[data-list]')return list;if(!nodes.has(k))nodes.set(k,{value:'',setAttribute(){}});return nodes.get(k)};
+ const get=k=>{if(k==='[data-list]')return list;if(!nodes.has(k))nodes.set(k,libraryControl());return nodes.get(k)};
  const gallery=mountLibrary({
   root:{querySelector:get},orders:()=>[],cache:new Map(),historyReady:false,
   loadCatalog:()=>new Promise(resolve=>{resolveCatalog=resolve}),

@@ -591,6 +591,9 @@ async function acceptExpiredBuyback(itemId){
 }
 
 function render(){
+ overlay.querySelectorAll('[data-status]').forEach(button=>{
+  button.setAttribute('aria-pressed',String(button.dataset.status===selectedStatus));
+ });
  rememberBuybackCommentDrafts();
  refreshSupplierSuggestions();
  const active=items.filter(x=>['active','approaching','critical'].includes(buybackPhase(x)));

@@ -1,9 +1,9 @@
 /* Generator-only layout. Avoid the dashboard card's inherited font and layout rules. */
 #generatorScreen{
- --gen-panel:#eef2ee;--gen-border:#c5d1c8;--gen-text:#263e36;--gen-muted:#53695c;
- --gen-hero:#e1eee5;--gen-accent:#246849;--gen-start:#2c785a;--gen-start-text:#fff;
- --gen-stop:#f0d8dc;--gen-stop-text:#872e3a;--gen-stop-line:#c58e98;
- --gen-disabled:#e2e8e4;--gen-disabled-text:#67776d;
+ --gen-panel:#e6f0f8;--gen-border:#93aec1;--gen-text:#142f42;--gen-muted:#3b556c;
+ --gen-hero:#b8f1d8;--gen-accent:#005941;--gen-start:#007453;--gen-start-text:#fff;
+ --gen-stop:#ba243b;--gen-stop-text:#fff;--gen-stop-line:#9b1630;
+ --gen-disabled:#dce6ee;--gen-disabled-text:#495f70;
  display:grid;gap:12px;min-width:0;color:var(--gen-text);
 }
 body.dark-theme #generatorScreen{

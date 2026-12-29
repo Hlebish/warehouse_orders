@@ -148,6 +148,12 @@ export function mountLibrary({attachPartSearch,getStorageAddresses,privateCatalo
  let catalog=[],unmatched=[],catalogOnly=false,orphanView=false,catalogWarning='';
  const empty=root.querySelector('[data-empty]'),panel=root.querySelector('[data-stock-panel]');
  const inStock=root.querySelector('[data-in-stock]');
+ const allPhotos=root.querySelector('[data-all-photos]');
+ const filters=root.querySelector('.publication-tools');
+ function countFor(button,value){
+  const badge=button?.querySelector?.('[data-count]');
+  if(badge)badge.textContent=String(value);
+ }
  let availability=null,addresses=[],stockIndex=new Map(),inStockOnly=true,availabilityDate='',addressDate='';
  if(inStock)inStock.onclick=()=>{inStockOnly=!inStockOnly;selected='';resetPage();};
  let privateRows=[],privateReady=!privateCatalog;
@@ -155,6 +161,10 @@ export function mountLibrary({attachPartSearch,getStorageAddresses,privateCatalo
  const suggestions=attachPartSearch?.(input,root.querySelector('#libraryAddress'),{
   extraSources:()=>[stock,addresses,groups]
  });
+ if(allPhotos)allPhotos.onclick=()=>{
+  emptyOnly=catalogOnly=orphanView=onlyMissing=inStockOnly=false;
+  selected='';resetPage();
+ };
  if(empty)empty.onclick=()=>{emptyOnly=!emptyOnly;catalogOnly=orphanView=onlyMissing=false;selected='';resetPage();};
  if(loadCatalog){
   catalogButton.onclick=()=>{emptyOnly=false;catalogOnly=!catalogOnly;orphanView=false;selected='';resetPage();};
@@ -164,7 +174,7 @@ export function mountLibrary({attachPartSearch,getStorageAddresses,privateCatalo
    catalogReady=true;catalog=data.rows;unmatched=data.unmatched;
    catalogButton.disabled=false;
    orphans.hidden=!unmatched.length;
-   orphans.textContent='Без артикула · '+unmatched.length;
+   countFor(orphans,unmatched.length);
    refresh();
   }).catch(()=>{catalogWarning='Не удалось загрузить фото прототипа';render();});
  }
@@ -181,34 +191,36 @@ export function mountLibrary({attachPartSearch,getStorageAddresses,privateCatalo
   const matching=groups.filter(g=>(!limited||stockIndex.has(g.key))&&g.key.includes(key)&&(!catalogOnly||g.photos.some(p=>p.prototype)));
   if(inStock){
    inStock.hidden=availability===null||emptyOnly||orphanView;
-   inStock.textContent=(limited?'✓ ':'')+'В наличии · '+stockIndex.size;
-   inStock.setAttribute('aria-pressed',String(limited));
+   countFor(inStock,stockIndex.size);
+   inStock.setAttribute('aria-pressed',String(limited&&!emptyOnly&&!orphanView));
   }
   catalogButton?.setAttribute('aria-pressed',String(catalogOnly&&!orphanView));
   orphans?.setAttribute('aria-pressed',String(orphanView));
   const missing=matching.filter(g=>g.photos.some(photo=>!photo.defect)&&!isPublished(g,marks));
   filter.disabled=!ready||orphanView;
-  filter.textContent=(onlyMissing?'✓ ':'')+'Не загружены на сайт · '+(ready?missing.length:'…');
-  filter.setAttribute('aria-pressed',String(onlyMissing));
+  countFor(filter,ready?missing.length:'…');
+  filter.setAttribute('aria-pressed',String(onlyMissing&&!orphanView));
+  allPhotos?.setAttribute('aria-pressed',String(!limited&&!catalogOnly&&!orphanView&&!emptyOnly&&!onlyMissing));
   const matches=onlyMissing?missing:matching;
   const current=groups.find(g=>g.key===selected);
   showAddress?.(orphanView?'':current?.code||input.value);
   const complete=privateReady&&historyReady&&catalogReady&&packedReady&&!progress;
   const absent=empty&&complete?withoutPhotos(stock,groups).filter(item=>item.key.includes(key)):[];
   if(empty){
-   empty.textContent=(emptyOnly?'✓ ':'')+'Без фото · '+(complete&&(availability!==null||stock.length)?absent.length:'…');
+   countFor(empty,complete&&(availability!==null||stock.length)?absent.length:'…');
    empty.setAttribute('aria-pressed',String(emptyOnly));
    panel.hidden=!emptyOnly;
    root.querySelector('[data-stock-info]').textContent=stockInfo;
   }
   const items=emptyOnly?absent:orphanView?unmatched:current?current.photos:matches;
+  if(filters)filters.hidden=!!current;
   header.innerHTML=current?checkbox(current):'';
   status.textContent=[orphanView?'Прототип · артикул не найден':current?current.code+' · '+items.length+' фото':matches.length+' арт. · '+matches.reduce((n,g)=>n+g.photos.length,0)+' фото',!historyReady&&!historyWarning?'Загружаю историю заказов…':'',historyWarning,progress,!catalogReady&&!catalogWarning?'Загружаю каталог фото…':'',warning,catalogWarning,markError?'Не удалось получить отметки':!ready?'Загружаю отметки…':''].filter(Boolean).join(' · ');
   root.querySelector('[data-back]').hidden=!current&&!orphanView;
   if(footerBack)footerBack.hidden=!current&&!orphanView;
   if(emptyOnly)status.textContent=[availability===null&&!stock.length?'':complete?'Без обычных фото · '+absent.length:'Сверяю фотографии…',historyWarning,progress,warning,catalogWarning].filter(Boolean).join(' · ');
   const cardHtml=(item,index)=>{
-   if(emptyOnly)return `<article class="publication-card" style="padding:12px;overflow-wrap:anywhere"><b>${esc(item.code)}</b><div>${esc(item.name)}</div>${item.qty!=null?'<strong>'+esc([item.brand,item.qty+' шт.'].filter(Boolean).join(' · '))+'</strong><br>':''}<small>${esc(item.locations.join(' · '))}</small></article>`;
+   if(emptyOnly)return `<article class="publication-card library-stock-item"><b>${esc(item.code)}</b><div>${esc(item.name)}</div>${item.qty!=null?'<strong>'+esc([item.brand,item.qty+' шт.'].filter(Boolean).join(' · '))+'</strong>':''}<small>${esc(item.locations.join(' · '))}</small></article>`;
    const detailView=current||orphanView;
    const p=detailView?item:catalogOnly?item.photos.find(photo=>photo.prototype):item.photos[0];
    const title=detailView&&p.prototype?'Прототип':current?(p.privateId?'Фото из архива':p.inspection?'Проверка':p.pending?'Проверено':'Заказ № '+(p.number||'—')):item.code;

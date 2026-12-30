@@ -1,5 +1,5 @@
 // Keep the gesture surface stable when a thumbnail is replaced by its original.
-export function installPhotoZoom(viewer, photo) {
+export function installPhotoZoom(viewer, photo, onSwipe) {
   const stage = document.createElement('div');
   stage.className = 'photo-stage';
   photo.replaceWith(stage);
@@ -10,7 +10,7 @@ export function installPhotoZoom(viewer, photo) {
   viewer.append(bar);
   const [minus, percent, plus] = bar.children;
   const pointers = new Map();
-  let scale = 1, x = 0, y = 0, tap, start;
+  let scale = 1, x = 0, y = 0, tap, start, swipe;
   const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
   function paint() {
     const image = stage.firstElementChild;
@@ -25,6 +25,7 @@ export function installPhotoZoom(viewer, photo) {
   }
   // Keep the point under the fingers (or cursor) fixed while scaling.
   function zoom(value, from, to = from) {
+    swipe = null;
     const next = Math.max(1, Math.min(8, value));
     const rect = stage.getBoundingClientRect();
     const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
@@ -35,7 +36,7 @@ export function installPhotoZoom(viewer, photo) {
   }
   function reset() {
     pointers.clear();
-    start = tap = null;
+    swipe = start = tap = null;
     x = y = 0;
     scale = 1;
     paint();
@@ -61,6 +62,7 @@ export function installPhotoZoom(viewer, photo) {
     stage.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, e);
     start = pointers.size === 1 ? e : null;
+    swipe = onSwipe && scale === 1 ? start : null;
     if (!start) tap = null;
   };
   stage.onpointermove = e => {
@@ -72,7 +74,17 @@ export function installPhotoZoom(viewer, photo) {
     if (pointers.size > 1 || scale > 1) zoom(scale * after.span / before.span, before, after);
   };
   stage.onpointerup = e => {
-    if (!pointers.delete(e.pointerId) || !start) return;
+    if (!pointers.delete(e.pointerId)) return;
+    if (swipe) {
+      const dx = e.x - swipe.x, dy = e.y - swipe.y;
+      swipe = null;
+      if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        start = tap = null;
+        onSwipe(dx < 0 ? 1 : -1);
+        return;
+      }
+    }
+    if (!start) return;
     const short = e.timeStamp-start.timeStamp < 350;
     start = null;
     if (short && tap && e.timeStamp-tap.timeStamp < 350 && Math.hypot(tap.x-e.x,tap.y-e.y) < 35) {
@@ -81,7 +93,7 @@ export function installPhotoZoom(viewer, photo) {
     } else tap = short ? e : null;
   };
   stage.onlostpointercapture = stage.onpointercancel = e => {
-    if (pointers.delete(e.pointerId)) start = tap = null;
+    if (pointers.delete(e.pointerId)) swipe = start = tap = null;
   };
   stage.ondragstart = () => false;
   stage.ontouchstart = e => e.stopPropagation();

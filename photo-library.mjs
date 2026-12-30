@@ -116,7 +116,7 @@ export function withoutPhotos(stock,groups){
  return stock.filter(item=>!covered.has(item.key));
 }
 
-export function mountLibrary({attachPartSearch,getStorageAddresses,privateCatalog,watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
+export function mountLibrary({openGallery,attachPartSearch,getStorageAddresses,privateCatalog,watchAvailability,watchStock,root,footerBack,loadCatalog,watchMarks,saveMark,toast,orders,fetchRows,cache,watchPacked,watchInspections,esc,source,format,mapLimited,historyReady=true}){
  const input=root.querySelector('input'),list=root.querySelector('[data-list]'),status=root.querySelector('[role=status]');
  const more=root.querySelector('[data-more]');
  const showAddress=getStorageAddresses&&createStorageHint(root.querySelector('#libraryAddress'),getStorageAddresses);
@@ -330,7 +330,22 @@ export function mountLibrary({attachPartSearch,getStorageAddresses,privateCatalo
    lastList={shown,top:scroller?.scrollTop||0};
    selected=card.dataset.group;shown=pageSize;render();
    if(scroller)scroller.scrollTop=0;
+   return;
   }
+  if(!selected||!openGallery)return;
+  const opener=e.target.closest('[data-photo],[data-private-open]');
+  const original=opener?.querySelector('img')?.dataset.libraryOriginal;
+  if(!original)return;
+  // Pin this article's order, including pages that have no thumbnails yet.
+  const photos=groups.find(g=>g.key===selected)?.photos;
+  const index=photos?.findIndex(p=>p.url===original)??-1;
+  if(index<0)return;
+  e.stopPropagation(); // Skip the document's single-photo handler.
+  openGallery({opener,index,count:photos.length,at(i){
+   const p=photos[i];
+   const thumb=renderedCards.get('photo:'+p.url)?.node.querySelector('img');
+   return {thumb,alt:p.article,url:p.privateId?privateCatalog.resolve(p.privateId):p.url};
+  }});
  };
  root.querySelector('[data-back]').onclick=()=>{
   orphanView=false;selected='';

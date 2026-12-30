@@ -14,6 +14,29 @@ dialog.local-photo-view[open] {
   translate:var(--pan); scale:var(--magnification);
 }
 .photo-stage.magnified { cursor:grab }
+#viewerNavigation[hidden] { display:none!important }
+#viewerNavigation button {
+  position:absolute; z-index:2; top:50%; transform:translateY(-50%); display:grid; place-items:center;
+  width:48px; height:48px; padding:0; border:1px solid #637688; border-radius:50%;
+  background:#14212eee; color:white; cursor:pointer; touch-action:manipulation;
+}
+#viewerNavigation button::before {
+  content:""; width:11px; height:11px; border:solid currentColor; border-width:0 2.5px 2.5px 0;
+  transform:translateX(-2px) rotate(-45deg);
+}
+#prevViewerPhoto { left:max(12px,env(safe-area-inset-left)) }
+#nextViewerPhoto { right:max(12px,env(safe-area-inset-right)) }
+#viewerNavigation #prevViewerPhoto::before { transform:translateX(2px) rotate(135deg) }
+#viewerNavigation button:is(:hover,:focus-visible) { background:#344c62; border-color:#b7ccdd }
+#viewerNavigation button:active { background:#486781 }
+#viewerPosition {
+  position:absolute; z-index:1; top:max(12px,env(safe-area-inset-top));
+  right:calc(56px + max(12px,env(safe-area-inset-right))); line-height:42px;
+  color:white; font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; pointer-events:none;
+}
+@media (max-width:700px), (pointer:coarse) {
+  #viewerNavigation button { top:auto; bottom:calc(7px + env(safe-area-inset-bottom)); transform:none; width:46px; height:46px }
+}
 .photo-stage.magnified:active { cursor:grabbing }
 .photo-scale {
   position:absolute; bottom:calc(8px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);

@@ -384,6 +384,84 @@ test('Photo library appends 36 at a time and footer Back restores scroll and loa
  gallery.stop();assert.equal(scroller.scroll,undefined);assert.equal(footerBack.onclick,null);
 });
 
+test('Detail viewer stays within one article across page boundaries and resolves private photos on demand',async()=>{
+ const {mountLibrary}=await import('../photo-library.mjs');
+ const nodes=new Map();
+ const get=k=>{if(!nodes.has(k))nodes.set(k,libraryControl());return nodes.get(k);};
+ const rows=Array.from({length:37},(_,i)=>({article:'AX01',url:'https://storage/'+i}));
+ rows.push({article:'BX02',url:'https://storage/other'});
+ let opened,reads=0,stopped=false;
+ const gallery=mountLibrary({
+  root:{querySelector:get},orders:()=>[],cache:new Map(),esc:String,source:()=>'',format:()=>'',
+  watchMarks:next=>{next(new Map());return ()=>{};},
+  watchPacked:next=>{next(rows);return ()=>{};},
+  privateCatalog:{
+   watch(next){next([{article:'AX01',privateId:'zip',url:'private:zip'}]);},
+   resolve:async id=>{reads++;return 'blob:'+id;},scan(){},close(){}
+  },
+  openGallery:view=>{opened=view;}
+ });
+ try{
+  const list=get('[data-list]');
+  list.onclick({target:{closest:()=>({dataset:{group:'AX01'}})}});
+  assert.equal(list.innerHTML.match(/data-photo=/g).length,36);
+  const opener={querySelector:()=>({dataset:{libraryOriginal:rows[35].url}})};
+  list.onclick({target:{closest:s=>s==='[data-group]'?null:opener},stopPropagation(){stopped=true;}});
+  assert.ok(stopped);
+  assert.equal(opened.count,38);
+  assert.equal(opened.index,35);
+  assert.equal(opened.at(36).url,rows[36].url);
+  assert.equal(reads,0);
+  assert.equal(await opened.at(37).url,'blob:zip');
+  assert.equal(reads,1);
+ }finally{gallery.stop();}
+});
+
+test('Photo navigation wraps, ignores stale archive reads and keeps one history entry',async()=>{
+ const images=[],nodes={imageViewer:{hidden:true,dataset:{}},shareImageViewer:{dataset:{}},
+  viewerNavigation:{hidden:true},viewerPosition:{},closeImageViewer:{focus(){}}};
+ let pushes=0,resolve,restored=false,sharing=false;
+ class Image{
+  constructor(){images.push(this);}
+  removeAttribute(){delete this.src;}
+  replaceWith(next){nodes.imageViewerImage=next;}
+ }
+ nodes.imageViewerImage=new Image();
+ const ctx=vm.createContext({$:id=>nodes[id],Image,history:{pushState(){pushes++;}},location:{href:'/'},
+  photoZoom:{reset(){}},photoSharing:{isOpen:()=>sharing},recentOrderPhotos:new Map()});
+ vm.runInContext(source.slice(source.indexOf('let imageViewerHistoryEntry='),source.indexOf('let sidebarHistoryEntry=')),ctx);
+ const urls=['first',new Promise(done=>{resolve=done;}),'last'];
+ const opener={focus(){restored=true;}};
+ ctx.openLibraryGallery({index:2,count:3,opener,at:i=>({url:urls[i]})});
+ assert.equal(nodes.viewerPosition.textContent,'3 / 3');
+ assert.equal(nodes.viewerNavigation.hidden,false);
+ ctx.stepViewerPhoto(1);
+ assert.equal(nodes.shareImageViewer.dataset.sharePhoto,'first');
+ ctx.stepViewerPhoto(-1);
+ assert.equal(nodes.shareImageViewer.dataset.sharePhoto,'last');
+ ctx.stepViewerPhoto(-1);
+ assert.equal(nodes.shareImageViewer.disabled,true);
+ assert.equal(nodes.shareImageViewer.dataset.sharePhoto,undefined);
+ ctx.stepViewerPhoto(1);
+ images.at(-1).onload();
+ resolve('blob:late');
+ await new Promise(done=>setImmediate(done));
+ assert.equal(nodes.imageViewerImage.src,'last');
+ assert.equal(nodes.shareImageViewer.dataset.sharePhoto,'last');
+ assert.equal(pushes,1);
+ sharing=true;
+ assert.equal(ctx.stepViewerPhoto(1),false);
+ sharing=false;
+ ctx.closeImageViewer(true);
+ assert.ok(restored);
+ assert.equal(nodes.viewerNavigation.hidden,true);
+ assert.equal(ctx.stepViewerPhoto(1),false);
+ ctx.openLibraryGallery({index:0,count:1,opener,at:()=>({url:'only'})});
+ assert.equal(nodes.viewerNavigation.hidden,true);
+ assert.equal(ctx.stepViewerPhoto(1),false);
+ ctx.closeImageViewer(true);
+});
+
 test('Prototype articles default to published even with newer warehouse photos, explicit marks win',async()=>{
  const {prototypeRows,photoGroups,isPublished}=await import('../photo-library.mjs');
  const {rows}=prototypeRows(JSON.parse(readFileSync(new URL('../prototype-photos.json',import.meta.url))));

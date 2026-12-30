@@ -25,16 +25,20 @@ export async function unpack(files,CFB){
 export function privatePhotos({root,watch,read,save,loadZip,mapLimited}){
  const urls=new Map(),pending=new Map();
  let closed=false;
+ // Thumbnails and the full-screen viewer share one authenticated read per photo.
+ async function resolve(id){
+  if(closed)throw Error('База фотографий закрыта');
+  if(!pending.has(id))pending.set(id,read(id).then(blob=>{
+   if(!closed)urls.set(id,URL.createObjectURL(blob));
+  }).catch(e=>{pending.delete(id);throw e;}));
+  await pending.get(id);
+  if(closed)throw Error('База фотографий закрыта');
+  return urls.get(id);
+ }
  async function show(img){
-  const id=img.dataset.privateId;
   observer.unobserve(img);
   try{
-   if(!pending.has(id))pending.set(id,read(id).then(blob=>{
-    if(!closed)urls.set(id,URL.createObjectURL(blob));
-   }).catch(e=>{pending.delete(id);throw e;}));
-   await pending.get(id);
-   if(closed)return;
-   img.src=urls.get(id);
+   img.src=await resolve(img.dataset.privateId);
    const button=img.closest('[data-private-open]');
    if(button)button.dataset.photo=img.src;
   }catch{img.alt='Не удалось загрузить фото';}
@@ -68,6 +72,7 @@ export function privatePhotos({root,watch,read,save,loadZip,mapLimited}){
   };
  }
  return {
+  resolve,
   watch(next,error){return watch(items=>next(items.filter(p=>/^[a-f0-9]{64}$/.test(p?.id)&&typeof p.article==='string').map(({article,id})=>({article,privateId:id,url:'private:'+id}))),error);},
   scan(list){
    observer.disconnect();
